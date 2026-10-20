@@ -5,20 +5,20 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | ID | Task | Phase | Depends on | Status |
 |---|---|---|---|---|
 | T-000 | [Monorepo scaffold](phase-0-foundations/T-000-monorepo-scaffold.md) | Phase 0 — Foundations | — | Done |
-| T-001 | [capability-spec contract](phase-0-foundations/T-001-capability-spec-contract.md) | Phase 0 — Foundations | T-000 | Ready |
-| T-002 | [Tool-server kit](phase-0-foundations/T-002-tool-server-kit.md) | Phase 0 — Foundations | T-001 | Blocked |
-| T-003 | [Harness daemon shell and IPC](phase-0-foundations/T-003-harness-daemon-shell-and-ipc.md) | Phase 0 — Foundations | T-000 | Ready |
-| T-004 | [ModelGateway](phase-0-foundations/T-004-modelgateway.md) | Phase 0 — Foundations | T-003 | Blocked |
-| T-005 | [Policy engine](phase-0-foundations/T-005-policy-engine.md) | Phase 0 — Foundations | T-001 | Blocked |
-| T-006 | [Audit ledger](phase-0-foundations/T-006-audit-ledger.md) | Phase 0 — Foundations | T-003 | Blocked |
+| T-001 | [capability-spec contract](phase-0-foundations/T-001-capability-spec-contract.md) | Phase 0 — Foundations | T-000 | Done |
+| T-002 | [Tool-server kit](phase-0-foundations/T-002-tool-server-kit.md) | Phase 0 — Foundations | T-001 | Ready |
+| T-003 | [Harness daemon shell and IPC](phase-0-foundations/T-003-harness-daemon-shell-and-ipc.md) | Phase 0 — Foundations | T-000 | Done |
+| T-004 | [ModelGateway](phase-0-foundations/T-004-modelgateway.md) | Phase 0 — Foundations | T-003 | Ready |
+| T-005 | [Policy engine](phase-0-foundations/T-005-policy-engine.md) | Phase 0 — Foundations | T-001 | Ready |
+| T-006 | [Audit ledger](phase-0-foundations/T-006-audit-ledger.md) | Phase 0 — Foundations | T-003 | Ready |
 | T-007 | [Task graph and durable executor](phase-0-foundations/T-007-task-graph-and-durable-executor.md) | Phase 0 — Foundations | T-001, T-005, T-006 | Blocked |
 | T-008 | [Intent router and planner](phase-0-foundations/T-008-intent-router-and-planner.md) | Phase 0 — Foundations | T-004, T-007 | Blocked |
 | T-009 | [Tool retriever](phase-0-foundations/T-009-tool-retriever.md) | Phase 0 — Foundations | T-001, T-004 | Blocked |
 | T-010 | [Taint tracker](phase-0-foundations/T-010-taint-tracker.md) | Phase 0 — Foundations | T-005 | Blocked |
 | T-011 | [Credential broker](phase-0-foundations/T-011-credential-broker.md) | Phase 0 — Foundations | T-002 | Blocked |
-| T-012 | [Watchdog (Rust)](phase-0-foundations/T-012-watchdog-rust.md) | Phase 0 — Foundations | T-000 | Ready |
+| T-012 | [Watchdog (Rust)](phase-0-foundations/T-012-watchdog-rust.md) | Phase 0 — Foundations | T-000 | Done |
 | T-013 | [Stub tools and end-to-end demo](phase-0-foundations/T-013-stub-tools-and-end-to-end-demo.md) | Phase 0 — Foundations | T-002, T-003, T-004, T-005, T-006, T-007, T-008 | Blocked |
-| T-014 | [Shell UI skeleton on mocks](phase-0-foundations/T-014-shell-ui-skeleton-on-mocks.md) | Phase 0 — Foundations | T-000 | Ready |
+| T-014 | [Shell UI skeleton on mocks](phase-0-foundations/T-014-shell-ui-skeleton-on-mocks.md) | Phase 0 — Foundations | T-000 | Done |
 | T-015 | [Evals skeleton](phase-0-foundations/T-015-evals-skeleton.md) | Phase 0 — Foundations | T-008 | Blocked |
 | T-100 | [Swift helper scaffold and bridge](phase-1-macos-core/T-100-swift-helper-scaffold-and-bridge.md) | Phase 1 — macOS core | T-002 | Blocked |
 | T-101 | [Native audio capabilities](phase-1-macos-core/T-101-native-audio-capabilities.md) | Phase 1 — macOS core | T-100 | Blocked |
