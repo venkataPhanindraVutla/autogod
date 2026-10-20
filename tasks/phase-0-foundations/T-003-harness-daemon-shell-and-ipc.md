@@ -34,10 +34,10 @@ Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add f
 
 ## Acceptance criteria
 
-- [ ] Daemon starts and stops cleanly
-- [ ] ping RPC works
-- [ ] event stream test passes
-- [ ] socket file mode is 0600
+- [x] Daemon starts and stops cleanly
+- [x] ping RPC works
+- [x] event stream test passes
+- [x] socket file mode is 0600
 
 ## Out of scope
 
@@ -59,4 +59,4 @@ PR merged with passing tests, README updated, STATUS row moved to Done, zero bou
 
 ## Questions
 
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+One socket carries both JSON-RPC and the event stream. Events are notifications `{ "method": "event", "params": { "type", "payload" } }`. The brief says "a unix socket" and "a streamed event channel", so they share the connection. The socket path is an argument; tests use `os.tmpdir()`.

@@ -1,5 +1,3 @@
-/**
- * IPC entry the UI is allowed to import. T-003 replaces this with JSON-RPC.
- * Apps may import this path and no other harness module.
- */
-export {}
+export { rpcCall, subscribe } from './client.js'
+export { startOmnisd, defaultSocketPath } from './server.js'
+export type { IpcEvent, Omnisd } from './server.js'
