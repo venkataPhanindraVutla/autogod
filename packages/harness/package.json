@@ -7,7 +7,8 @@
     "./ipc": "./src/ipc/index.ts",
     "./gateway": "./src/gateway/index.ts",
     "./ledger": "./src/ledger/index.ts",
-    "./policy": "./src/policy/index.ts"
+    "./policy": "./src/policy/index.ts",
+    "./planner": "./src/planner/index.ts"
   },
   "dependencies": {
     "@omnis/capability-spec": "workspace:*",

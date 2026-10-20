@@ -34,9 +34,9 @@ Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add f
 
 ## Acceptance criteria
 
-- [ ] Golden intent → graph fixtures pass
-- [ ] invalid graph rejected by schema
-- [ ] single-step intent bypasses the planner
+- [x] Golden intent → graph fixtures pass
+- [x] invalid graph rejected by schema
+- [x] single-step intent bypasses the planner
 
 ## Out of scope
 
