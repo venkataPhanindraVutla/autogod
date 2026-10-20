@@ -1,7 +1,21 @@
 # `packages/tools/files-media/convert`
 
-**Responsibility:** Document, image and audio/video conversion (pandoc, LibreOffice, libvips, ffmpeg).
+**Responsibility:** Document, image, and audio/video conversion (UC-FIL-006, UC-FIL-007, UC-FIL-008). Owning task: T-112.
 
-**Owning tasks:** T-112
+| Capability | Tier | Rungs | Engine |
+|---|---|---|---|
+| `files.convert_doc` | 1 | T0, T2 | pandoc for markdown, html, and txt; LibreOffice headless (`soffice`) for DOCX → PDF |
+| `files.convert_image` | 1 | T0 | `vips`, then ImageMagick `magick` only when `vips` is not installed |
+| `files.convert_av` | 1 | T0 | `ffmpeg` |
 
-**Import rules:** see `AGENTS.md` and `.cursor/rules/architecture-boundaries.mdc`.
+DOCX → PDF uses LibreOffice's `pdf:writer_pdf_Export` filter. Pandoc is not a fallback for that pair. The four PRD conversions are the fidelity fixtures in `src/fidelity.ts`.
+
+ffmpeg, vips, and ImageMagick arguments are built from enums and integers. There is no free-text flag field. Paths with a URL scheme are rejected so ffmpeg cannot open the network. `hwaccel: "videotoolbox"` is opt-in.
+
+SVG is an input format only. Writing SVG returns `E_UNSUPPORTED` because libvips does not vectorize a raster. JPEG cannot be written losslessly.
+
+Every mutation supports `dry_run` (no output file is written), requires an idempotency key, and returns an undo journal. A path outside a granted root escalates with `path_outside_root` to tier 3. File bodies and passphrases are not written to results or logs.
+
+Tests inject adapters. The default adapters spawn `pandoc`, `soffice`, `vips`, `magick`, and `ffmpeg` with `shell: false` and return `E_UNSUPPORTED` when the binary is missing.
+
+Import `@omnis/capability-spec` and `@omnis/shared` once this folder is a workspace package. Until the lockfile lists it, source files import those packages and zod by relative path.

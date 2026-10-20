@@ -1,0 +1,75 @@
+import path from 'node:path'
+import type { ErrorCode } from '../../../../capability-spec/src/index.js'
+import type { DocFormat } from './schema.js'
+
+export const FIDELITY_FIXTURES = [
+  { name: 'docx-to-pdf', from: 'docx', to: 'pdf', engine: 'libreoffice', rung: 'T2' },
+  { name: 'markdown-to-pdf', from: 'md', to: 'pdf', engine: 'pandoc', rung: 'T0' },
+  { name: 'html-to-pdf', from: 'html', to: 'pdf', engine: 'pandoc', rung: 'T0' },
+  { name: 'txt-to-docx', from: 'txt', to: 'docx', engine: 'pandoc', rung: 'T0' },
+] as const
+
+export type FidelityFixture = (typeof FIDELITY_FIXTURES)[number]
+
+const PANDOC_FORMAT: Record<DocFormat, string> = {
+  md: 'markdown',
+  html: 'html',
+  txt: 'plain',
+  docx: 'docx',
+  pdf: 'pdf',
+}
+
+export interface DocPlan {
+  engine: 'pandoc' | 'libreoffice'
+  command: 'pandoc' | 'soffice'
+  rung: 'T0' | 'T2'
+  argv: string[]
+  output: string
+  produced: string
+}
+
+export type DocPlanned =
+  | { ok: true; plan: DocPlan }
+  | { ok: false; code: ErrorCode; explanation: string }
+
+/**
+ * DOCX to PDF stays on LibreOffice's Writer PDF filter. Pandoc's docx
+ * reader drops styles, tables, and embedded images, so it is not a fallback.
+ */
+export function planDocument(input: string, output: string, from: DocFormat, to: DocFormat): DocPlanned {
+  const fixture = FIDELITY_FIXTURES.find((item) => item.from === from && item.to === to)
+  if (!fixture) {
+    return { ok: false, code: 'E_UNSUPPORTED', explanation: `conversion from ${from} to ${to} is not supported` }
+  }
+  if (fixture.engine === 'libreoffice') {
+    const outdir = path.dirname(output)
+    const produced = path.join(outdir, `${path.basename(input, path.extname(input))}.pdf`)
+    return {
+      ok: true,
+      plan: {
+        engine: 'libreoffice',
+        command: 'soffice',
+        rung: 'T2',
+        argv: [
+          '--headless',
+          '--norestore',
+          '--nolockcheck',
+          '--convert-to',
+          'pdf:writer_pdf_Export',
+          '--outdir',
+          outdir,
+          input,
+        ],
+        output,
+        produced,
+      },
+    }
+  }
+  const argv = ['--from', PANDOC_FORMAT[from], '--to', PANDOC_FORMAT[to], '--output', output]
+  if (to === 'pdf') argv.push('--standalone')
+  argv.push(input)
+  return {
+    ok: true,
+    plan: { engine: 'pandoc', command: 'pandoc', rung: 'T0', argv, output, produced: output },
+  }
+}
