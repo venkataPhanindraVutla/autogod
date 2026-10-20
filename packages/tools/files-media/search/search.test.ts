@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { crc32, deflateRawSync, deflateSync } from 'node:zlib'
@@ -492,14 +492,34 @@ describe('T-110 files search', () => {
   it('a symlink target outside the granted roots returns E_DENIED', async () => {
     await withDir(async (parent) => {
       const root = path.join(parent, 'root')
+      const outside = path.join(parent, 'outside')
       await mkdir(root)
-      await writeFile(path.join(parent, 'secret.txt'), 'SECRET-OUTSIDE')
+      await mkdir(outside)
+      await writeFile(path.join(outside, 'secret.txt'), 'SECRET-OUTSIDE')
       await writeFile(path.join(root, 'inside.txt'), 'inside the root')
-      await symlink(path.join(parent, 'secret.txt'), path.join(root, 'leak.txt'))
-      const result = await executeSearch({ path: root, roots: [root], content: 'inside' }, CTX, createFixtureHost())
+      await symlink(outside, path.join(root, 'leak'))
+      const listed: string[] = []
+      const read: string[] = []
+      const host = createFixtureHost({
+        readDirectory: async (dir) => {
+          listed.push(dir)
+          return readdir(dir, { withFileTypes: true })
+        },
+        readDocument: async (file) => {
+          read.push(file)
+          return readFile(file)
+        },
+      })
+      const result = await executeSearch({ path: root, roots: [root], content: 'inside' }, CTX, host)
+      const rootReal = await realpath(root)
+      const outsideReal = await realpath(outside)
+      const listedReal = await Promise.all(listed.map((dir) => realpath(dir)))
       expect(result.ok).toBe(false)
       expect(result.error?.code).toBe('E_DENIED')
       expect(result.error?.explanation).toBe('files.search path is outside the granted roots')
+      expect(listedReal).toContain(rootReal)
+      expect(listedReal.some((dir) => dir === outsideReal || dir.startsWith(`${outsideReal}${path.sep}`))).toBe(false)
+      expect(read.some((file) => path.resolve(file) === path.join(outsideReal, 'secret.txt'))).toBe(false)
       expect(JSON.stringify(result)).not.toContain('SECRET-OUTSIDE')
       expect(JSON.stringify(result)).not.toContain('inside the root')
     })

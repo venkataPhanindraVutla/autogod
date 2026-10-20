@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import type { Dirent } from 'node:fs'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { extractDocumentText } from './documents.js'
@@ -151,14 +152,22 @@ export interface FixtureMeta {
   modifiedAt?: Date
 }
 
+export type ReadDirectory = (dir: string) => Promise<Dirent[]>
+export type ReadDocument = (file: string) => Promise<Buffer>
+
 export interface FixtureHostOptions {
   metadata?: ReadonlyMap<string, FixtureMeta>
   maxDocumentBytes?: number
+  /** Every directory the fixture host lists. Tests record this so a symlink target cannot be readdir'd unnoticed. */
+  readDirectory?: ReadDirectory
+  readDocument?: ReadDocument
 }
 
 export function createFixtureHost(options: FixtureHostOptions = {}): SearchHost {
   const metadata = options.metadata ?? new Map<string, FixtureMeta>()
   const maxDocumentBytes = options.maxDocumentBytes ?? MAX_DOCUMENT_BYTES
+  const readDirectory = options.readDirectory ?? ((dir: string) => readdir(dir, { withFileTypes: true }))
+  const readDocument = options.readDocument ?? readFile
   return {
     async listFiles(root, args, signal) {
       if (signal?.aborted) return { ok: false, error: { code: 'E_TIMEOUT', explanation: ABORTED } }
@@ -166,7 +175,7 @@ export function createFixtureHost(options: FixtureHostOptions = {}): SearchHost 
       if (!granted.ok) return { ok: false, error: granted.error }
       if (!isInsideAny(root, granted.roots)) return { ok: false, error: { code: 'E_DENIED', explanation: OUTSIDE_GRANT } }
       const files: ListedFile[] = []
-      const walked = await walk(root, root, files, metadata, signal, granted.roots, new Set())
+      const walked = await walk(root, root, files, metadata, signal, granted.roots, new Set(), readDirectory)
       if (walked) return { ok: false, error: walked }
       return { ok: true, value: files }
     },
@@ -190,7 +199,7 @@ export function createFixtureHost(options: FixtureHostOptions = {}): SearchHost 
         if (signal?.aborted) return { ok: false, error: { code: 'E_TIMEOUT', explanation: ABORTED } }
         let bytes: Buffer
         try {
-          bytes = await readFile(file.path)
+          bytes = await readDocument(file.path)
         } catch (error) {
           return { ok: false, error: ioError(error) }
         }
@@ -228,6 +237,7 @@ export function createFixtureHost(options: FixtureHostOptions = {}): SearchHost 
   }
 }
 
+/** Realpath the link before any readdir or read of its target. Outside targets are refused with no listing. */
 async function symlinkTarget(
   root: string,
   link: string,
@@ -236,6 +246,7 @@ async function symlinkTarget(
   signal: AbortSignal | undefined,
   granted: readonly string[],
   seen: Set<string>,
+  readDirectory: ReadDirectory,
 ): Promise<HostError | null> {
   let target: string
   try {
@@ -252,7 +263,7 @@ async function symlinkTarget(
   } catch (error) {
     return ioError(error)
   }
-  if (info.isDirectory()) return walk(root, target, out, metadata, signal, granted, seen)
+  if (info.isDirectory()) return walk(root, target, out, metadata, signal, granted, seen, readDirectory)
   if (!info.isFile()) return null
   const relative = path.relative(root, link)
   const extra = metadata.get(relative)
@@ -274,6 +285,7 @@ async function walk(
   signal: AbortSignal | undefined,
   granted: readonly string[],
   seen: Set<string>,
+  readDirectory: ReadDirectory,
 ): Promise<HostError | null> {
   if (signal?.aborted) return { code: 'E_TIMEOUT', explanation: ABORTED }
   let here: string
@@ -287,19 +299,19 @@ async function walk(
   seen.add(here)
   let entries
   try {
-    entries = await readdir(dir, { withFileTypes: true })
+    entries = await readDirectory(here)
   } catch (error) {
     return ioError(error)
   }
   for (const entry of entries) {
-    const abs = path.join(dir, entry.name)
+    const abs = path.join(here, entry.name)
     if (entry.isSymbolicLink()) {
-      const escaped = await symlinkTarget(root, abs, out, metadata, signal, granted, seen)
+      const escaped = await symlinkTarget(root, abs, out, metadata, signal, granted, seen, readDirectory)
       if (escaped) return escaped
       continue
     }
     if (entry.isDirectory()) {
-      const nested = await walk(root, abs, out, metadata, signal, granted, seen)
+      const nested = await walk(root, abs, out, metadata, signal, granted, seen, readDirectory)
       if (nested) return nested
       continue
     }

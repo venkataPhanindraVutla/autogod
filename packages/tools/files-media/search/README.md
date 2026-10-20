@@ -10,7 +10,7 @@
 
 ## Arguments
 
-`path` is an absolute directory. `roots` lists the granted directories. After `realpath`, `path` must sit inside one of those roots; otherwise the call returns `E_DENIED` and does not list, read, or spawn `rg` / `rga`. A symlink whose target resolves outside the grant is the same refusal. Relative paths and `~` return `E_UNSUPPORTED` so the process working directory is never searched. At least one of `name`, `content`, `extension`, `author`, `min_bytes`, `max_bytes`, `created_after`, `created_before`, `modified_after`, `modified_before` is required.
+`path` is an absolute directory. `roots` lists the granted directories. After `realpath`, `path` must sit inside one of those roots; otherwise the call returns `E_DENIED` and does not list, read, or spawn `rg` / `rga`. A directory entry that is a symlink is realpath'd before its target is listed or read. If that target is outside the grant, the call returns `E_DENIED` and does not readdir, read, or search it. Relative paths and `~` return `E_UNSUPPORTED` so the process working directory is never searched. At least one of `name`, `content`, `extension`, `author`, `min_bytes`, `max_bytes`, `created_after`, `created_before`, `modified_after`, `modified_before` is required.
 
 | Filter | Behaviour |
 |---|---|
