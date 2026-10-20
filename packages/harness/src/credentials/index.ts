@@ -1,0 +1,8 @@
+export { createCredentialBroker } from './broker.js'
+export type { CredentialBroker } from './broker.js'
+export { CredentialError } from './errors.js'
+export type { CredentialErrorCode } from './errors.js'
+export { createKeychainAdapter } from './keychain.js'
+export type { CredentialStore, KeychainBackend } from './keychain.js'
+export { CredentialNameSchema, credentialReference } from './ref.js'
+export type { CredentialName } from './ref.js'
