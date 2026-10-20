@@ -1,0 +1,768 @@
+/**
+ * Durable DAG runner. The policy pass finishes before the first tool call.
+ * A node is checkpointed only after it succeeds, so a killed daemon retries
+ * the in-flight node with the same idempotency key and does not repeat a
+ * committed one.
+ */
+import {
+  RUNGS,
+  ToolResultSchema,
+  type ErrorCode,
+  type Rung,
+  type Tier,
+  type ToolResult,
+} from '@omnis/capability-spec'
+import { createLogger, type Logger } from '@omnis/shared'
+import { evaluateGraph, PolicyContextSchema } from '../policy/index.js'
+import { ExecutorError } from './errors.js'
+import { ApprovalSchema, parseGraph, type Check, type TaskGraph, type TaskNode } from './graph.js'
+import type { CheckpointStore } from './store.js'
+
+const NEXT_TIER: Record<Tier, Tier> = { 0: 1, 1: 2, 2: 3, 3: 3 }
+
+export const REPLAN_REASONS = [
+  'postcondition',
+  'precondition',
+  'timeout',
+  'unsupported',
+  'denied',
+  'partial',
+  'not_applied',
+  'invoke_failed',
+] as const
+export type ReplanReason = (typeof REPLAN_REASONS)[number]
+
+export interface ToolCall {
+  nodeId: string
+  capabilityId: string
+  rung: Rung
+  args: Record<string, unknown>
+  dryRun: boolean
+  idempotencyKey: string | null
+  signal: AbortSignal
+}
+
+export interface ToolInvoker {
+  invoke(call: ToolCall): Promise<ToolResult>
+}
+
+export interface ReplanRequest {
+  taskId: string
+  failedNodeId: string
+  reason: ReplanReason
+  errorCode: ErrorCode | null
+  completedNodeIds: readonly string[]
+  remainingNodeIds: readonly string[]
+}
+
+export type ReplanHook = (request: ReplanRequest) => Promise<unknown>
+
+export interface PendingConfirmation {
+  nodeId: string
+  tier: Tier
+  targets: readonly string[]
+  voiceCanApprove: boolean
+}
+
+export interface NodeOutcome {
+  nodeId: string
+  status: 'succeeded' | 'failed' | 'not_run'
+  rung: Rung | null
+  tier: Tier
+  undoHandle: string | null
+  errorCode: ErrorCode | null
+}
+
+export interface RunResult {
+  taskId: string
+  status: 'succeeded' | 'failed' | 'aborted' | 'needs_confirmation'
+  outcomes: NodeOutcome[]
+  confirmations: PendingConfirmation[]
+  notifications: Array<{ nodeId: string; tier: Tier }>
+  replanCount: number
+}
+
+export interface RunGraphInput {
+  taskId: string
+  graph: unknown
+  store: CheckpointStore
+  invoke: ToolInvoker
+  policy?: unknown
+  approvals?: readonly unknown[]
+  replan?: ReplanHook
+  signal?: AbortSignal
+  /** Delay before a same-rung retry. Default 0; the caller supplies the backoff. */
+  backoffMs?: number
+  /** One replacement graph. A failure of that graph does not call the hook again. */
+  maxReplans?: number
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>
+  log?: Logger
+}
+
+interface NodePlan {
+  node: TaskNode
+  tier: Tier
+  confirmation: 'auto' | 'notify' | 'confirm'
+  targets: readonly string[]
+}
+
+type ApprovalMethod = 'click' | 'key' | 'voice'
+
+type NodeFinish =
+  | { kind: 'succeeded' }
+  | { kind: 'aborted' }
+  | { kind: 'needs_confirmation'; tier: Tier }
+  | { kind: 'replan'; reason: ReplanReason; errorCode: ErrorCode | null; rung: Rung | null; tier: Tier }
+
+function tierForRung(tier: Tier, rung: Rung): Tier {
+  // ARCHITECTURE §3: a T5 attempt raises the tier by one. There is no tier above 3.
+  if (rung !== 'T5') return tier
+  return NEXT_TIER[tier]
+}
+
+function confirmationFor(tier: Tier, tier2Mode: 'notify' | 'ask'): NodePlan['confirmation'] {
+  if (tier >= 3) return 'confirm'
+  if (tier === 2) return tier2Mode === 'ask' ? 'confirm' : 'notify'
+  return 'auto'
+}
+
+function raised(policyTier: Tier, riskTier: Tier | undefined): Tier {
+  if (riskTier === undefined || riskTier <= policyTier) return policyTier
+  return riskTier
+}
+
+function higherRung(rungs: readonly Rung[], current: Rung): Rung | undefined {
+  const index = rungs.indexOf(current)
+  if (index < 0) return undefined
+  return rungs[index + 1]
+}
+
+/**
+ * Retryable failures get one backoff retry on the same rung, then the next
+ * rung. Absence (E_UNSUPPORTED) skips the retry and climbs. Denied and
+ * partial are not recoverable.
+ */
+function decideRetry(
+  kind: 'retryable' | 'unsupported' | 'fatal',
+  rung: Rung,
+  rungs: readonly Rung[],
+  retriesUsed: number,
+): { action: 'retry' } | { action: 'escalate'; rung: Rung } | { action: 'replan' } {
+  if (kind === 'fatal') return { action: 'replan' }
+  if (kind === 'unsupported') {
+    const next = higherRung(rungs, rung)
+    return next ? { action: 'escalate', rung: next } : { action: 'replan' }
+  }
+  if (retriesUsed < 1) return { action: 'retry' }
+  const next = higherRung(rungs, rung)
+  return next ? { action: 'escalate', rung: next } : { action: 'replan' }
+}
+
+function fieldValue(state: unknown, field: string): unknown {
+  if (typeof state !== 'object' || state === null || Array.isArray(state)) return undefined
+  const record = state as Record<string, unknown>
+  return Object.hasOwn(record, field) ? record[field] : undefined
+}
+
+function sameValue(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true
+  if (typeof left !== 'object' || typeof right !== 'object' || left === null || right === null) return false
+  return JSON.stringify(left) === JSON.stringify(right)
+}
+
+function matches(check: Check, state: unknown): boolean {
+  return sameValue(fieldValue(state, check.field), check.equals)
+}
+
+function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new ExecutorError('aborted'))
+      return
+    }
+    if (ms <= 0) {
+      resolve()
+      return
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = (): void => {
+      clearTimeout(timer)
+      reject(new ExecutorError('aborted'))
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+class Mutex {
+  private tail: Promise<void> = Promise.resolve()
+
+  async run<T>(fn: () => Promise<T>): Promise<T> {
+    const previous = this.tail
+    let release: () => void = () => {}
+    this.tail = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await previous
+    try {
+      return await fn()
+    } finally {
+      release()
+    }
+  }
+}
+
+function approvalsOf(input: readonly unknown[] | undefined): Map<string, ApprovalMethod> {
+  const map = new Map<string, ApprovalMethod>()
+  for (const raw of input ?? []) {
+    const parsed = ApprovalSchema.safeParse(raw)
+    if (!parsed.success) throw new ExecutorError('approval does not match the executor schema')
+    map.set(parsed.data.nodeId, parsed.data.method)
+  }
+  return map
+}
+
+function kindOf(code: ErrorCode): 'retryable' | 'unsupported' | 'fatal' {
+  if (code === 'E_TIMEOUT') return 'retryable'
+  if (code === 'E_UNSUPPORTED') return 'unsupported'
+  return 'fatal'
+}
+
+function reasonOf(code: ErrorCode): ReplanReason {
+  if (code === 'E_TIMEOUT') return 'timeout'
+  if (code === 'E_UNSUPPORTED') return 'unsupported'
+  if (code === 'E_DENIED') return 'denied'
+  return 'partial'
+}
+
+export async function runGraph(input: RunGraphInput): Promise<RunResult> {
+  if (input.taskId.length === 0) throw new ExecutorError('task id is empty')
+  const signal = input.signal ?? new AbortController().signal
+  const sleep = input.sleep ?? defaultSleep
+  const log = input.log ?? createLogger()
+  const backoffMs = input.backoffMs ?? 0
+  const maxReplans = input.maxReplans ?? 1
+  const gui = new Mutex()
+  let graphInput: unknown = input.graph
+  let replanCount = 0
+
+  const finish = (result: RunResult): RunResult => ({ ...result, replanCount })
+
+  for (;;) {
+    const graph = parseGraph(graphInput)
+    const step = await runOnce({
+      taskId: input.taskId,
+      graph,
+      store: input.store,
+      invoke: input.invoke,
+      policy: input.policy,
+      approvals: input.approvals,
+      signal,
+      backoffMs,
+      sleep,
+      log,
+      gui,
+    })
+    if (step.kind === 'done') return finish(step.result)
+    if (replanCount >= maxReplans || !input.replan) {
+      input.store.putNode(input.taskId, {
+        nodeId: step.failedNodeId,
+        status: 'failed',
+        rung: step.rung,
+        tier: step.tier,
+        undoHandle: null,
+        errorCode: step.errorCode,
+      })
+      input.store.setStatus(input.taskId, 'failed')
+      return finish(failedResult(input.taskId, graph, input.store, step.notifications))
+    }
+    replanCount += 1
+    const next = await input.replan(step.request)
+    if (next === null) {
+      input.store.putNode(input.taskId, {
+        nodeId: step.failedNodeId,
+        status: 'failed',
+        rung: step.rung,
+        tier: step.tier,
+        undoHandle: null,
+        errorCode: step.errorCode,
+      })
+      input.store.setStatus(input.taskId, 'failed')
+      return finish(failedResult(input.taskId, graph, input.store, step.notifications))
+    }
+    graphInput = next
+  }
+}
+
+function failedResult(
+  taskId: string,
+  graph: TaskGraph,
+  store: CheckpointStore,
+  notifications: RunResult['notifications'],
+): RunResult {
+  return {
+    taskId,
+    status: 'failed',
+    outcomes: outcomesOf(taskId, graph, store, new Map()),
+    confirmations: [],
+    notifications,
+    replanCount: 0,
+  }
+}
+
+interface OnceArgs {
+  taskId: string
+  graph: TaskGraph
+  store: CheckpointStore
+  invoke: ToolInvoker
+  policy: unknown
+  approvals: readonly unknown[] | undefined
+  signal: AbortSignal
+  backoffMs: number
+  sleep: (ms: number, signal: AbortSignal) => Promise<void>
+  log: Logger
+  gui: Mutex
+}
+
+type OnceStep =
+  | { kind: 'done'; result: RunResult }
+  | {
+      kind: 'replan'
+      request: ReplanRequest
+      failedNodeId: string
+      reason: ReplanReason
+      errorCode: ErrorCode | null
+      rung: Rung | null
+      tier: Tier
+      notifications: RunResult['notifications']
+    }
+
+async function runOnce(args: OnceArgs): Promise<OnceStep> {
+  const saved = args.store.load(args.taskId)
+  if (saved.status === 'succeeded' || saved.status === 'failed') {
+    return { kind: 'done', result: replay(args.taskId, args.graph, args.store, saved.status) }
+  }
+
+  const context = PolicyContextSchema.parse(args.policy ?? {})
+  // Whole graph, before any invoke. An invalid node throws here.
+  const pass = evaluateGraph(
+    args.graph.nodes.map((node) => ({ id: node.id, capability: node.capability, args: node.args })),
+    context,
+  )
+  const decisionById = new Map(pass.decisions.map((decision) => [decision.nodeId, decision]))
+  const plans = new Map<string, NodePlan>()
+  for (const node of args.graph.nodes) {
+    const decision = decisionById.get(node.id)
+    if (!decision) throw new ExecutorError('policy pass dropped a node')
+    const tier = raised(decision.tier, node.risk_tier)
+    plans.set(node.id, {
+      node,
+      tier,
+      confirmation: confirmationFor(tier, context.tier2Mode),
+      targets: decision.targets,
+    })
+  }
+
+  const approvals = approvalsOf(args.approvals)
+  const done = new Set(saved.nodes.filter((node) => node.status === 'succeeded').map((node) => node.nodeId))
+  const confirmations: PendingConfirmation[] = []
+  for (const plan of plans.values()) {
+    if (done.has(plan.node.id)) continue
+    if (plan.confirmation !== 'confirm') continue
+    const method = approvals.get(plan.node.id)
+    if (plan.tier >= 3 && method === 'voice') {
+      throw new ExecutorError('tier 3 approval requires a click or a key press')
+    }
+    if (method === undefined) {
+      confirmations.push({
+        nodeId: plan.node.id,
+        tier: plan.tier,
+        targets: plan.targets,
+        voiceCanApprove: plan.tier < 3,
+      })
+    }
+  }
+  const notifications = [...plans.values()]
+    .filter((plan) => plan.confirmation === 'notify' && !done.has(plan.node.id))
+    .map((plan) => ({ nodeId: plan.node.id, tier: plan.tier }))
+
+  if (confirmations.length > 0) {
+    return {
+      kind: 'done',
+      result: {
+        taskId: args.taskId,
+        status: 'needs_confirmation',
+        outcomes: outcomesOf(args.taskId, args.graph, args.store, plans),
+        confirmations,
+        notifications,
+        replanCount: 0,
+      },
+    }
+  }
+
+  if (args.graph.nodes.every((node) => done.has(node.id))) {
+    args.store.setStatus(args.taskId, 'succeeded')
+    return { kind: 'done', result: replay(args.taskId, args.graph, args.store, 'succeeded') }
+  }
+
+  args.store.setStatus(args.taskId, 'running')
+  const pending = new Set(args.graph.nodes.filter((node) => !done.has(node.id)).map((node) => node.id))
+
+  while (pending.size > 0) {
+    if (args.signal.aborted) {
+      args.store.setStatus(args.taskId, 'aborted')
+      return { kind: 'done', result: abortedResult(args.taskId, args.graph, args.store, plans, notifications) }
+    }
+    const ready = args.graph.nodes.filter(
+      (node) => pending.has(node.id) && node.depends_on.every((dep) => done.has(dep)),
+    )
+    if (ready.length === 0) throw new ExecutorError('task graph is blocked')
+
+    const finished = await Promise.all(
+      ready.map((node) =>
+        runNode(node, plans.get(node.id)?.tier ?? node.capability.tier, approvals, args),
+      ),
+    )
+
+    for (let index = 0; index < ready.length; index += 1) {
+      const node = ready[index]
+      const step = finished[index]
+      if (!node || !step) throw new ExecutorError('task graph is blocked')
+      if (step.kind === 'succeeded') {
+        pending.delete(node.id)
+        done.add(node.id)
+      }
+    }
+
+    if (finished.some((step) => step.kind === 'aborted')) {
+      args.store.setStatus(args.taskId, 'aborted')
+      return { kind: 'done', result: abortedResult(args.taskId, args.graph, args.store, plans, notifications) }
+    }
+    const confirmationIndex = finished.findIndex((step) => step.kind === 'needs_confirmation')
+    if (confirmationIndex >= 0) {
+      const confirmation = finished[confirmationIndex]
+      const node = ready[confirmationIndex]
+      if (!confirmation || confirmation.kind !== 'needs_confirmation' || !node) {
+        throw new ExecutorError('task graph is blocked')
+      }
+      return {
+        kind: 'done',
+        result: {
+          taskId: args.taskId,
+          status: 'needs_confirmation',
+          outcomes: outcomesOf(args.taskId, args.graph, args.store, plans),
+          confirmations: [
+            {
+              nodeId: node.id,
+              tier: confirmation.tier,
+              targets: plans.get(node.id)?.targets ?? [],
+              voiceCanApprove: confirmation.tier < 3,
+            },
+          ],
+          notifications,
+          replanCount: 0,
+        },
+      }
+    }
+    const failure = finished.find((step) => step.kind === 'replan')
+    if (failure && failure.kind === 'replan') {
+      const node = ready[finished.indexOf(failure)]
+      if (!node) throw new ExecutorError('task graph is blocked')
+      const completedNodeIds = [...done]
+      const remainingNodeIds = args.graph.nodes.map((item) => item.id).filter((id) => !done.has(id))
+      return {
+        kind: 'replan',
+        failedNodeId: node.id,
+        reason: failure.reason,
+        errorCode: failure.errorCode,
+        rung: failure.rung,
+        tier: failure.tier,
+        notifications,
+        request: {
+          taskId: args.taskId,
+          failedNodeId: node.id,
+          reason: failure.reason,
+          errorCode: failure.errorCode,
+          completedNodeIds,
+          remainingNodeIds,
+        },
+      }
+    }
+  }
+
+  args.store.setStatus(args.taskId, 'succeeded')
+  return {
+    kind: 'done',
+    result: {
+      taskId: args.taskId,
+      status: 'succeeded',
+      outcomes: outcomesOf(args.taskId, args.graph, args.store, plans),
+      confirmations: [],
+      notifications,
+      replanCount: 0,
+    },
+  }
+}
+
+function replay(taskId: string, graph: TaskGraph, store: CheckpointStore, status: 'succeeded' | 'failed'): RunResult {
+  return {
+    taskId,
+    status,
+    outcomes: outcomesOf(taskId, graph, store, new Map()),
+    confirmations: [],
+    notifications: [],
+    replanCount: 0,
+  }
+}
+
+function abortedResult(
+  taskId: string,
+  graph: TaskGraph,
+  store: CheckpointStore,
+  plans: Map<string, NodePlan>,
+  notifications: RunResult['notifications'],
+): RunResult {
+  return {
+    taskId,
+    status: 'aborted',
+    outcomes: outcomesOf(taskId, graph, store, plans),
+    confirmations: [],
+    notifications,
+    replanCount: 0,
+  }
+}
+
+function outcomesOf(
+  taskId: string,
+  graph: TaskGraph,
+  store: CheckpointStore,
+  plans: Map<string, NodePlan>,
+): NodeOutcome[] {
+  const saved = new Map(store.load(taskId).nodes.map((node) => [node.nodeId, node]))
+  return graph.nodes.map((node) => {
+    const row = saved.get(node.id)
+    if (!row) {
+      return {
+        nodeId: node.id,
+        status: 'not_run',
+        rung: null,
+        tier: plans.get(node.id)?.tier ?? node.capability.tier,
+        undoHandle: null,
+        errorCode: null,
+      }
+    }
+    return {
+      nodeId: node.id,
+      status: row.status,
+      rung: row.rung,
+      tier: row.tier,
+      undoHandle: row.undoHandle,
+      errorCode: row.errorCode,
+    }
+  })
+}
+
+async function runNode(
+  node: TaskNode,
+  baseTier: Tier,
+  approvals: Map<string, ApprovalMethod>,
+  args: OnceArgs,
+): Promise<NodeFinish> {
+  const rungs = node.capability.rungs
+  const first = rungs[0]
+  if (!first) throw new ExecutorError('capability has no rung')
+  let rung: Rung = first
+  let preconditionRetries = 0
+  let actionRetries = 0
+  let preconditionPassed = node.precondition === undefined
+
+  for (;;) {
+    if (args.signal.aborted) return { kind: 'aborted' }
+    const tier = tierForRung(baseTier, rung)
+    const method = approvals.get(node.id)
+    if (tier >= 3 && method === 'voice') {
+      return { kind: 'needs_confirmation', tier }
+    }
+    if (tier >= 3 && method !== 'click' && method !== 'key') {
+      return { kind: 'needs_confirmation', tier }
+    }
+
+    if (!preconditionPassed && node.precondition) {
+      const observed = await callTool(node, rung, true, tier, args)
+      if (observed.kind !== 'result') return observed.finish
+      if (!observed.result.ok) {
+        const code = observed.result.error?.code
+        if (!code) return replanFinish('invoke_failed', null, rung, tier)
+        const decision = decideRetry(kindOf(code), rung, rungs, preconditionRetries)
+        const applied = await applyDecision(decision, reasonOf(code), code, rung, tier, node, args, () => {
+          preconditionRetries += 1
+        })
+        if (applied.kind === 'continue') {
+          rung = applied.rung
+          if (applied.reset) {
+            preconditionRetries = 0
+            actionRetries = 0
+            preconditionPassed = node.precondition === undefined
+          }
+          continue
+        }
+        return applied.finish
+      }
+      if (!matches(node.precondition, observed.result.before)) {
+        const decision = decideRetry('retryable', rung, rungs, preconditionRetries)
+        const applied = await applyDecision(decision, 'precondition', null, rung, tier, node, args, () => {
+          preconditionRetries += 1
+        })
+        if (applied.kind === 'continue') {
+          rung = applied.rung
+          if (applied.reset) {
+            preconditionRetries = 0
+            actionRetries = 0
+            preconditionPassed = false
+          }
+          continue
+        }
+        return applied.finish
+      }
+      preconditionPassed = true
+    }
+
+    const acted = await callTool(node, rung, false, tier, args)
+    if (acted.kind !== 'result') return acted.finish
+    const result = acted.result
+    if (!result.ok) {
+      const code = result.error?.code
+      if (!code) return replanFinish('invoke_failed', null, rung, tier)
+      const decision = decideRetry(kindOf(code), rung, rungs, actionRetries)
+      const applied = await applyDecision(decision, reasonOf(code), code, rung, tier, node, args, () => {
+        actionRetries += 1
+      })
+      if (applied.kind === 'continue') {
+        rung = applied.rung
+        if (applied.reset) {
+          preconditionRetries = 0
+          actionRetries = 0
+          preconditionPassed = node.precondition === undefined
+        }
+        continue
+      }
+      return applied.finish
+    }
+    if (result.dry_run) {
+      const decision = decideRetry('retryable', rung, rungs, actionRetries)
+      const applied = await applyDecision(decision, 'not_applied', null, rung, tier, node, args, () => {
+        actionRetries += 1
+      })
+      if (applied.kind === 'continue') {
+        rung = applied.rung
+        if (applied.reset) {
+          preconditionRetries = 0
+          actionRetries = 0
+          preconditionPassed = node.precondition === undefined
+        }
+        continue
+      }
+      return applied.finish
+    }
+    if (node.postcondition && !matches(node.postcondition, result.after)) {
+      const decision = decideRetry('retryable', rung, rungs, actionRetries)
+      const applied = await applyDecision(decision, 'postcondition', null, rung, tier, node, args, () => {
+        actionRetries += 1
+      })
+      if (applied.kind === 'continue') {
+        rung = applied.rung
+        if (applied.reset) {
+          preconditionRetries = 0
+          actionRetries = 0
+          preconditionPassed = node.precondition === undefined
+        }
+        continue
+      }
+      return applied.finish
+    }
+
+    args.store.putNode(args.taskId, {
+      nodeId: node.id,
+      status: 'succeeded',
+      rung,
+      tier,
+      undoHandle: result.undo_handle,
+      errorCode: null,
+    })
+    args.log.info('executor.node.succeeded', { nodeId: node.id, rung, tier })
+    return { kind: 'succeeded' }
+  }
+}
+
+type Applied =
+  | { kind: 'continue'; rung: Rung; reset: boolean }
+  | { kind: 'stop'; finish: NodeFinish }
+
+async function applyDecision(
+  decision: ReturnType<typeof decideRetry>,
+  reason: ReplanReason,
+  errorCode: ErrorCode | null,
+  rung: Rung,
+  tier: Tier,
+  node: TaskNode,
+  args: OnceArgs,
+  countRetry: () => void,
+): Promise<Applied> {
+  if (decision.action === 'retry') {
+    countRetry()
+    args.log.info('executor.node.retry', { nodeId: node.id, rung, tier })
+    try {
+      await args.sleep(args.backoffMs, args.signal)
+    } catch {
+      if (args.signal.aborted) return { kind: 'stop', finish: { kind: 'aborted' } }
+      throw new ExecutorError('backoff failed')
+    }
+    return { kind: 'continue', rung, reset: false }
+  }
+  if (decision.action === 'escalate') {
+    args.log.info('executor.node.escalate', { nodeId: node.id, rung: decision.rung, tier })
+    return { kind: 'continue', rung: decision.rung, reset: true }
+  }
+  args.log.error('executor.node.failed', { nodeId: node.id, rung, tier, reason, code: errorCode })
+  return { kind: 'stop', finish: replanFinish(reason, errorCode, rung, tier) }
+}
+
+function replanFinish(reason: ReplanReason, errorCode: ErrorCode | null, rung: Rung, tier: Tier): NodeFinish {
+  return { kind: 'replan', reason, errorCode, rung, tier }
+}
+
+type ToolHit =
+  | { kind: 'result'; result: ToolResult }
+  | { kind: 'stopped'; finish: NodeFinish }
+
+async function callTool(
+  node: TaskNode,
+  rung: Rung,
+  dryRun: boolean,
+  tier: Tier,
+  args: OnceArgs,
+): Promise<ToolHit> {
+  if (!RUNGS.includes(rung)) throw new ExecutorError('rung is not in the contract')
+  const invoke = (): Promise<ToolResult> =>
+    args.invoke.invoke({
+      nodeId: node.id,
+      capabilityId: node.capability.id,
+      rung,
+      args: node.args,
+      dryRun,
+      idempotencyKey: node.capability.idempotency_key ?? null,
+      signal: args.signal,
+    })
+  try {
+    const raw = rung === 'T4' || rung === 'T5' ? await args.gui.run(invoke) : await invoke()
+    if (args.signal.aborted) return { kind: 'stopped', finish: { kind: 'aborted' } }
+    const parsed = ToolResultSchema.safeParse(raw)
+    if (!parsed.success) return { kind: 'stopped', finish: replanFinish('invoke_failed', null, rung, tier) }
+    return { kind: 'result', result: parsed.data }
+  } catch {
+    if (args.signal.aborted) return { kind: 'stopped', finish: { kind: 'aborted' } }
+    return { kind: 'stopped', finish: replanFinish('invoke_failed', null, rung, tier) }
+  }
+}
