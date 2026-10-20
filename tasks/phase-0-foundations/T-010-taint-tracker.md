@@ -34,9 +34,9 @@ Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add f
 
 ## Acceptance criteria
 
-- [ ] Tainted value into tier-2 argument requires confirmation
-- [ ] read and summarize allowed
-- [ ] injection-set cases blocked
+- [x] Tainted value into tier-2 argument requires confirmation
+- [x] read and summarize allowed
+- [x] injection-set cases blocked
 
 ## Out of scope
 
