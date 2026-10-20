@@ -6,6 +6,7 @@
     ".": "./src/index.ts",
     "./ipc": "./src/ipc/index.ts",
     "./gateway": "./src/gateway/index.ts",
+    "./ledger": "./src/ledger/index.ts",
     "./policy": "./src/policy/index.ts"
   },
   "dependencies": {
