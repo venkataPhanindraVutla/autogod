@@ -1,0 +1,73 @@
+# Task board
+
+Updated by Cursor when a PR merges (move Ready → In review → Done). Claude updates Blocked → Ready when dependencies merge.
+
+| ID | Task | Phase | Depends on | Status |
+|---|---|---|---|---|
+| T-000 | [Monorepo scaffold](phase-0-foundations/T-000-monorepo-scaffold.md) | Phase 0 — Foundations | — | Done |
+| T-001 | [capability-spec contract](phase-0-foundations/T-001-capability-spec-contract.md) | Phase 0 — Foundations | T-000 | Ready |
+| T-002 | [Tool-server kit](phase-0-foundations/T-002-tool-server-kit.md) | Phase 0 — Foundations | T-001 | Blocked |
+| T-003 | [Harness daemon shell and IPC](phase-0-foundations/T-003-harness-daemon-shell-and-ipc.md) | Phase 0 — Foundations | T-000 | Ready |
+| T-004 | [ModelGateway](phase-0-foundations/T-004-modelgateway.md) | Phase 0 — Foundations | T-003 | Blocked |
+| T-005 | [Policy engine](phase-0-foundations/T-005-policy-engine.md) | Phase 0 — Foundations | T-001 | Blocked |
+| T-006 | [Audit ledger](phase-0-foundations/T-006-audit-ledger.md) | Phase 0 — Foundations | T-003 | Blocked |
+| T-007 | [Task graph and durable executor](phase-0-foundations/T-007-task-graph-and-durable-executor.md) | Phase 0 — Foundations | T-001, T-005, T-006 | Blocked |
+| T-008 | [Intent router and planner](phase-0-foundations/T-008-intent-router-and-planner.md) | Phase 0 — Foundations | T-004, T-007 | Blocked |
+| T-009 | [Tool retriever](phase-0-foundations/T-009-tool-retriever.md) | Phase 0 — Foundations | T-001, T-004 | Blocked |
+| T-010 | [Taint tracker](phase-0-foundations/T-010-taint-tracker.md) | Phase 0 — Foundations | T-005 | Blocked |
+| T-011 | [Credential broker](phase-0-foundations/T-011-credential-broker.md) | Phase 0 — Foundations | T-002 | Blocked |
+| T-012 | [Watchdog (Rust)](phase-0-foundations/T-012-watchdog-rust.md) | Phase 0 — Foundations | T-000 | Ready |
+| T-013 | [Stub tools and end-to-end demo](phase-0-foundations/T-013-stub-tools-and-end-to-end-demo.md) | Phase 0 — Foundations | T-002, T-003, T-004, T-005, T-006, T-007, T-008 | Blocked |
+| T-014 | [Shell UI skeleton on mocks](phase-0-foundations/T-014-shell-ui-skeleton-on-mocks.md) | Phase 0 — Foundations | T-000 | Ready |
+| T-015 | [Evals skeleton](phase-0-foundations/T-015-evals-skeleton.md) | Phase 0 — Foundations | T-008 | Blocked |
+| T-100 | [Swift helper scaffold and bridge](phase-1-macos-core/T-100-swift-helper-scaffold-and-bridge.md) | Phase 1 — macOS core | T-002 | Blocked |
+| T-101 | [Native audio capabilities](phase-1-macos-core/T-101-native-audio-capabilities.md) | Phase 1 — macOS core | T-100 | Blocked |
+| T-102 | [Native display capabilities](phase-1-macos-core/T-102-native-display-capabilities.md) | Phase 1 — macOS core | T-100 | Blocked |
+| T-103 | [Native connectivity capabilities](phase-1-macos-core/T-103-native-connectivity-capabilities.md) | Phase 1 — macOS core | T-100 | Blocked |
+| T-104 | [Native power and diagnostics](phase-1-macos-core/T-104-native-power-and-diagnostics.md) | Phase 1 — macOS core | T-100 | Blocked |
+| T-105 | [Native apps and windows](phase-1-macos-core/T-105-native-apps-and-windows.md) | Phase 1 — macOS core | T-100 | Blocked |
+| T-110 | [Files search](phase-1-macos-core/T-110-files-search.md) | Phase 1 — macOS core | T-002 | Blocked |
+| T-111 | [Files CRUD and rename](phase-1-macos-core/T-111-files-crud-and-rename.md) | Phase 1 — macOS core | T-002 | Blocked |
+| T-112 | [Archive and conversion](phase-1-macos-core/T-112-archive-and-conversion.md) | Phase 1 — macOS core | T-002 | Blocked |
+| T-113 | [Storage hogs, cleanup and dedupe](phase-1-macos-core/T-113-storage-hogs-cleanup-and-dedupe.md) | Phase 1 — macOS core | T-002 | Blocked |
+| T-120 | [Dev shell executor and command policy](phase-1-macos-core/T-120-dev-shell-executor-and-command-policy.md) | Phase 1 — macOS core | T-005 | Blocked |
+| T-121 | [Dev environment, runtimes and packages](phase-1-macos-core/T-121-dev-environment-runtimes-and-packages.md) | Phase 1 — macOS core | T-120 | Blocked |
+| T-122 | [Git, gh and secret scan](phase-1-macos-core/T-122-git-gh-and-secret-scan.md) | Phase 1 — macOS core | T-120 | Blocked |
+| T-123 | [Test parsers, ports and HTTP](phase-1-macos-core/T-123-test-parsers-ports-and-http.md) | Phase 1 — macOS core | T-120 | Blocked |
+| T-124 | [Docker and cloud CLIs](phase-1-macos-core/T-124-docker-and-cloud-clis.md) | Phase 1 — macOS core | T-120 | Blocked |
+| T-125 | [IDE, refactor and Codex worker](phase-1-macos-core/T-125-ide-refactor-and-codex-worker.md) | Phase 1 — macOS core | T-120 | Blocked |
+| T-130 | [Utilities](phase-1-macos-core/T-130-utilities.md) | Phase 1 — macOS core | T-100 | Blocked |
+| T-131 | [Specialist agents: System, Files, Dev](phase-1-macos-core/T-131-specialist-agents-system-files-dev.md) | Phase 1 — macOS core | T-008, T-009 | Blocked |
+| T-132 | [Phase-1 golden suites and traceability](phase-1-macos-core/T-132-phase-1-golden-suites-and-traceability.md) | Phase 1 — macOS core | T-015 | Blocked |
+| T-200 | [Agent browser](phase-2-web-comms-docs/T-200-agent-browser.md) | Phase 2 — Web, comms, docs, GUI fallback | T-002 | Blocked |
+| T-201 | [Browser extension and native messaging](phase-2-web-comms-docs/T-201-browser-extension-and-native-messaging.md) | Phase 2 — Web, comms, docs, GUI fallback | T-200 | Blocked |
+| T-202 | [Extraction and human takeover](phase-2-web-comms-docs/T-202-extraction-and-human-takeover.md) | Phase 2 — Web, comms, docs, GUI fallback | T-200, T-014 | Blocked |
+| T-210 | [Connector gateway and OAuth](phase-2-web-comms-docs/T-210-connector-gateway-and-oauth.md) | Phase 2 — Web, comms, docs, GUI fallback | T-011 | Blocked |
+| T-211 | [Email connectors](phase-2-web-comms-docs/T-211-email-connectors.md) | Phase 2 — Web, comms, docs, GUI fallback | T-210 | Blocked |
+| T-212 | [Slack and Teams](phase-2-web-comms-docs/T-212-slack-and-teams.md) | Phase 2 — Web, comms, docs, GUI fallback | T-210 | Blocked |
+| T-213 | [Meetings](phase-2-web-comms-docs/T-213-meetings.md) | Phase 2 — Web, comms, docs, GUI fallback | T-230 | Blocked |
+| T-220 | [DOCX engine](phase-2-web-comms-docs/T-220-docx-engine.md) | Phase 2 — Web, comms, docs, GUI fallback | T-002 | Blocked |
+| T-221 | [XLSX engine](phase-2-web-comms-docs/T-221-xlsx-engine.md) | Phase 2 — Web, comms, docs, GUI fallback | T-002 | Blocked |
+| T-222 | [PDF engine](phase-2-web-comms-docs/T-222-pdf-engine.md) | Phase 2 — Web, comms, docs, GUI fallback | T-002 | Blocked |
+| T-230 | [GUI automation](phase-2-web-comms-docs/T-230-gui-automation.md) | Phase 2 — Web, comms, docs, GUI fallback | T-100, T-004 | Blocked |
+| T-231 | [Specialist agents: Browser, Comms, Docs](phase-2-web-comms-docs/T-231-specialist-agents-browser-comms-docs.md) | Phase 2 — Web, comms, docs, GUI fallback | T-131 | Blocked |
+| T-232 | [Phase-2 evals and injection set](phase-2-web-comms-docs/T-232-phase-2-evals-and-injection-set.md) | Phase 2 — Web, comms, docs, GUI fallback | T-015 | Blocked |
+| T-300 | [Media tools](phase-3-voice-recipes/T-300-media-tools.md) | Phase 3 — Voice, personas, media, recipes | T-100 | Blocked |
+| T-301 | [Voice front-of-house](phase-3-voice-recipes/T-301-voice-front-of-house.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-014 | Blocked |
+| T-302 | [Voice personas](phase-3-voice-recipes/T-302-voice-personas.md) | Phase 3 — Voice, personas, media, recipes | T-301 | Blocked |
+| T-303 | [Recipes](phase-3-voice-recipes/T-303-recipes.md) | Phase 3 — Voice, personas, media, recipes | T-007 | Blocked |
+| T-304 | [Event bus and proactive triggers](phase-3-voice-recipes/T-304-event-bus-and-proactive-triggers.md) | Phase 3 — Voice, personas, media, recipes | T-303 | Blocked |
+| T-305 | [Shell wired to real IPC](phase-3-voice-recipes/T-305-shell-wired-to-real-ipc.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-014 | Blocked |
+| T-306 | [Composite evals and voice rules](phase-3-voice-recipes/T-306-composite-evals-and-voice-rules.md) | Phase 3 — Voice, personas, media, recipes | T-015 | Blocked |
+| T-400 | [Windows helper scaffold and system capabilities](phase-4-windows-linux/T-400-windows-helper-scaffold-and-system-capabilities.md) | Phase 4 — Windows and Linux | T-002 | Blocked |
+| T-401 | [Windows files and dev parity](phase-4-windows-linux/T-401-windows-files-and-dev-parity.md) | Phase 4 — Windows and Linux | T-400 | Blocked |
+| T-402 | [Windows browser, comms and docs parity](phase-4-windows-linux/T-402-windows-browser-comms-and-docs-parity.md) | Phase 4 — Windows and Linux | T-400 | Blocked |
+| T-410 | [Linux helper and system capabilities](phase-4-windows-linux/T-410-linux-helper-and-system-capabilities.md) | Phase 4 — Windows and Linux | T-002 | Blocked |
+| T-411 | [Linux parity](phase-4-windows-linux/T-411-linux-parity.md) | Phase 4 — Windows and Linux | T-410 | Blocked |
+| T-500 | [Ephemeral-key backend](phase-5-product/T-500-ephemeral-key-backend.md) | Phase 5 — Product | — | Ready |
+| T-501 | [Onboarding and permissions flow](phase-5-product/T-501-onboarding-and-permissions-flow.md) | Phase 5 — Product | T-014 | Blocked |
+| T-502 | [Signing, notarization and updates](phase-5-product/T-502-signing-notarization-and-updates.md) | Phase 5 — Product | — | Ready |
+| T-503 | [Diagnostics and ledger viewer](phase-5-product/T-503-diagnostics-and-ledger-viewer.md) | Phase 5 — Product | T-006 | Blocked |
+| T-504 | [Accessibility and settings polish](phase-5-product/T-504-accessibility-and-settings-polish.md) | Phase 5 — Product | T-305 | Blocked |
+
+**Gates:** Gate 0 → 1 → 2 → 3 → 4 → 5 are sequential. Tasks inside a phase may run in parallel when their dependencies allow.

@@ -1,0 +1,23 @@
+---
+description: Layer boundaries between harness, tools, apps and watchdog. Apply to every file.
+globs: ["**/*"]
+alwaysApply: true
+---
+
+# Architecture boundaries
+
+Layers (see `ARCHITECTURE.md` §2):
+
+- `apps/*` → UI shell, watchdog, browser extension. Talk to the harness only via `packages/harness/src/ipc`.
+- `packages/harness/*` → brain: router, planner, executor, policy, taint, credentials, ledger, memory, recipes, retriever, gateway, scheduler, agents, voice. **Never imports `packages/tools/*`.** Calls tools over MCP.
+- `packages/tools/*` → hands: OS, files, browser, comms, docs, dev, GUI. Import only `packages/capability-spec` and `packages/shared`. Never decide policy.
+- `packages/capability-spec` → the contract. Imports only `zod`.
+- `packages/shared` → logger, ids, errors, MCP kit. Imports nothing internal.
+
+Violation examples to reject in review:
+- `harness` importing `tools/files-media` to call a function directly.
+- A tool calling `fetch` to a model API instead of through `ModelGateway`.
+- A UI component importing a harness module instead of using IPC.
+- A tool importing another tool.
+
+If a change seems to need a boundary crossing, stop and write it under **Questions**.

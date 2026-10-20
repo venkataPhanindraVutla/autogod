@@ -1,0 +1,103 @@
+# Traceability — PRD use case → capability → rung → grade → tasks
+
+Filled in as tasks merge (each task updates its rows; see `tasks/README.md`). Grade: **A** documented API/CLI · **B** scripting, private API or GUI with caveats · **C** GUI or vision only · **D** not reliably possible. Rungs refer to `ARCHITECTURE.md` §3.
+
+| UC | Short name | Capability id | Rung(s) | Grade | Task | Golden task | Status |
+|---|---|---|---|---|---|---|---|
+| UC-SYS-001 | Brightness | native.display.set_brightness | T0, T4 | B | T-102 | — | Planned |
+| UC-SYS-002 | Night Shift | native.display.night_shift | T0, T4 | B | T-102 | — | Planned |
+| UC-SYS-003 | Resolution and layout | native.display.set_mode | T0 | A | T-102 | — | Planned |
+| UC-SYS-004 | Master volume | native.audio.set_volume | T0 | A | T-101 | — | Planned |
+| UC-SYS-005 | Per-app audio | native.audio.app_volume | T2 | D (mac) | T-101 | — | Planned |
+| UC-SYS-006 | Route switching | native.audio.set_route | T0 | A | T-101 | — | Planned |
+| UC-SYS-007 | Mic gain | native.audio.set_input_gain | T0, T4 | B | T-101 | — | Planned |
+| UC-SYS-008 | Wi-Fi | native.net.wifi | T0 | A | T-103 | — | Planned |
+| UC-SYS-009 | Bluetooth | native.net.bluetooth | T0, T4 | B | T-103 | — | Planned |
+| UC-SYS-010 | Hotspot | native.net.hotspot | T4 | C (mac) | — | — | Not scheduled (documented limit) |
+| UC-SYS-011 | Airplane mode | native.net.airplane | T0 | B (emulated) | T-103 | — | Planned |
+| UC-SYS-012 | Input tuning | native.input.tune | T0, T4 | B | T-103 | — | Planned |
+| UC-SYS-013 | Eject | native.storage.eject | T0 | A | T-103 | — | Planned |
+| UC-SYS-014 | Power transitions | native.power.transition | T0 | A | T-104 | — | Planned |
+| UC-SYS-015 | Power profile | native.power.profile | T0 | B | T-104 | — | Planned |
+| UC-SYS-016 | Battery analytics | native.power.battery | T0 | B | T-104 | — | Planned |
+| UC-SYS-017 | Resource diagnostics | native.diag.resources | T0 | A | T-104 | — | Planned |
+| UC-SYS-018 | App launch and quit | native.app.launch_quit | T0 | A | T-105 | — | Planned |
+| UC-SYS-019 | Window tiling | native.window.tile | T0 | A | T-105 | — | Planned |
+| UC-SYS-020 | Focus and minimize | native.window.focus | T0 | A | T-105 | — | Planned |
+| UC-SYS-021 | Virtual desktops | native.space.* | T4 | C (mac) | T-105 | — | Planned |
+| UC-FIL-001 | Deep file search | files.search | T0 | A | T-110 | — | Planned |
+| UC-FIL-002 | File CRUD | files.crud | T0 | A | T-111 | — | Planned |
+| UC-FIL-003 | Batch rename | files.rename_batch | T0 | A | T-111 | — | Planned |
+| UC-FIL-004 | Permissions | files.permissions | T0 | A | T-111 | — | Planned |
+| UC-FIL-005 | Archives | files.archive | T0 | A | T-112 | — | Planned |
+| UC-FIL-006 | Document conversion | files.convert_doc | T0 | A | T-112 | — | Planned |
+| UC-FIL-007 | Image conversion | files.convert_image | T0 | A | T-112 | — | Planned |
+| UC-FIL-008 | Audio and video | files.convert_av | T0 | A | T-112 | — | Planned |
+| UC-FIL-009 | Storage hogs | files.size_scan | T0 | A | T-113 | — | Planned |
+| UC-FIL-010 | Cache cleanup | files.cache_cleanup | T0 | A | T-113 | — | Planned |
+| UC-FIL-011 | Duplicates | files.dedupe | T0 | A | T-113 | — | Planned |
+| UC-WEB-001 | Tab lifecycle | browser.tabs | T3 (bridge) | B | T-201 | — | Planned |
+| UC-WEB-002 | Navigation | browser.navigate | T3 | A | T-200 | — | Planned |
+| UC-WEB-003 | Incognito | browser.incognito | T3 | B | T-201 | — | Planned |
+| UC-WEB-004 | Form filling | browser.fill_form | T3, T4 | A | T-200 | — | Planned |
+| UC-WEB-005 | Upload and download | browser.files | T3 | A | T-200 | — | Planned |
+| UC-WEB-006 | Clicks, scroll, hover | browser.interact | T3, T5 | A | T-200 | — | Planned |
+| UC-WEB-007 | Extraction | browser.extract | T3 | A | T-202 | — | Planned |
+| UC-WEB-008 | Screenshots | browser.screenshot | T3 | A | T-200 | — | Planned |
+| UC-WEB-009 | Session and 2FA | browser.session | T3 | B | T-201, T-202 | — | Planned |
+| UC-COM-001 | Email | comms.email.* | T1 | A | T-211 | — | Planned |
+| UC-COM-002 | Inbox query | comms.email.search | T1 | A | T-211 | — | Planned |
+| UC-COM-003 | Inbox triage | comms.email.label | T1 | A | T-211 | — | Planned |
+| UC-COM-004 | Chat messages | comms.chat.send | T1 | A | T-212 | — | Planned |
+| UC-COM-005 | Thread reply and reactions | comms.chat.reply | T1 | A | T-212 | — | Planned |
+| UC-COM-006 | Status and presence | comms.chat.status | T1 | A | T-212 | — | Planned |
+| UC-COM-007 | Meeting join | comms.meeting.join | T0 (URL), T4 | B | T-213 | — | Planned |
+| UC-COM-008 | Mic and camera toggle | comms.meeting.toggle | T4 | B | T-213 | — | Planned |
+| UC-COM-009 | Screen share | comms.meeting.share | T4, T5 | B | T-213 | — | Planned |
+| UC-DOC-001 | Document generation | docs.docx.create | T2 | A | T-220 | — | Planned |
+| UC-DOC-002 | Find, replace, review | docs.docx.edit | T2 | A | T-220 | — | Planned |
+| UC-DOC-003 | Spreadsheet create | docs.xlsx.write | T2 | A | T-221 | — | Planned |
+| UC-DOC-004 | Formulas and recalc | docs.xlsx.formula | T2 | A | T-221 | — | Planned |
+| UC-DOC-005 | Filter, sort, pivot | docs.xlsx.pivot | T2 | B | T-221 | — | Planned |
+| UC-DOC-006 | Charts | docs.xlsx.chart | T2 | A | T-221 | — | Planned |
+| UC-DOC-007 | PDF read and OCR | docs.pdf.extract | T2 | A | T-222 | — | Planned |
+| UC-DOC-008 | PDF merge and split | docs.pdf.organize | T2 | A | T-222 | — | Planned |
+| UC-DOC-009 | PDF forms and signature | docs.pdf.form | T2 | A (fill) / B (sign) | T-222 | — | Planned |
+| UC-MED-001 | Transport controls | media.transport | T2, T0 | B | T-300 | — | Planned |
+| UC-MED-002 | Seek and speed | media.seek | T2 | B | T-300 | — | Planned |
+| UC-MED-003 | Crop, resize, rotate | media.image.transform | T0 | A | T-300 | — | Planned |
+| UC-MED-004 | Colour and filters | media.image.filter | T0 | A | T-300 | — | Planned |
+| UC-MED-005 | Background removal | media.image.bgremove | T0 (local) | B | T-300 | — | Planned |
+| UC-MED-006 | Static capture | media.capture.still | T0 | A | T-300 | — | Planned |
+| UC-MED-007 | Screen recording | media.capture.record | T0 | B | T-300 | — | Planned |
+| UC-DEV-001 | Open project in IDE | dev.ide.open | T0 | A | T-125 | — | Planned |
+| UC-DEV-002 | Search and replace | dev.search.replace | T0 | A | T-125 | — | Planned |
+| UC-DEV-003 | Refactor | dev.refactor | T0 (LSP/ast-grep) | A | T-125 | — | Planned |
+| UC-DEV-004 | Shell execution | dev.shell.run | T0 | A | T-120 | — | Planned |
+| UC-DEV-005 | Env and PATH | dev.env.set | T0 | A | T-121 | — | Planned |
+| UC-DEV-006 | Runtime environments | dev.runtime | T0 | A | T-121 | — | Planned |
+| UC-DEV-007 | Package install | dev.pkg.install | T0 | A | T-121 | — | Planned |
+| UC-DEV-008 | System packages | dev.sys.install | T0 | A | T-121 | — | Planned |
+| UC-DEV-009 | Clone and init | dev.git.clone | T1 | A | T-122 | — | Planned |
+| UC-DEV-010 | Stage and commit | dev.git.commit | T1 | A | T-122 | — | Planned |
+| UC-DEV-011 | Push and sync | dev.git.push | T1 | A | T-122 | — | Planned |
+| UC-DEV-012 | Conflict resolution | dev.git.resolve | T0 | A | T-122 | — | Planned |
+| UC-DEV-013 | Test triage | dev.test.run | T0 | A | T-123 | — | Planned |
+| UC-DEV-014 | Port and server lifecycle | dev.port.* | T0 | A | T-123 | — | Planned |
+| UC-DEV-015 | HTTP requests | dev.http.request | T1 | A | T-123 | — | Planned |
+| UC-DEV-016 | Docker lifecycle | dev.docker.* | T0 | A | T-124 | — | Planned |
+| UC-DEV-017 | Compose | dev.compose.* | T0 | A | T-124 | — | Planned |
+| UC-DEV-018 | Cloud CLIs | dev.cloud.* | T0 | A | T-124 | — | Planned |
+| UC-UTL-001 | Calendar | util.calendar | T1 | A | T-130 | — | Planned |
+| UC-UTL-002 | Timers and clocks | util.timer | T0 | A | T-130 | — | Planned |
+| UC-UTL-003 | Clipboard | util.clipboard | T0 | A | T-130 | — | Planned |
+| UC-UTL-004 | Notifications and Focus | util.notify | T0 | B | T-130 | — | Planned |
+| UC-SAF-001 | Destructive confirmation | policy.confirm | — | — | T-005 | — | Planned |
+| UC-SAF-002 | Ledger and kill switch | ledger, watchdog | — | — | T-006, T-012 | — | Planned |
+| UC-CMP-001 | Meeting prep | recipe | composite | — | T-304, T-306 | — | Planned |
+| UC-CMP-002 | Expense audit | recipe | composite | — | T-232 | — | Planned |
+| UC-CMP-003 | Media packaging | recipe | composite | — | T-306 | — | Planned |
+| UC-CMP-004 | Feature to PR | recipe | composite | — | T-232 | — | Planned |
+| UC-CMP-005 | Incident recovery | recipe | composite | — | T-125, T-124 | — | Planned |
+
+Notes: UC-SYS-010 and UC-SYS-021 are marked as documented limitations, not failures. Keep the status column honest: a row is Done only when its golden task passes.

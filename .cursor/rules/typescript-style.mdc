@@ -1,0 +1,18 @@
+---
+description: TypeScript conventions for all TS packages and apps.
+globs: ["**/*.ts", "**/*.tsx"]
+alwaysApply: false
+---
+
+# TypeScript style
+
+- `strict: true`. No `any` in exported types. Use `unknown` and narrow.
+- Zod schemas at every boundary (IPC, MCP, model output, config). Infer types from schemas with `z.infer`.
+- Structured model output: always a JSON schema, never parse free text.
+- Errors: throw typed errors from `packages/shared/errors`. Never swallow with empty `catch`.
+- Async: no floating promises. Pass `AbortSignal` through long operations.
+- Match the surrounding file's comment density. Comments explain *why* a constraint exists (e.g. why a timer is persisted), not what the code does.
+- Naming: `camelCase` functions and variables, `PascalCase` types, `SCREAMING_SNAKE` only for true constants. Capability ids use `domain.verb`.
+- Files: one concept per file. Feature folders as in `ARCHITECTURE.md` §10.
+- Imports: respect `architecture-boundaries.mdc`. Lint is the source of truth.
+- No `console.log` in library code; use the logger in `packages/shared`, which redacts by default.

@@ -1,0 +1,22 @@
+---
+description: Safety invariants for policy, taint, credentials, ledger, kill switch and voice. Apply to harness, watchdog and voice code.
+globs: ["packages/harness/**/*", "apps/watchdog/**/*", "apps/shell/**/*"]
+alwaysApply: false
+---
+
+# Safety invariants (PRD §10)
+
+These must hold in every change. A test that proves each one is required in the PR.
+
+1. **Tier-3 always confirms** in the confirm sheet. The approving input must be a click or key press. Voice may never approve tier 3.
+2. **Whole-graph pass before execution.** The policy engine tiers every node before the first node runs.
+3. **Arguments can raise the tier**, never lower it. Force push, glob deletes, out-of-root paths, prod cloud profiles and new external recipients are examples.
+4. **Taint blocks tier ≥2.** A tainted value in a tier ≥2 argument needs an explicit user confirmation that shows the source.
+5. **Personas do not affect policy.** Switching persona must produce identical policy decisions (test in T-302).
+6. **Kill switch works without the harness.** The watchdog kills the tool process groups, releases the input lock and cancels the voice session, even when the harness is hung.
+7. **Auto-yield on physical input.** During GUI automation, physical mouse or keyboard input stops agent control within 200ms.
+8. **Ledger is append-only and hash-chained.** Arguments are redacted before write. `verify` must detect any edited row.
+9. **Credentials never reach the model.** Only `{{cred:name}}` references go into prompts. Injection happens at the tool boundary.
+10. **Confirmation text is exact.** Tier-3 prompts show the real targets: file list, recipients, branch, resource names, counts. No summaries that hide targets.
+11. **Destructive defaults are safe.** Delete means Trash. Shutdown and KILL are tier 3. Cleanup touches allowlisted paths only.
+12. **Clarity override for voice.** Tier-3 text, recipients, file paths and amounts are spoken in the neutral register.

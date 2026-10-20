@@ -1,0 +1,30 @@
+---
+description: Every tool capability must go through packages/capability-spec with tier, rung, dry_run, idempotency and undo.
+globs: ["packages/tools/**/*", "packages/capability-spec/**/*", "packages/shared/**/*"]
+alwaysApply: false
+---
+
+# Capability contract
+
+Every capability exposes:
+
+| Field | Rule |
+|---|---|
+| `id` | `domain.verb` (e.g. `files.rename_batch`, `native.display.set_brightness`) |
+| `tier` | 0 read · 1 reversible change · 2 moderate / external send · 3 destructive, irreversible or external-sensitive |
+| `rungs` | Ordered list from T0–T5. Lowest working rung is tried first |
+| `args` | Zod schema. Free-text fields must be typed (path, enum, number) where possible |
+| `dry_run` | Mutating capabilities must support a preview that returns the planned change without applying it |
+| `idempotency_key` | Required for any mutation so retries never double-apply |
+| `before` / `after` | Read-back state for mutations, used by the observe step |
+| `undo_handle` | Present for reversible mutations. Absent only with a written reason |
+| `tier_escalation` | Rules that raise the tier based on arguments (paths outside roots, force flags, prod profiles, external recipients) |
+| `errors` | Typed codes from `capability-spec`, including `E_UNSUPPORTED` with an explanation |
+
+Never:
+- Return success when the OS or service did not confirm the change.
+- Lower a tier at runtime.
+- Accept an unvalidated free-text shell fragment as an argument.
+- Log argument values that match the secret or PII patterns in `packages/shared`.
+
+Contract tests (T-002 kit) fail a capability that misses a required field.

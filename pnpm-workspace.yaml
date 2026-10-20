@@ -1,0 +1,10 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+  - "packages/tools/*"
+  - "packages/tools/*/*"
+  - "packages/evals/*"
+  - "services/*"
+
+allowBuilds:
+  esbuild: true

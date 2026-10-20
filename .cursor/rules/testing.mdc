@@ -1,0 +1,21 @@
+---
+description: Testing expectations for every task PR.
+globs: ["**/*.test.ts", "**/*.spec.ts", "packages/evals/**/*", "packages/tools/**/*", "packages/harness/**/*"]
+alwaysApply: false
+---
+
+# Testing
+
+Every PR includes:
+
+1. **Contract tests** for each new capability: schema validity, `dry_run` present for mutations, `undo_handle` or documented reason, correct tier and escalation rules.
+2. **Failure-path tests**: at least one per capability (permission denied, `E_UNSUPPORTED`, timeout, partial failure).
+3. **Acceptance tests** mapped one-to-one to the checkboxes in the task brief. Name the test after the checkbox.
+4. **Golden task** for each PRD use case the task covers, in `packages/evals/golden-tasks/`: phrasing variants, expected task graph, expected tiers, expected postconditions.
+5. **Injection cases** for any task that reads external content (web, email, documents).
+
+Rules:
+- Mock at the service boundary (provider API, OS helper), never inside the policy or executor logic.
+- Destructive tests run only against fixtures in a temp directory or a disposable VM. Never against the real home directory.
+- A flaky test is a bug. Do not merge with retries hiding flakiness.
+- Report exact commands and output in the PR; do not claim a pass without it.
