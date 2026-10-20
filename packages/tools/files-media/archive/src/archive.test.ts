@@ -29,6 +29,20 @@ describe('files.archive', () => {
     expect(tool.args.toJSONSchema()).toMatchObject({ additionalProperties: false })
   })
 
+  it('outside packed file is on source for path_outside_root', () => {
+    const tool = createArchiveTool({ adapter: unusedAdapter() })
+    const outside = '/outside/packed-file.txt'
+    const args = tool.args.parse({
+      action: 'create',
+      format: 'zip',
+      dest: '/granted/out.zip',
+      source: [outside],
+    }) as Record<string, unknown>
+    expect(tool.tier_escalation).toEqual([{ trigger: 'path_outside_root', raise_to: 3 }])
+    expect(args.source).toEqual([outside])
+    expect(args).not.toHaveProperty('sources')
+  })
+
   it('RAR creation reported unsupported', async () => {
     const harness = recordingAdapter(['a.txt'])
     const dir = await tempDir()
@@ -39,7 +53,7 @@ describe('files.archive', () => {
           action: 'create',
           format: 'rar',
           dest: path.join(dir, 'out.rar'),
-          sources: [path.join(dir, 'note.txt')],
+          source: [path.join(dir, 'note.txt')],
           passphrase: SECRET,
         },
         live('rar-create'),
@@ -85,7 +99,7 @@ describe('files.archive', () => {
     await writeFile(source, BODY)
     const archive = path.join(dir, 'notes.zip')
     const result = await tool.run(
-      { action: 'create', format: 'zip', dest: archive, sources: [source], compression_level: 6 },
+      { action: 'create', format: 'zip', dest: archive, source: [source], compression_level: 6 },
       dry('dry-zip'),
     )
     expect(result.ok).toBe(true)
@@ -106,7 +120,7 @@ describe('files.archive', () => {
         action: 'create',
         format: 'zip',
         dest: path.join(dir, 'out.zip'),
-        sources: [path.join(dir, 'missing.txt')],
+        source: [path.join(dir, 'missing.txt')],
       },
       live('missing-source'),
     )
@@ -175,7 +189,7 @@ describe('files.archive', () => {
         action: 'create',
         format: '7z',
         dest: archive,
-        sources: [source],
+        source: [source],
         passphrase: SECRET,
         compression_level: 9,
       },
@@ -203,10 +217,10 @@ describe('files.archive', () => {
     await writeFile(source, 'source')
     await writeFile(archive, BODY)
     const ctx = live('once')
-    const first = await tool.run({ action: 'create', format: 'zip', dest: archive, sources: [source] }, ctx)
+    const first = await tool.run({ action: 'create', format: 'zip', dest: archive, source: [source] }, ctx)
     expect(first.ok).toBe(true)
     expect(await readFile(archive, 'utf8')).toBe('archive-bytes')
-    const second = await tool.run({ action: 'create', format: 'zip', dest: archive, sources: [source] }, ctx)
+    const second = await tool.run({ action: 'create', format: 'zip', dest: archive, source: [source] }, ctx)
     expect(second).toEqual(first)
     expect(harness.calls.filter((call) => call.op === 'apply')).toHaveLength(1)
     const undone = await undoArchive(String(first.undo_handle))
@@ -224,7 +238,7 @@ describe('files.archive', () => {
     const dest = path.join(inside, 'out.zip')
     const tool = createArchiveTool({ adapter: harness.adapter, roots: [inside] })
     const result = await tool.run(
-      { action: 'create', format: 'zip', dest, sources: [secret] },
+      { action: 'create', format: 'zip', dest, source: [secret] },
       live('outside-source'),
     )
     expect(result.error?.code).toBe('E_DENIED')

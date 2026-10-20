@@ -17,7 +17,7 @@ import { createPlan, extractPlan, listArgv, preflight, selectEngine } from './pl
 import type { PublicPlan } from './plan.js'
 import { appliedResult, failedResult } from './result.js'
 import { OUTSIDE_ROOT, confine } from './roots.js'
-import { ArchiveArgsSchema, isSafeMember } from './schema.js'
+import { ArchiveArgsSchema, isSafeMember, packedPaths } from './schema.js'
 import type { ArchiveArgs } from './schema.js'
 import { createSpawnArchiveAdapter } from './spawn.js'
 import type { ArchiveAdapter } from './spawn.js'
@@ -147,14 +147,14 @@ async function locate(
     const dest = await confine(input.dest ?? '', roots)
     if (!dest.ok) return { ok: false }
     const sources: string[] = []
-    for (const source of input.sources ?? []) {
+    for (const source of packedPaths(input.source)) {
       const gated = await confine(source, roots)
       if (!gated.ok) return { ok: false }
       sources.push(gated.path)
     }
     return { ok: true, archive: dest.path, sources, destination: '' }
   }
-  const source = await confine(input.source ?? '', roots)
+  const source = await confine(typeof input.source === 'string' ? input.source : '', roots)
   if (!source.ok) return { ok: false }
   const destination = await confine(input.destination ?? '', roots)
   if (!destination.ok) return { ok: false }

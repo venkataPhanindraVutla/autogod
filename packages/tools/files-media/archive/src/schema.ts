@@ -28,10 +28,11 @@ export const ArchiveArgsSchema = z
   .strictObject({
     action: z.enum(['create', 'extract']),
     format: ArchiveFormatSchema,
-    /** Extract: the archive file. Policy scans `source`. */
-    source: localPath.optional(),
-    /** Create: files to pack. Policy scans `sources`. */
-    sources: z.array(localPath).min(1).optional(),
+    /**
+     * Policy scans `source` and collects nested strings.
+     * Extract: the archive file. Create: the files to pack, as a string or an array.
+     */
+    source: z.union([localPath, z.array(localPath).min(1)]).optional(),
     /** Create: the archive to write. Policy scans `dest`. */
     dest: localPath.optional(),
     destination: localPath.optional(),
@@ -48,10 +49,10 @@ export const ArchiveArgsSchema = z
     if (args.action === 'create' && args.dest === undefined) {
       ctx.addIssue({ code: 'custom', message: 'create requires dest', path: ['dest'] })
     }
-    if (args.action === 'create' && (!args.sources || args.sources.length === 0)) {
-      ctx.addIssue({ code: 'custom', message: 'create requires sources', path: ['sources'] })
+    if (args.action === 'create' && packedPaths(args.source).length === 0) {
+      ctx.addIssue({ code: 'custom', message: 'create requires source', path: ['source'] })
     }
-    if (args.action === 'extract' && args.source === undefined) {
+    if (args.action === 'extract' && typeof args.source !== 'string') {
       ctx.addIssue({ code: 'custom', message: 'extract requires source', path: ['source'] })
     }
     if (args.action === 'extract' && args.destination === undefined) {
@@ -60,12 +61,16 @@ export const ArchiveArgsSchema = z
     if (args.action === 'create' && args.members !== undefined) {
       ctx.addIssue({ code: 'custom', message: 'members apply only to extract', path: ['members'] })
     }
-    if (args.action === 'extract' && args.sources !== undefined) {
-      ctx.addIssue({ code: 'custom', message: 'sources apply only to create', path: ['sources'] })
-    }
   })
 
 export type ArchiveArgs = z.infer<typeof ArchiveArgsSchema>
+
+/** Create inputs. A string and an array are both scanned under `source`. */
+export function packedPaths(source: string | readonly string[] | undefined): string[] {
+  if (typeof source === 'string') return [source]
+  if (Array.isArray(source)) return [...source]
+  return []
+}
 
 /** A member is untrusted archive data. It may not leave the destination. */
 export function isSafeMember(member: string): boolean {
