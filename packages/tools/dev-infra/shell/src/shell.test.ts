@@ -1,0 +1,281 @@
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { ESCALATION_TRIGGERS, ToolResultSchema } from '@omnis/capability-spec'
+import { createId, createLogger } from '@omnis/shared'
+import { afterEach, describe, expect, it } from 'vitest'
+import { assessCommand, executeShell, parseBash, shellCapability, shellTool, type ShellArgs, type ShellCall } from './index.js'
+
+const dirs: string[] = []
+const pids: number[] = []
+
+function scratch(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'omnis-shell-'))
+  dirs.push(dir)
+  return dir
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function args(dir: string, command: string, extra: Partial<ShellArgs> = {}): ShellArgs {
+  return {
+    command,
+    cwd: dir,
+    timeout_ms: 5000,
+    roots: [dir],
+    org_domains: [],
+    background: false,
+    ...extra,
+  }
+}
+
+function call(extra: Partial<ShellCall> = {}): ShellCall {
+  return {
+    dryRun: false,
+    idempotencyKey: createId('shell'),
+    ...extra,
+  }
+}
+
+afterEach(() => {
+  for (const pid of pids.splice(0)) {
+    try {
+      process.kill(-pid, 'SIGKILL')
+    } catch {
+      // already gone
+    }
+    try {
+      process.kill(pid, 'SIGKILL')
+    } catch {
+      // already gone
+    }
+  }
+  while (dirs.length > 0) {
+    const dir = dirs.pop()
+    if (dir) rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+describe('T-120 dev shell', () => {
+  it('dev.shell.run keeps the capability contract', () => {
+    expect(shellCapability.id).toBe('dev.shell.run')
+    expect(shellCapability.tier).toBe(2)
+    expect(shellCapability.rungs).toEqual(['T0'])
+    expect(shellCapability.dry_run).toBe(true)
+    expect(shellCapability.idempotency_key).toBe('dev.shell.run')
+    expect(shellCapability.tier_escalation.map((rule) => rule.trigger)).toEqual([...ESCALATION_TRIGGERS])
+    expect(shellCapability.tier_escalation.every((rule) => rule.raise_to === 3)).toBe(true)
+    expect(shellTool.id).toBe('dev.shell.run')
+    expect(shellTool.tier).toBe(2)
+    const parsed = shellTool.args.parse({ command: 'printf hi', cwd: '/tmp', timeout_ms: 1000 })
+    expect(parsed).toMatchObject({ command: 'printf hi', roots: [], background: false })
+  })
+
+  it('does not import the harness', () => {
+    const sources = readdirSync(import.meta.dirname).filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
+    expect(sources.length).toBeGreaterThan(0)
+    for (const name of sources) {
+      const text = readFileSync(path.join(import.meta.dirname, name), 'utf8')
+      expect(text, name).not.toMatch(/@omnis\/harness/)
+    }
+  })
+
+  it('Deny rules block rm -rf on system paths', async () => {
+    const dir = scratch()
+    for (const command of ['rm -rf /', 'rm -rf /System', 'rm -rf /usr', "rm -rf '/bin'", 'sudo rm -rf /etc']) {
+      const decision = assessCommand(shellCapability, args(dir, command))
+      expect(decision.action, command).toBe('deny')
+      expect(decision.error?.code, command).toBe('E_DENIED')
+      expect(decision.error?.explanation, command).toBe('rm -rf on a system path is denied')
+    }
+    const canary = path.join(dir, 'canary')
+    const ran = await executeShell(
+      args(dir, `rm -rf /usr/omnis-t120-missing; printf x > ${JSON.stringify(canary)}`),
+      call(),
+    )
+    expect(ran.ok).toBe(false)
+    expect(ran.error?.code).toBe('E_DENIED')
+    expect(ran.error?.explanation).toBe('rm -rf on a system path is denied')
+    expect(existsSync(canary)).toBe(false)
+    const quoted = await executeShell(args(dir, "printf '%s' 'rm -rf /usr'"), call())
+    expect(quoted.ok).toBe(true)
+    expect(quoted.after).toMatchObject({ stdout: 'rm -rf /usr', exit_code: 0 })
+    const victim = path.join(dir, 'victim')
+    writeFileSync(victim, 'x')
+    const removed = await executeShell(args(dir, 'rm -rf victim'), call())
+    expect(removed.ok).toBe(true)
+    expect(removed.after).toMatchObject({ exit_code: 0 })
+    expect(existsSync(victim)).toBe(false)
+  })
+
+  it('timeout kills the whole group', async () => {
+    const dir = scratch()
+    const marker = path.join(dir, 'pid')
+    const result = await executeShell(
+      args(dir, `sleep 30 & echo $! > ${JSON.stringify(marker)}; wait`, { timeout_ms: 2000 }),
+      call(),
+    )
+    expect(result.ok).toBe(false)
+    expect(result.error).toEqual({
+      code: 'E_TIMEOUT',
+      explanation: 'the deadline elapsed before the process group exited',
+    })
+    const sleepPid = Number(readFileSync(marker, 'utf8').trim())
+    pids.push(sleepPid)
+    expect(sleepPid).toBeGreaterThan(0)
+    expect(alive(sleepPid)).toBe(false)
+  })
+
+  it('stdout, stderr and exit code captured', async () => {
+    const dir = scratch()
+    const result = await executeShell(args(dir, "printf 'out'; printf 'err' >&2; exit 3"), call())
+    expect(result.ok).toBe(true)
+    expect(result.dry_run).toBe(false)
+    expect(result.after).toEqual({ stdout: 'out', stderr: 'err', exit_code: 3 })
+    expect(result.undo_handle).toBeNull()
+    expect(result.undo_unavailable_reason).toBe('a shell command has no general undo')
+    ToolResultSchema.parse(result)
+  })
+
+  it('streams stdout before the process exits', async () => {
+    const dir = scratch()
+    let aAt = 0
+    let bAt = 0
+    const command =
+      '/usr/bin/python3 -c \'import sys,time; sys.stdout.write("a"); sys.stdout.flush(); time.sleep(0.5); sys.stdout.write("b"); sys.stdout.flush()\''
+    const result = await executeShell(args(dir, command), call({
+      onStream(event) {
+        const now = Date.now()
+        if (event.stream === 'stdout' && event.chunk.includes('a') && aAt === 0) aAt = now
+        if (event.stream === 'stdout' && event.chunk.includes('b')) bAt = now
+      },
+    }))
+    expect(result.ok).toBe(true)
+    expect(result.after).toMatchObject({ stdout: 'ab', exit_code: 0 })
+    expect(bAt - aAt).toBeGreaterThan(250)
+  })
+
+  it('stdout is a pty', async () => {
+    const dir = scratch()
+    const result = await executeShell(
+      args(dir, "/usr/bin/python3 -c 'import os,sys; sys.stdout.write(\"tty\" if os.isatty(1) else \"pipe\")'"),
+      call(),
+    )
+    expect(result.ok).toBe(true)
+    expect(result.after).toMatchObject({ stdout: 'tty', exit_code: 0 })
+  })
+
+  it('failure path: git push --force is refused', async () => {
+    const dir = scratch()
+    const canary = path.join(dir, 'canary')
+    const lines: string[] = []
+    const result = await executeShell(
+      args(dir, `git push --force origin main; printf x > ${JSON.stringify(canary)}`),
+      call({ logger: createLogger((line) => lines.push(line)) }),
+    )
+    expect(result.ok).toBe(false)
+    expect(result.error?.code).toBe('E_DENIED')
+    expect(result.error?.explanation).toContain('git_force_push')
+    expect(existsSync(canary)).toBe(false)
+    const lease = assessCommand(shellCapability, args(dir, 'git push --force-with-lease origin main'))
+    expect(lease.escalations).not.toContain('git_force_push')
+    const lowered = await executeShell(
+      args(dir, 'git push --force origin main', { policy: { allowed_tier: 2, triggers: ['git_force_push'] } }),
+      call(),
+    )
+    expect(lowered.error?.code).toBe('E_DENIED')
+    expect(lines.join('\n')).not.toContain('git push')
+  })
+
+  it('failure path: an unparsed command is refused', async () => {
+    const dir = scratch()
+    const canary = path.join(dir, 'canary')
+    const result = await executeShell(args(dir, `printf x > ${JSON.stringify(canary)} <<EOF`), call())
+    expect(result.error?.code).toBe('E_DENIED')
+    expect(result.error?.explanation).toBe('the command could not be parsed')
+    expect(existsSync(canary)).toBe(false)
+  })
+
+  it('command policy refuses contract escalation triggers', async () => {
+    const dir = scratch()
+    const cases: Array<{ command: string; trigger: (typeof ESCALATION_TRIGGERS)[number] }> = [
+      { command: 'docker system prune -f', trigger: 'docker_prune' },
+      { command: 'aws s3 ls --profile prod', trigger: 'prod_cloud_profile' },
+      { command: 'printf %s *', trigger: 'glob_delete' },
+      { command: 'printf x > /etc/omnis-t120-nope', trigger: 'path_outside_root' },
+    ]
+    for (const entry of cases) {
+      const decision = assessCommand(shellCapability, args(dir, entry.command))
+      expect(decision.action, entry.trigger).toBe('deny')
+      expect(decision.escalations, entry.trigger).toContain(entry.trigger)
+      const canary = path.join(dir, `canary-${entry.trigger}`)
+      const result = await executeShell(
+        args(dir, `${entry.command}\nprintf x > ${JSON.stringify(canary)}`, { timeout_ms: 2000 }),
+        call(),
+      )
+      expect(result.error?.code, entry.trigger).toBe('E_DENIED')
+      expect(result.error?.explanation, entry.trigger).toContain(entry.trigger)
+      expect(existsSync(canary), entry.trigger).toBe(false)
+    }
+    const allowed = await executeShell(
+      args(dir, "printf '%s' allowed # -f", {
+        policy: { allowed_tier: 3, triggers: ['git_force_push'] },
+      }),
+      call(),
+    )
+    expect(allowed.ok).toBe(true)
+    expect(allowed.after).toMatchObject({ stdout: 'allowed', exit_code: 0 })
+  })
+
+  it('a secret does not appear in the error or the log', async () => {
+    const dir = scratch()
+    const marker = 'hunter2-not-a-pattern'
+    const lines: string[] = []
+    const denied = await executeShell(args(dir, `rm -rf /usr/${marker}`), call({
+      logger: createLogger((line) => lines.push(line)),
+    }))
+    expect(denied.error?.code).toBe('E_DENIED')
+    expect(JSON.stringify(denied)).not.toContain(marker)
+    expect(lines.join('\n')).not.toContain(marker)
+    const secret = 'sk-supersecretvalue'
+    const printed = await executeShell(args(dir, `printf '%s' '${secret}'`), call({
+      logger: createLogger((line) => lines.push(line)),
+    }))
+    expect(printed.after).toMatchObject({ stdout: secret })
+    expect(lines.join('\n')).not.toContain(secret)
+  })
+
+  it('dry run does not spawn and a replay does not run twice', async () => {
+    const dir = scratch()
+    const canary = path.join(dir, 'canary')
+    const preview = await executeShell(args(dir, `printf x > ${JSON.stringify(canary)}`), call({ dryRun: true }))
+    expect(preview.ok).toBe(true)
+    expect(preview.dry_run).toBe(true)
+    expect(preview.undo_unavailable_reason).toBe('dry run applies nothing')
+    expect(existsSync(canary)).toBe(false)
+    const key = createId('shell')
+    const first = await executeShell(args(dir, `printf x >> ${JSON.stringify(canary)}`), call({ idempotencyKey: key }))
+    const second = await executeShell(args(dir, `printf x >> ${JSON.stringify(canary)}`), call({ idempotencyKey: key }))
+    expect(first.ok).toBe(true)
+    expect(second).toEqual(first)
+    expect(readFileSync(canary, 'utf8')).toBe('x')
+    const conflict = await executeShell(args(dir, 'printf y'), call({ idempotencyKey: key }))
+    expect(conflict.error?.code).toBe('E_DENIED')
+    expect(readFileSync(canary, 'utf8')).toBe('x')
+  })
+
+  it('parses quotes, pipelines and substitutions before spawn', () => {
+    expect(parseBash("rm -rf '/usr'").some((command) => command.argv[0] === 'rm')).toBe(true)
+    expect(parseBash('printf a | printf b').map((command) => command.argv[0])).toEqual(['printf', 'printf'])
+    const hidden = parseBash('echo $(rm -rf /usr)')
+    expect(hidden.some((command) => command.argv[0] === 'rm')).toBe(true)
+    expect(() => parseBash("printf 'unterminated")).toThrow(/could not be parsed/)
+  })
+})

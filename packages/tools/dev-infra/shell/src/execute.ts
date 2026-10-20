@@ -1,0 +1,401 @@
+import { spawn } from 'node:child_process'
+import { existsSync, statSync } from 'node:fs'
+import type { Readable } from 'node:stream'
+import { ToolResultSchema, type ToolResult } from '@omnis/capability-spec'
+import { createLogger, defineTool, type Logger } from '@omnis/shared'
+import { ShellArgsSchema, shellCapability, type ShellArgs } from './capability.js'
+import { assessCommand } from './decide.js'
+
+const PYTHON = '/usr/bin/python3'
+const ZSH = '/bin/zsh'
+
+/**
+ * node-pty is not a dependency. /usr/bin/python3's stdlib pty allocates the
+ * master; stdout stays on that pty and stderr stays on a pipe so the two
+ * streams can be captured separately. zsh -f skips the user rc files.
+ * setsid makes the shell its own session, so a timeout has to signal that
+ * process group as well as python's.
+ */
+const PTY_BRIDGE = `
+import os, pty, sys
+cmd = sys.argv[1]
+master, slave = pty.openpty()
+pid = os.fork()
+if pid == 0:
+    os.setsid()
+    os.dup2(slave, 0)
+    os.dup2(slave, 1)
+    os.close(master)
+    try:
+        os.close(3)
+    except OSError:
+        pass
+    if slave > 2:
+        os.close(slave)
+    os.execv(${JSON.stringify(ZSH)}, ["zsh", "-f", "-c", cmd])
+os.close(slave)
+os.write(3, str(pid).encode() + b"\\n")
+try:
+    while True:
+        data = os.read(master, 4096)
+        if not data:
+            break
+        os.write(1, data)
+except OSError:
+    pass
+_, status = os.waitpid(pid, 0)
+if os.WIFSIGNALED(status):
+    sys.exit(128 + os.WTERMSIG(status))
+sys.exit(os.WEXITSTATUS(status))
+`
+
+const NO_UNDO = 'a shell command has no general undo'
+const REJECTED = 'the call was rejected before it ran'
+
+export interface ShellStreamEvent {
+  stream: 'stdout' | 'stderr'
+  chunk: string
+}
+
+export interface ShellCall {
+  dryRun: boolean
+  idempotencyKey?: string
+  signal?: AbortSignal
+  onStream?: (event: ShellStreamEvent) => void
+  logger?: Logger
+}
+
+interface Cached {
+  argsJson: string
+  result: ToolResult
+}
+
+const cache = new Map<string, Cached>()
+const jobs = new Set<Promise<void>>()
+
+function track(job: Promise<void>): void {
+  jobs.add(job)
+  job.then(
+    () => {
+      jobs.delete(job)
+    },
+    () => {
+      jobs.delete(job)
+    },
+  )
+}
+
+function canonical(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null'
+  if (Array.isArray(value)) return `[${value.map((item) => canonical(item)).join(',')}]`
+  const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b))
+  return `{${entries.map(([key, inner]) => `${JSON.stringify(key)}:${canonical(inner)}`).join(',')}}`
+}
+
+function killGroup(pid: number): void {
+  if (!Number.isInteger(pid) || pid <= 0) return
+  try {
+    process.kill(-pid, 'SIGKILL')
+  } catch {
+    // The group is already gone.
+  }
+  try {
+    process.kill(pid, 'SIGKILL')
+  } catch {
+    // The process is already gone.
+  }
+}
+
+function rejected(explanation: string, dryRun: boolean, before: unknown, code: 'E_DENIED' | 'E_UNSUPPORTED' | 'E_TIMEOUT' = 'E_DENIED'): ToolResult {
+  return {
+    ok: false,
+    dry_run: dryRun,
+    before,
+    after: null,
+    undo_handle: null,
+    undo_unavailable_reason: REJECTED,
+    error: { code, explanation },
+  }
+}
+
+function readLine(stream: Readable): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let buf = ''
+    const finish = (error?: Error): void => {
+      stream.off('data', onData)
+      stream.off('end', onEnd)
+      stream.off('error', onError)
+      if (error) reject(error)
+      else reject(new Error('pty pid closed'))
+    }
+    const onData = (chunk: Buffer | string): void => {
+      buf += typeof chunk === 'string' ? chunk : chunk.toString('utf8')
+      const nl = buf.indexOf('\n')
+      if (nl < 0) return
+      stream.off('data', onData)
+      stream.off('end', onEnd)
+      stream.off('error', onError)
+      resolve(buf.slice(0, nl))
+    }
+    const onEnd = (): void => finish()
+    const onError = (): void => finish(new Error('pty pid failed'))
+    stream.on('data', onData)
+    stream.on('end', onEnd)
+    stream.on('error', onError)
+  })
+}
+
+export async function executeShell(args: ShellArgs, call: ShellCall): Promise<ToolResult> {
+  const logger = call.logger ?? createLogger()
+  const before = { cwd: args.cwd }
+  const decision = assessCommand(shellCapability, args)
+
+  const finish = (result: ToolResult, store: boolean): ToolResult => {
+    const parsed = ToolResultSchema.parse(result)
+    logger.info('shell.decision', {
+      code: parsed.error?.code ?? 'ok',
+      tier: decision.tier,
+      escalations: decision.escalations,
+    })
+    if (store && call.idempotencyKey) {
+      cache.set(`${call.dryRun ? 'dry' : 'live'}:${call.idempotencyKey}`, {
+        argsJson: canonical(args),
+        result: parsed,
+      })
+    }
+    return parsed
+  }
+
+  if (call.idempotencyKey) {
+    const cached = cache.get(`${call.dryRun ? 'dry' : 'live'}:${call.idempotencyKey}`)
+    if (cached) {
+      if (cached.argsJson !== canonical(args)) {
+        return finish(
+          rejected('idempotency key was already used with different arguments', call.dryRun, before),
+          false,
+        )
+      }
+      return cached.result
+    }
+  }
+
+  if (decision.action === 'deny' && decision.error) {
+    return finish(
+      {
+        ok: false,
+        dry_run: call.dryRun,
+        before,
+        after: null,
+        undo_handle: null,
+        undo_unavailable_reason: REJECTED,
+        error: decision.error,
+      },
+      true,
+    )
+  }
+
+  if (call.dryRun) {
+    return finish(
+      {
+        ok: true,
+        dry_run: true,
+        before,
+        after: { tier: decision.tier, escalations: decision.escalations },
+        undo_handle: null,
+        undo_unavailable_reason: 'dry run applies nothing',
+      },
+      true,
+    )
+  }
+
+  if (!call.idempotencyKey) {
+    return finish(rejected('a mutation requires an idempotency key on the call', false, before, 'E_UNSUPPORTED'), false)
+  }
+
+  if (call.signal?.aborted) {
+    return finish(rejected('the call was aborted', false, before), true)
+  }
+
+  if (process.platform !== 'darwin') {
+    return finish(rejected('the dev shell PTY executor supports macOS in this build', false, before, 'E_UNSUPPORTED'), true)
+  }
+  if (!existsSync(ZSH)) {
+    return finish(rejected('/bin/zsh is not available', false, before, 'E_UNSUPPORTED'), true)
+  }
+  if (!existsSync(PYTHON)) {
+    return finish(rejected('the PTY bridge needs /usr/bin/python3', false, before, 'E_UNSUPPORTED'), true)
+  }
+  let directory = false
+  try {
+    directory = statSync(args.cwd).isDirectory()
+  } catch {
+    directory = false
+  }
+  if (!directory) {
+    return finish(rejected('cwd is not a directory', false, before, 'E_UNSUPPORTED'), true)
+  }
+
+  const child = spawn(PYTHON, ['-c', PTY_BRIDGE, args.command], {
+    cwd: args.cwd,
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+    env: process.env,
+  })
+  const pythonPid = child.pid ?? 0
+  let shellPid = 0
+  let timedOut = false
+  let aborted = false
+  let stdout = ''
+  let stderr = ''
+
+  const stop = (): void => {
+    killGroup(shellPid)
+    killGroup(pythonPid)
+  }
+  const timer = setTimeout(() => {
+    timedOut = true
+    stop()
+  }, args.timeout_ms)
+  const onAbort = (): void => {
+    aborted = true
+    stop()
+  }
+  call.signal?.addEventListener('abort', onAbort, { once: true })
+
+  child.stdout?.on('data', (chunk: Buffer) => {
+    const text = chunk.toString('utf8')
+    stdout += text
+    call.onStream?.({ stream: 'stdout', chunk: text })
+  })
+  child.stderr?.on('data', (chunk: Buffer) => {
+    const text = chunk.toString('utf8')
+    stderr += text
+    call.onStream?.({ stream: 'stderr', chunk: text })
+  })
+
+  const pidStream = child.stdio[3]
+  const reap = new Promise<ToolResult>((resolve) => {
+    child.on('error', () => {
+      clearTimeout(timer)
+      call.signal?.removeEventListener('abort', onAbort)
+      resolve(rejected('the PTY bridge could not be started', false, before, 'E_UNSUPPORTED'))
+    })
+    child.on('exit', (code) => {
+      clearTimeout(timer)
+      call.signal?.removeEventListener('abort', onAbort)
+      if (timedOut) {
+        resolve({
+          ok: false,
+          dry_run: false,
+          before,
+          after: { stdout, stderr, exit_code: null },
+          undo_handle: null,
+          undo_unavailable_reason: NO_UNDO,
+          error: { code: 'E_TIMEOUT', explanation: 'the deadline elapsed before the process group exited' },
+        })
+        return
+      }
+      if (aborted) {
+        resolve(rejected('the call was aborted', false, before))
+        return
+      }
+      resolve({
+        ok: true,
+        dry_run: false,
+        before,
+        after: { stdout, stderr, exit_code: code ?? 0 },
+        undo_handle: null,
+        undo_unavailable_reason: NO_UNDO,
+      })
+    })
+  })
+
+  let pidText = ''
+  try {
+    if (!pidStream || typeof (pidStream as Readable).on !== 'function') {
+      stop()
+      return finish(rejected('the PTY bridge could not be started', false, before, 'E_UNSUPPORTED'), true)
+    }
+    pidText = await readLine(pidStream as Readable)
+  } catch {
+    stop()
+    const result = await reap
+    return finish(result, true)
+  }
+  shellPid = Number(pidText)
+  if (!Number.isInteger(shellPid) || shellPid <= 0) {
+    stop()
+    const result = await reap
+    return finish(result, true)
+  }
+  if (timedOut || aborted) {
+    stop()
+    return finish(await reap, true)
+  }
+
+  if (args.background) {
+    track(
+      reap.then(() => undefined).catch(() => undefined),
+    )
+    return finish(
+      {
+        ok: true,
+        dry_run: false,
+        before,
+        after: { background: true },
+        undo_handle: `pgid:${shellPid}`,
+      },
+      true,
+    )
+  }
+
+  return finish(await reap, true)
+}
+
+const toolArgs = {
+  parse(input: unknown): ShellArgs {
+    return ShellArgsSchema.parse(input)
+  },
+  toJSONSchema(): Record<string, unknown> {
+    return {
+      type: 'object',
+      additionalProperties: false,
+      required: ['command', 'cwd', 'timeout_ms'],
+      properties: {
+        command: { type: 'string', minLength: 1 },
+        cwd: { type: 'string', minLength: 1 },
+        timeout_ms: { type: 'integer', exclusiveMinimum: 0 },
+        roots: { type: 'array', items: { type: 'string' } },
+        org_domains: { type: 'array', items: { type: 'string' } },
+        background: { type: 'boolean' },
+        policy: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['allowed_tier', 'triggers'],
+          properties: {
+            allowed_tier: { enum: [0, 1, 2, 3] },
+            triggers: { type: 'array' },
+          },
+        },
+      },
+    }
+  },
+}
+
+export const shellTool = defineTool({
+  id: shellCapability.id,
+  description: 'Run a shell command in a PTY process group after the command policy parses it.',
+  tier: shellCapability.tier,
+  rungs: shellCapability.rungs,
+  dry_run: shellCapability.dry_run,
+  idempotency_key: shellCapability.idempotency_key ?? 'dev.shell.run',
+  tier_escalation: shellCapability.tier_escalation,
+  args: toolArgs,
+  async run(args, ctx) {
+    return executeShell(args as ShellArgs, {
+      dryRun: ctx.dryRun,
+      idempotencyKey: ctx.idempotencyKey,
+      signal: ctx.signal,
+    })
+  },
+})
