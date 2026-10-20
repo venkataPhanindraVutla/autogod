@@ -254,6 +254,15 @@ importers:
 
   packages/shared: {}
 
+  packages/tools/stub:
+    dependencies:
+      '@omnis/capability-spec':
+        specifier: workspace:*
+        version: link:../../capability-spec
+      '@omnis/shared':
+        specifier: workspace:*
+        version: link:../../shared
+
 packages:
 
   '@babel/code-frame@7.29.7':
