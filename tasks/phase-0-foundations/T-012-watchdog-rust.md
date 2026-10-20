@@ -34,9 +34,9 @@ Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add f
 
 ## Acceptance criteria
 
-- [ ] Hotkey kills a child process group within 1s
-- [ ] harness hang triggers halt
-- [ ] input lock released after kill
+- [x] Hotkey kills a child process group within 1s
+- [x] harness hang triggers halt
+- [x] input lock released after kill
 
 ## Out of scope
 
@@ -58,4 +58,6 @@ PR merged with passing tests, README updated, STATUS row moved to Done, zero bou
 
 ## Questions
 
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+- `cargo test` calls `Watchdog::on_hotkey`, which is the function the OS hook invokes. Registering Ctrl+Opt+Shift+. inside the test would need Accessibility permission and would steal the chord. The manual check is in `apps/watchdog/README.md`.
+- The input lock is a file the halt path deletes. The GUI lock service is a later task; this is the release the watchdog can perform without importing it.
+- Heartbeat timeout defaults to 3s. A missing file means the harness has not started and does not halt. An unparseable file means the harness cannot be shown to be alive, so it does halt.

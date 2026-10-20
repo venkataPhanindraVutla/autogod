@@ -93,7 +93,7 @@ Filled in as tasks merge (each task updates its rows; see `tasks/README.md`). Gr
 | UC-UTL-003 | Clipboard | util.clipboard | T0 | A | T-130 | — | Planned |
 | UC-UTL-004 | Notifications and Focus | util.notify | T0 | B | T-130 | — | Planned |
 | UC-SAF-001 | Destructive confirmation | policy.confirm | — | — | T-005 | — | Planned |
-| UC-SAF-002 | Ledger and kill switch | ledger, watchdog | — | — | T-006, T-012 | — | Planned |
+| UC-SAF-002 | Ledger and kill switch | ledger, watchdog | — | — | T-006, T-012 | — | Watchdog landed (T-012); ledger still planned (T-006) |
 | UC-CMP-001 | Meeting prep | recipe | composite | — | T-304, T-306 | — | Planned |
 | UC-CMP-002 | Expense audit | recipe | composite | — | T-232 | — | Planned |
 | UC-CMP-003 | Media packaging | recipe | composite | — | T-306 | — | Planned |
