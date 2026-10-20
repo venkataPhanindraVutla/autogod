@@ -2,11 +2,12 @@ import path from 'node:path'
 import { CapabilitySchema } from '../../../../capability-spec/src/index.js'
 import { createLogger, defineTool } from '../../../../shared/src/index.js'
 import type { Logger } from '../../../../shared/src/index.js'
-import { failedResult } from '../../archive/src/result.js'
+import { failedResult } from './result.js'
 import { buildMagickArgv, buildVipsArgv, isLossy } from './image-args.js'
 import { ImageArgsSchema, extensionMatches } from './schema.js'
 import { createSpawnImageAdapter } from './spawn.js'
 import type { ImageAdapter } from './spawn.js'
+import { OUTSIDE_ROOT, confine } from './roots.js'
 import {
   fingerprint,
   keyFailure,
@@ -15,7 +16,6 @@ import {
   report,
   requireDir,
   requireFile,
-  resolvedPath,
   schemaFailure,
   store,
   timeoutFailure,
@@ -25,7 +25,11 @@ import type { CacheEntry } from './support.js'
 
 const IDEMPOTENCY = 'files.convert_image'
 
-export function createConvertImageTool(options?: { adapter?: ImageAdapter; logger?: Logger }) {
+export function createConvertImageTool(options?: {
+  adapter?: ImageAdapter
+  logger?: Logger
+  roots?: readonly string[]
+}) {
   const capability = CapabilitySchema.parse({
     id: 'files.convert_image',
     tier: 1,
@@ -36,6 +40,7 @@ export function createConvertImageTool(options?: { adapter?: ImageAdapter; logge
   })
   const adapter = options?.adapter ?? createSpawnImageAdapter()
   const logger = options?.logger ?? createLogger()
+  const roots = options?.roots ?? []
   const cache = new Map<string, CacheEntry>()
   return defineTool({
     id: capability.id,
@@ -59,9 +64,19 @@ export function createConvertImageTool(options?: { adapter?: ImageAdapter; logge
       if (!parsed.success) return report(logger, capability.id, ctx, {}, schemaFailure(ctx))
       if (ctx.signal?.aborted) return report(logger, capability.id, ctx, {}, timeoutFailure(ctx))
       if (!ctx.dryRun && !ctx.idempotencyKey) return report(logger, capability.id, ctx, {}, keyFailure())
-      const input = resolvedPath(parsed.data.input)
-      const output = resolvedPath(parsed.data.output)
-      const image = { ...parsed.data, input, output }
+      const meta = { from: parsed.data.from, to: parsed.data.to }
+      const unsupported = imageBlock(parsed.data)
+      if (unsupported) return report(logger, capability.id, ctx, meta, failedResult({ dryRun: ctx.dryRun, ...unsupported }))
+      const sourceGate = await confine(parsed.data.source, roots)
+      const destGate = await confine(parsed.data.dest, roots)
+      if (!sourceGate.ok || !destGate.ok) {
+        return report(logger, capability.id, ctx, meta, failedResult({
+          dryRun: ctx.dryRun,
+          code: 'E_DENIED',
+          explanation: OUTSIDE_ROOT,
+        }))
+      }
+      const image = { ...parsed.data, source: sourceGate.path, dest: destGate.path }
       const stamp = fingerprint(image)
       const hit = lookup(cache, ctx, stamp)
       if (hit === 'conflict') {
@@ -72,17 +87,23 @@ export function createConvertImageTool(options?: { adapter?: ImageAdapter; logge
         }))
       }
       if (hit !== 'miss') return hit
-      const meta = { from: image.from, to: image.to }
-      const unsupported = imageBlock(image)
-      if (unsupported) return report(logger, capability.id, ctx, meta, failedResult({ dryRun: ctx.dryRun, ...unsupported }))
-      if (!extensionMatches(input, image.from) || !extensionMatches(output, image.to)) {
+      if (!extensionMatches(image.source, image.from) || !extensionMatches(image.dest, image.to)) {
         return report(logger, capability.id, ctx, meta, failedResult({
           dryRun: ctx.dryRun,
           code: 'E_UNSUPPORTED',
           explanation: 'the path extension does not match the requested format',
         }))
       }
-      if ((await requireFile(input)) !== 'ok' || (await requireDir(path.dirname(output))) !== 'ok') {
+      const readable = await requireFile(image.source, roots)
+      const parent = await requireDir(path.dirname(image.dest), roots)
+      if (readable === 'outside' || parent === 'outside') {
+        return report(logger, capability.id, ctx, meta, failedResult({
+          dryRun: ctx.dryRun,
+          code: 'E_DENIED',
+          explanation: OUTSIDE_ROOT,
+        }))
+      }
+      if (readable !== 'ok' || parent !== 'ok') {
         return report(logger, capability.id, ctx, meta, failedResult({
           dryRun: ctx.dryRun,
           code: 'E_DENIED',
@@ -99,7 +120,7 @@ export function createConvertImageTool(options?: { adapter?: ImageAdapter; logge
         }))
       }
       const argv = engine === 'vips' ? buildVipsArgv(image) : buildMagickArgv(image)
-      const state = await outputState(output)
+      const state = await outputState(image.dest)
       if (state === 'blocked') {
         return report(logger, capability.id, ctx, meta, failedResult({
           dryRun: ctx.dryRun,
@@ -110,11 +131,12 @@ export function createConvertImageTool(options?: { adapter?: ImageAdapter; logge
       const fields = { ...meta, engine }
       const result = await writeOutput({
         ctx,
-        parentDir: path.dirname(output),
-        output,
+        roots,
+        parentDir: path.dirname(image.dest),
+        output: image.dest,
         before: { output_exists: state === 'file' },
-        preview: { ...fields, argv, output },
-        liveAfter: { ...fields, output },
+        preview: { ...fields, source: image.source, dest: image.dest, argv },
+        liveAfter: { ...fields, source: image.source, dest: image.dest },
         apply: (signal) => adapter.run(engine, argv, signal),
       })
       return store(cache, ctx, stamp, report(logger, capability.id, ctx, fields, result))

@@ -8,7 +8,7 @@ import type { AvArgs } from './schema.js'
 export function buildFfmpegArgs(args: AvArgs): string[] {
   const argv = ['-hide_banner', '-nostdin']
   if (args.hwaccel === 'videotoolbox') argv.push('-hwaccel', 'videotoolbox')
-  argv.push('-i', args.input)
+  argv.push('-i', args.source)
   if (args.mode === 'extract_audio') {
     argv.push('-vn')
   } else {
@@ -19,6 +19,6 @@ export function buildFfmpegArgs(args: AvArgs): string[] {
   }
   if (args.audio_codec) argv.push('-c:a', args.audio_codec)
   if (args.audio_bitrate_kbps !== undefined) argv.push('-b:a', `${args.audio_bitrate_kbps}k`)
-  argv.push('-y', args.output)
+  argv.push('-y', args.dest)
   return argv
 }

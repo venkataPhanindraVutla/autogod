@@ -22,8 +22,8 @@ export const DocFormatSchema = z.enum(DOC_FORMATS)
 export type DocFormat = z.infer<typeof DocFormatSchema>
 
 export const DocArgsSchema = z.strictObject({
-  input: localPath,
-  output: localPath,
+  source: localPath,
+  dest: localPath,
   from: DocFormatSchema,
   to: DocFormatSchema,
 })
@@ -34,8 +34,8 @@ export const ImageFormatSchema = z.enum(IMAGE_FORMATS)
 export type ImageFormat = z.infer<typeof ImageFormatSchema>
 
 export const ImageArgsSchema = z.strictObject({
-  input: localPath,
-  output: localPath,
+  source: localPath,
+  dest: localPath,
   from: ImageFormatSchema,
   to: ImageFormatSchema,
   resize: z
@@ -56,8 +56,8 @@ export const CONTAINERS = ['mp4', 'mov', 'avi', 'mkv', 'webm', 'mp3', 'wav', 'aa
 
 export const AvArgsSchema = z
   .strictObject({
-    input: localPath,
-    output: localPath,
+    source: localPath,
+    dest: localPath,
     from: z.enum(['mov', 'mp4', 'avi', 'mkv', 'webm']),
     mode: z.enum(['transcode', 'extract_audio']),
     container: z.enum(CONTAINERS),

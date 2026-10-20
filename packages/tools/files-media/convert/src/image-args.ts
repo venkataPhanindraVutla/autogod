@@ -13,7 +13,7 @@ export function buildVipsArgv(args: ImageArgs): string[] {
   if (args.resize) {
     return [
       'thumbnail',
-      args.input,
+      args.source,
       target,
       String(args.resize.width),
       '--height',
@@ -22,24 +22,24 @@ export function buildVipsArgv(args: ImageArgs): string[] {
       args.resize.fit === 'force' ? 'force' : 'both',
     ]
   }
-  return ['copy', args.input, target]
+  return ['copy', args.source, target]
 }
 
 /** `!` is ImageMagick's force-geometry token, added only for fit=force. */
 export function buildMagickArgv(args: ImageArgs): string[] {
-  const argv = [args.input]
+  const argv = [args.source]
   if (args.to === 'webp' && args.lossless === true) argv.push('-define', 'webp:lossless=true')
   if (args.quality !== undefined && isLossy(args.to)) argv.push('-quality', String(args.quality))
   if (args.resize) {
     const force = args.resize.fit === 'force' ? '!' : ''
     argv.push('-resize', `${args.resize.width}x${args.resize.height}${force}`)
   }
-  argv.push(args.output)
+  argv.push(args.dest)
   return argv
 }
 
 function vipsTarget(args: ImageArgs): string {
-  if (args.to === 'webp' && args.lossless === true) return `${args.output}[lossless]`
-  if (args.quality !== undefined && isLossy(args.to)) return `${args.output}[Q=${args.quality}]`
-  return args.output
+  if (args.to === 'webp' && args.lossless === true) return `${args.dest}[lossless]`
+  if (args.quality !== undefined && isLossy(args.to)) return `${args.dest}[Q=${args.quality}]`
+  return args.dest
 }

@@ -28,8 +28,12 @@ export const ArchiveArgsSchema = z
   .strictObject({
     action: z.enum(['create', 'extract']),
     format: ArchiveFormatSchema,
-    archive: localPath,
+    /** Extract: the archive file. Policy scans `source`. */
+    source: localPath.optional(),
+    /** Create: files to pack. Policy scans `sources`. */
     sources: z.array(localPath).min(1).optional(),
+    /** Create: the archive to write. Policy scans `dest`. */
+    dest: localPath.optional(),
     destination: localPath.optional(),
     members: z.array(memberName).min(1).optional(),
     compression_level: z.number().int().min(0).max(9).optional(),
@@ -41,8 +45,14 @@ export const ArchiveArgsSchema = z
       .optional(),
   })
   .superRefine((args, ctx) => {
+    if (args.action === 'create' && args.dest === undefined) {
+      ctx.addIssue({ code: 'custom', message: 'create requires dest', path: ['dest'] })
+    }
     if (args.action === 'create' && (!args.sources || args.sources.length === 0)) {
       ctx.addIssue({ code: 'custom', message: 'create requires sources', path: ['sources'] })
+    }
+    if (args.action === 'extract' && args.source === undefined) {
+      ctx.addIssue({ code: 'custom', message: 'extract requires source', path: ['source'] })
     }
     if (args.action === 'extract' && args.destination === undefined) {
       ctx.addIssue({ code: 'custom', message: 'extract requires a destination', path: ['destination'] })

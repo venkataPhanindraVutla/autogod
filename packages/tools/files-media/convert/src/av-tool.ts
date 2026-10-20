@@ -2,11 +2,12 @@ import path from 'node:path'
 import { CapabilitySchema } from '../../../../capability-spec/src/index.js'
 import { createLogger, defineTool } from '../../../../shared/src/index.js'
 import type { Logger } from '../../../../shared/src/index.js'
-import { failedResult } from '../../archive/src/result.js'
+import { failedResult } from './result.js'
 import { buildFfmpegArgs } from './ffmpeg-args.js'
 import { AvArgsSchema, extensionMatches } from './schema.js'
 import { createSpawnAvAdapter } from './spawn.js'
 import type { AvAdapter } from './spawn.js'
+import { OUTSIDE_ROOT, confine } from './roots.js'
 import {
   fingerprint,
   keyFailure,
@@ -15,7 +16,6 @@ import {
   report,
   requireDir,
   requireFile,
-  resolvedPath,
   schemaFailure,
   store,
   timeoutFailure,
@@ -25,7 +25,11 @@ import type { CacheEntry } from './support.js'
 
 const IDEMPOTENCY = 'files.convert_av'
 
-export function createConvertAvTool(options?: { adapter?: AvAdapter; logger?: Logger }) {
+export function createConvertAvTool(options?: {
+  adapter?: AvAdapter
+  logger?: Logger
+  roots?: readonly string[]
+}) {
   const capability = CapabilitySchema.parse({
     id: 'files.convert_av',
     tier: 1,
@@ -36,6 +40,7 @@ export function createConvertAvTool(options?: { adapter?: AvAdapter; logger?: Lo
   })
   const adapter = options?.adapter ?? createSpawnAvAdapter()
   const logger = options?.logger ?? createLogger()
+  const roots = options?.roots ?? []
   const cache = new Map<string, CacheEntry>()
   return defineTool({
     id: capability.id,
@@ -59,9 +64,16 @@ export function createConvertAvTool(options?: { adapter?: AvAdapter; logger?: Lo
       if (!parsed.success) return report(logger, capability.id, ctx, {}, schemaFailure(ctx))
       if (ctx.signal?.aborted) return report(logger, capability.id, ctx, {}, timeoutFailure(ctx))
       if (!ctx.dryRun && !ctx.idempotencyKey) return report(logger, capability.id, ctx, {}, keyFailure())
-      const input = resolvedPath(parsed.data.input)
-      const output = resolvedPath(parsed.data.output)
-      const media = { ...parsed.data, input, output }
+      const sourceGate = await confine(parsed.data.source, roots)
+      const destGate = await confine(parsed.data.dest, roots)
+      if (!sourceGate.ok || !destGate.ok) {
+        return report(logger, capability.id, ctx, {}, failedResult({
+          dryRun: ctx.dryRun,
+          code: 'E_DENIED',
+          explanation: OUTSIDE_ROOT,
+        }))
+      }
+      const media = { ...parsed.data, source: sourceGate.path, dest: destGate.path }
       const stamp = fingerprint(media)
       const hit = lookup(cache, ctx, stamp)
       if (hit === 'conflict') {
@@ -73,14 +85,23 @@ export function createConvertAvTool(options?: { adapter?: AvAdapter; logger?: Lo
       }
       if (hit !== 'miss') return hit
       const meta = { mode: media.mode, from: media.from, container: media.container }
-      if (!extensionMatches(input, media.from) || !extensionMatches(output, media.container)) {
+      if (!extensionMatches(media.source, media.from) || !extensionMatches(media.dest, media.container)) {
         return report(logger, capability.id, ctx, meta, failedResult({
           dryRun: ctx.dryRun,
           code: 'E_UNSUPPORTED',
           explanation: 'the path extension does not match the requested format',
         }))
       }
-      if ((await requireFile(input)) !== 'ok' || (await requireDir(path.dirname(output))) !== 'ok') {
+      const readable = await requireFile(media.source, roots)
+      const parent = await requireDir(path.dirname(media.dest), roots)
+      if (readable === 'outside' || parent === 'outside') {
+        return report(logger, capability.id, ctx, meta, failedResult({
+          dryRun: ctx.dryRun,
+          code: 'E_DENIED',
+          explanation: OUTSIDE_ROOT,
+        }))
+      }
+      if (readable !== 'ok' || parent !== 'ok') {
         return report(logger, capability.id, ctx, meta, failedResult({
           dryRun: ctx.dryRun,
           code: 'E_DENIED',
@@ -88,7 +109,7 @@ export function createConvertAvTool(options?: { adapter?: AvAdapter; logger?: Lo
         }))
       }
       const argv = buildFfmpegArgs(media)
-      const state = await outputState(output)
+      const state = await outputState(media.dest)
       if (state === 'blocked') {
         return report(logger, capability.id, ctx, meta, failedResult({
           dryRun: ctx.dryRun,
@@ -98,11 +119,12 @@ export function createConvertAvTool(options?: { adapter?: AvAdapter; logger?: Lo
       }
       const result = await writeOutput({
         ctx,
-        parentDir: path.dirname(output),
-        output,
+        roots,
+        parentDir: path.dirname(media.dest),
+        output: media.dest,
         before: { output_exists: state === 'file' },
-        preview: { ...meta, argv, output },
-        liveAfter: { ...meta, output },
+        preview: { ...meta, source: media.source, dest: media.dest, argv },
+        liveAfter: { ...meta, source: media.source, dest: media.dest },
         apply: (signal) => adapter.run(argv, signal),
       })
       return store(cache, ctx, stamp, report(logger, capability.id, ctx, meta, result))

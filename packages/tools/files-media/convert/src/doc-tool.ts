@@ -5,6 +5,7 @@ import { planDocument } from './fidelity.js'
 import { DocArgsSchema, extensionMatches } from './schema.js'
 import { createSpawnDocAdapter } from './spawn.js'
 import type { DocAdapter } from './spawn.js'
+import { OUTSIDE_ROOT, confine } from './roots.js'
 import {
   fingerprint,
   keyFailure,
@@ -13,19 +14,22 @@ import {
   report,
   requireDir,
   requireFile,
-  resolvedPath,
   schemaFailure,
   store,
   timeoutFailure,
   writeOutput,
 } from './support.js'
 import type { CacheEntry } from './support.js'
-import { failedResult } from '../../archive/src/result.js'
+import { failedResult } from './result.js'
 import type { Logger } from '../../../../shared/src/index.js'
 
 const IDEMPOTENCY = 'files.convert_doc'
 
-export function createConvertDocTool(options?: { adapter?: DocAdapter; logger?: Logger }) {
+export function createConvertDocTool(options?: {
+  adapter?: DocAdapter
+  logger?: Logger
+  roots?: readonly string[]
+}) {
   const capability = CapabilitySchema.parse({
     id: 'files.convert_doc',
     tier: 1,
@@ -36,6 +40,7 @@ export function createConvertDocTool(options?: { adapter?: DocAdapter; logger?: 
   })
   const adapter = options?.adapter ?? createSpawnDocAdapter()
   const logger = options?.logger ?? createLogger()
+  const roots = options?.roots ?? []
   const cache = new Map<string, CacheEntry>()
   return defineTool({
     id: capability.id,
@@ -59,9 +64,23 @@ export function createConvertDocTool(options?: { adapter?: DocAdapter; logger?: 
       if (!parsed.success) return report(logger, capability.id, ctx, {}, schemaFailure(ctx))
       if (ctx.signal?.aborted) return report(logger, capability.id, ctx, {}, timeoutFailure(ctx))
       if (!ctx.dryRun && !ctx.idempotencyKey) return report(logger, capability.id, ctx, {}, keyFailure())
-      const input = resolvedPath(parsed.data.input)
-      const output = resolvedPath(parsed.data.output)
-      const stamp = fingerprint({ ...parsed.data, input, output })
+      const meta = { from: parsed.data.from, to: parsed.data.to }
+      const plannedEarly = planDocument(parsed.data.source, parsed.data.dest, parsed.data.from, parsed.data.to)
+      if (!plannedEarly.ok) {
+        return report(logger, capability.id, ctx, meta, failedResult({ dryRun: ctx.dryRun, ...plannedEarly }))
+      }
+      const sourceGate = await confine(parsed.data.source, roots)
+      const destGate = await confine(parsed.data.dest, roots)
+      if (!sourceGate.ok || !destGate.ok) {
+        return report(logger, capability.id, ctx, meta, failedResult({
+          dryRun: ctx.dryRun,
+          code: 'E_DENIED',
+          explanation: OUTSIDE_ROOT,
+        }))
+      }
+      const source = sourceGate.path
+      const dest = destGate.path
+      const stamp = fingerprint({ ...parsed.data, source, dest })
       const hit = lookup(cache, ctx, stamp)
       if (hit === 'conflict') {
         return report(logger, capability.id, ctx, {}, failedResult({
@@ -71,26 +90,34 @@ export function createConvertDocTool(options?: { adapter?: DocAdapter; logger?: 
         }))
       }
       if (hit !== 'miss') return hit
-      const meta = { from: parsed.data.from, to: parsed.data.to }
-      if (!extensionMatches(input, parsed.data.from) || !extensionMatches(output, parsed.data.to)) {
+      if (!extensionMatches(source, parsed.data.from) || !extensionMatches(dest, parsed.data.to)) {
         return report(logger, capability.id, ctx, meta, failedResult({
           dryRun: ctx.dryRun,
           code: 'E_UNSUPPORTED',
           explanation: 'the path extension does not match the requested format',
         }))
       }
-      const planned = planDocument(input, output, parsed.data.from, parsed.data.to)
+      const planned = planDocument(source, dest, parsed.data.from, parsed.data.to)
       if (!planned.ok) {
         return report(logger, capability.id, ctx, meta, failedResult({ dryRun: ctx.dryRun, ...planned }))
       }
-      if ((await requireFile(input)) !== 'ok' || (await requireDir(path.dirname(output))) !== 'ok') {
+      const readable = await requireFile(source, roots)
+      const parent = await requireDir(path.dirname(dest), roots)
+      if (readable === 'outside' || parent === 'outside') {
+        return report(logger, capability.id, ctx, meta, failedResult({
+          dryRun: ctx.dryRun,
+          code: 'E_DENIED',
+          explanation: OUTSIDE_ROOT,
+        }))
+      }
+      if (readable !== 'ok' || parent !== 'ok') {
         return report(logger, capability.id, ctx, meta, failedResult({
           dryRun: ctx.dryRun,
           code: 'E_DENIED',
           explanation: 'the input is not readable or the output directory is not writable',
         }))
       }
-      const state = await outputState(output)
+      const state = await outputState(dest)
       if (state === 'blocked') {
         return report(logger, capability.id, ctx, meta, failedResult({
           dryRun: ctx.dryRun,
@@ -101,11 +128,12 @@ export function createConvertDocTool(options?: { adapter?: DocAdapter; logger?: 
       const fields = { ...meta, engine: planned.plan.engine, rung: planned.plan.rung }
       const result = await writeOutput({
         ctx,
-        parentDir: path.dirname(output),
-        output,
+        roots,
+        parentDir: path.dirname(dest),
+        output: dest,
         before: { output_exists: state === 'file' },
-        preview: { ...fields, argv: planned.plan.argv, output },
-        liveAfter: { ...fields, output },
+        preview: { ...fields, source, dest, argv: planned.plan.argv },
+        liveAfter: { ...fields, source, dest },
         apply: (signal) => adapter.run(planned.plan, signal),
       })
       return store(cache, ctx, stamp, report(logger, capability.id, ctx, fields, result))

@@ -14,7 +14,7 @@ ffmpeg, vips, and ImageMagick arguments are built from enums and integers. There
 
 SVG is an input format only. Writing SVG returns `E_UNSUPPORTED` because libvips does not vectorize a raster. JPEG cannot be written losslessly.
 
-Every mutation supports `dry_run` (no output file is written), requires an idempotency key, and returns an undo journal. A path outside a granted root escalates with `path_outside_root` to tier 3. File bodies and passphrases are not written to results or logs.
+Every mutation supports `dry_run` (no output file is written), requires an idempotency key, and returns an undo journal. Filesystem paths are `source` and `dest`. Each is realpath'd against the granted roots injected into the tool before any read or write; a path outside those roots returns `E_DENIED` and is not touched. A later policy pass sees the same names and raises `path_outside_root` to tier 3. File bodies and passphrases are not written to results or logs.
 
 Tests inject adapters. The default adapters spawn `pandoc`, `soffice`, `vips`, `magick`, and `ffmpeg` with `shell: false` and return `E_UNSUPPORTED` when the binary is missing.
 

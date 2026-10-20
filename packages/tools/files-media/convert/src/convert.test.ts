@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -36,17 +36,18 @@ describe('files.convert_doc', () => {
   it('fidelity fixtures pass', async () => {
     const lines: string[] = []
     const harness = recordingDoc()
+    const dir = await tempDir()
     const tool = createConvertDocTool({
       adapter: harness.adapter,
       logger: createLogger((line) => lines.push(line)),
+      roots: [dir],
     })
-    const dir = await tempDir()
     for (const fixture of FIDELITY_FIXTURES) {
       const input = path.join(dir, `${fixture.name}${ext(fixture.from)}`)
       const output = path.join(dir, `${fixture.name}${ext(fixture.to)}`)
       await writeFile(input, SOURCE)
       const dry = ToolResultSchema.parse(
-        await tool.run({ input, output, from: fixture.from, to: fixture.to }, preview(fixture.name)),
+        await tool.run({ source: input, dest: output, from: fixture.from, to: fixture.to }, preview(fixture.name)),
       )
       expect(dry.ok).toBe(true)
       expect(dry.dry_run).toBe(true)
@@ -62,7 +63,7 @@ describe('files.convert_doc', () => {
       }
       await expect(stat(output)).rejects.toThrow()
       const live = ToolResultSchema.parse(
-        await tool.run({ input, output, from: fixture.from, to: fixture.to }, apply(fixture.name)),
+        await tool.run({ source: input, dest: output, from: fixture.from, to: fixture.to }, apply(fixture.name)),
       )
       expect(live.ok).toBe(true)
       expect(live.undo_handle).toEqual(expect.any(String))
@@ -80,7 +81,7 @@ describe('files.convert_doc', () => {
     const harness = recordingDoc()
     const tool = createConvertDocTool({ adapter: harness.adapter })
     const result = await tool.run(
-      { input: '/tmp/omnis-t112-in.pdf', output: '/tmp/omnis-t112-out.docx', from: 'pdf', to: 'docx' },
+      { source: '/tmp/omnis-t112-in.pdf', dest: '/tmp/omnis-t112-out.docx', from: 'pdf', to: 'docx' },
       apply('pdf-docx'),
     )
     expect(result.error).toEqual({
@@ -92,6 +93,7 @@ describe('files.convert_doc', () => {
 
   it('does not replace LibreOffice with pandoc when DOCX to PDF is refused', async () => {
     const calls: string[] = []
+    const dir = await tempDir()
     const tool = createConvertDocTool({
       adapter: {
         run(plan) {
@@ -99,16 +101,30 @@ describe('files.convert_doc', () => {
           return Promise.reject(new OmnisError('E_DENIED', 'LibreOffice refused the conversion'))
         },
       },
+      roots: [dir],
     })
-    const dir = await tempDir()
     const input = path.join(dir, 'draft.docx')
     const output = path.join(dir, 'draft.pdf')
     await writeFile(input, SOURCE)
-    const result = await tool.run({ input, output, from: 'docx', to: 'pdf' }, apply('denied-docx'))
+    const result = await tool.run({ source: input, dest: output, from: 'docx', to: 'pdf' }, apply('denied-docx'))
     expect(result.error?.code).toBe('E_DENIED')
     expect(calls).toEqual(['libreoffice'])
     await expect(stat(output)).rejects.toThrow()
     expect(JSON.stringify(result)).not.toContain(SOURCE)
+  })
+
+  it('An output path outside the granted root returns E_DENIED and the outside file is not created.', async () => {
+    const harness = recordingDoc()
+    const inside = await tempDir()
+    const outside = await tempDir()
+    const source = path.join(inside, 'note.md')
+    const dest = path.join(outside, 'out.pdf')
+    await writeFile(source, SOURCE)
+    const tool = createConvertDocTool({ adapter: harness.adapter, roots: [inside] })
+    const result = await tool.run({ source, dest, from: 'md', to: 'pdf' }, apply('outside-output'))
+    expect(result.error?.code).toBe('E_DENIED')
+    expect(harness.calls).toEqual([])
+    await expect(stat(dest)).rejects.toThrow()
   })
 })
 
@@ -126,7 +142,7 @@ describe('files.convert_image', () => {
     const harness = imageAdapter({ vips: true })
     const tool = createConvertImageTool({ adapter: harness })
     const result = await tool.run(
-      { input: '/tmp/omnis-t112.png', output: '/tmp/omnis-t112.svg', from: 'png', to: 'svg' },
+      { source: '/tmp/omnis-t112.png', dest: '/tmp/omnis-t112.svg', from: 'png', to: 'svg' },
       apply('svg'),
     )
     expect(result.error).toEqual({ code: 'E_UNSUPPORTED', explanation: 'writing SVG is unsupported' })
@@ -139,15 +155,15 @@ describe('files.convert_image', () => {
     const output = path.join(dir, 'shot.png')
     await writeFile(input, SOURCE)
     const missing = imageAdapter({ vips: false, magick: false })
-    const missingTool = createConvertImageTool({ adapter: missing })
-    const failed = await missingTool.run({ input, output, from: 'webp', to: 'png' }, apply('no-engine'))
+    const missingTool = createConvertImageTool({ adapter: missing, roots: [dir] })
+    const failed = await missingTool.run({ source: input, dest: output, from: 'webp', to: 'png' }, apply('no-engine'))
     expect(failed.error?.code).toBe('E_UNSUPPORTED')
     expect(missing.runs).toEqual([])
 
     const fallback = imageAdapter({ vips: false, magick: true })
-    const tool = createConvertImageTool({ adapter: fallback })
+    const tool = createConvertImageTool({ adapter: fallback, roots: [dir] })
     const dry = await tool.run(
-      { input, output, from: 'webp', to: 'png', resize: { width: 1920, height: 1080, fit: 'contain' } },
+      { source: input, dest: output, from: 'webp', to: 'png', resize: { width: 1920, height: 1080, fit: 'contain' } },
       preview('resize'),
     )
     expect(dry.dry_run).toBe(true)
@@ -156,7 +172,7 @@ describe('files.convert_image', () => {
     expect(fallback.runs).toEqual([])
     await expect(stat(output)).rejects.toThrow()
     const live = await tool.run(
-      { input, output, from: 'webp', to: 'png', resize: { width: 1920, height: 1080, fit: 'force' } },
+      { source: input, dest: output, from: 'webp', to: 'png', resize: { width: 1920, height: 1080, fit: 'force' } },
       apply('resize-live'),
     )
     expect(live.ok).toBe(true)
@@ -170,8 +186,8 @@ describe('files.convert_image', () => {
     const output = path.join(dir, 'shot.jpg')
     await writeFile(input, SOURCE)
     const harness = imageAdapter({ vips: true, fail: 'E_DENIED' })
-    const tool = createConvertImageTool({ adapter: harness })
-    const result = await tool.run({ input, output, from: 'png', to: 'jpg', quality: 80 }, apply('vips-denied'))
+    const tool = createConvertImageTool({ adapter: harness, roots: [dir] })
+    const result = await tool.run({ source: input, dest: output, from: 'png', to: 'jpg', quality: 80 }, apply('vips-denied'))
     expect(result.error?.code).toBe('E_DENIED')
     expect(harness.runs).toEqual(['vips'])
   })
@@ -184,8 +200,8 @@ describe('files.convert_av', () => {
     const output = path.join(dir, 'clip.mp4')
     await writeFile(input, SOURCE)
     const args = {
-      input,
-      output,
+      source: input,
+      dest: output,
       from: 'mov' as const,
       mode: 'transcode' as const,
       container: 'mp4' as const,
@@ -226,27 +242,35 @@ describe('files.convert_av', () => {
       output,
     ]
     expect(buildFfmpegArgs(AvArgsSchema.parse(args))).toEqual(expected)
+    const realInput = await realpath(input)
+    const realOutput = path.join(await realpath(path.dirname(output)), path.basename(output))
+    const confined = expected.map((part) => {
+      if (part === input) return realInput
+      if (part === output) return realOutput
+      return part
+    })
     const harness = recordingAv()
     const lines: string[] = []
     const tool = createConvertAvTool({
       adapter: harness.adapter,
       logger: createLogger((line) => lines.push(line)),
+      roots: [dir],
     })
     const dry = await tool.run(args, preview('ffmpeg'))
     expect(dry.dry_run).toBe(true)
-    expect(dry.after).toMatchObject({ argv: expected })
+    expect(dry.after).toMatchObject({ argv: confined })
     expect(harness.calls).toEqual([])
     await expect(stat(output)).rejects.toThrow()
     const live = await tool.run(args, apply('ffmpeg'))
     expect(live.ok).toBe(true)
-    expect(harness.calls).toEqual([expected])
+    expect(harness.calls).toEqual([confined])
     expect(JSON.stringify(live)).not.toContain(SOURCE)
     expect(lines.join('\n')).not.toContain(SOURCE)
 
     const audioOut = path.join(dir, 'clip.mp3')
     const audio = {
-      input,
-      output: audioOut,
+      source: input,
+      dest: audioOut,
       from: 'mov' as const,
       mode: 'extract_audio' as const,
       container: 'mp3' as const,
@@ -267,8 +291,8 @@ describe('files.convert_av', () => {
     controller.abort()
     const result = await tool.run(
       {
-        input: '/tmp/omnis-t112-clip.mov',
-        output: '/tmp/omnis-t112-clip.mp4',
+        source: '/tmp/omnis-t112-clip.mov',
+        dest: '/tmp/omnis-t112-clip.mp4',
         from: 'mov',
         mode: 'transcode',
         container: 'mp4',
@@ -285,11 +309,11 @@ describe('files.convert_av', () => {
     const input = path.join(dir, 'clip.mov')
     const output = path.join(dir, 'clip.mp4')
     await writeFile(input, SOURCE)
-    const tool = createConvertAvTool({ adapter: recordingAv().adapter })
+    const tool = createConvertAvTool({ adapter: recordingAv().adapter, roots: [dir] })
     const result = await tool.run(
       {
-        input,
-        output,
+        source: input,
+        dest: output,
         from: 'mov',
         mode: 'transcode',
         container: 'mp4',

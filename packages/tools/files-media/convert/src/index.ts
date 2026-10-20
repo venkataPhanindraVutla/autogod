@@ -1,6 +1,6 @@
 export { createConvertDocTool } from './doc-tool.js'
 export { createConvertImageTool } from './image-tool.js'
 export { createConvertAvTool } from './av-tool.js'
-export { undoJournal as undoConversion } from '../../archive/src/journal.js'
+export { undoJournal as undoConversion } from './journal.js'
 export { FIDELITY_FIXTURES } from './fidelity.js'
 export { buildFfmpegArgs } from './ffmpeg-args.js'

@@ -31,14 +31,14 @@ describe('files.archive', () => {
 
   it('RAR creation reported unsupported', async () => {
     const harness = recordingAdapter(['a.txt'])
-    const tool = createArchiveTool({ adapter: harness.adapter })
     const dir = await tempDir()
+    const tool = createArchiveTool({ adapter: harness.adapter, roots: [dir] })
     const result = ToolResultSchema.parse(
       await tool.run(
         {
           action: 'create',
           format: 'rar',
-          archive: path.join(dir, 'out.rar'),
+          dest: path.join(dir, 'out.rar'),
           sources: [path.join(dir, 'note.txt')],
           passphrase: SECRET,
         },
@@ -57,14 +57,14 @@ describe('files.archive', () => {
 
   it('extracts RAR with 7zz', async () => {
     const harness = recordingAdapter(['notes/a.txt'])
-    const tool = createArchiveTool({ adapter: harness.adapter })
     const dir = await tempDir()
+    const tool = createArchiveTool({ adapter: harness.adapter, roots: [dir] })
     const archive = path.join(dir, 'photos.rar')
     const destination = path.join(dir, 'out')
     await writeFile(archive, 'not-read')
     await mkdir(destination)
     const result = await tool.run(
-      { action: 'extract', format: 'rar', archive, destination, passphrase: SECRET },
+      { action: 'extract', format: 'rar', source: archive, destination, passphrase: SECRET },
       live('rar-extract'),
     )
     expect(result.ok).toBe(true)
@@ -79,13 +79,13 @@ describe('files.archive', () => {
 
   it('dry run does not write', async () => {
     const harness = recordingAdapter(['a.txt'])
-    const tool = createArchiveTool({ adapter: harness.adapter })
     const dir = await tempDir()
+    const tool = createArchiveTool({ adapter: harness.adapter, roots: [dir] })
     const source = path.join(dir, 'note.txt')
     await writeFile(source, BODY)
     const archive = path.join(dir, 'notes.zip')
     const result = await tool.run(
-      { action: 'create', format: 'zip', archive, sources: [source], compression_level: 6 },
+      { action: 'create', format: 'zip', dest: archive, sources: [source], compression_level: 6 },
       dry('dry-zip'),
     )
     expect(result.ok).toBe(true)
@@ -99,13 +99,13 @@ describe('files.archive', () => {
 
   it('returns E_DENIED when the archive source cannot be read', async () => {
     const harness = recordingAdapter([])
-    const tool = createArchiveTool({ adapter: harness.adapter })
     const dir = await tempDir()
+    const tool = createArchiveTool({ adapter: harness.adapter, roots: [dir] })
     const result = await tool.run(
       {
         action: 'create',
         format: 'zip',
-        archive: path.join(dir, 'out.zip'),
+        dest: path.join(dir, 'out.zip'),
         sources: [path.join(dir, 'missing.txt')],
       },
       live('missing-source'),
@@ -116,8 +116,8 @@ describe('files.archive', () => {
 
   it('returns E_PARTIAL when an extract member is missing', async () => {
     const harness = recordingAdapter(['a.txt'])
-    const tool = createArchiveTool({ adapter: harness.adapter })
     const dir = await tempDir()
+    const tool = createArchiveTool({ adapter: harness.adapter, roots: [dir] })
     const archive = path.join(dir, 'bundle.tar')
     const destination = path.join(dir, 'out')
     await writeFile(archive, 'not-read')
@@ -126,7 +126,7 @@ describe('files.archive', () => {
       {
         action: 'extract',
         format: 'tar',
-        archive,
+        source: archive,
         destination,
         members: ['a.txt', 'b.txt'],
       },
@@ -142,15 +142,15 @@ describe('files.archive', () => {
 
   it('refuses a listing that escapes the destination', async () => {
     const harness = recordingAdapter(['../escape.txt'])
-    const tool = createArchiveTool({ adapter: harness.adapter })
     const dir = await tempDir()
+    const tool = createArchiveTool({ adapter: harness.adapter, roots: [dir] })
     const archive = path.join(dir, 'bundle.zip')
     const destination = path.join(dir, 'out')
     await writeFile(archive, 'not-read')
     await mkdir(destination)
     const outside = path.join(dir, 'escape.txt')
     const result = await tool.run(
-      { action: 'extract', format: 'zip', archive, destination },
+      { action: 'extract', format: 'zip', source: archive, destination },
       live('zip-slip'),
     )
     expect(result.error?.code).toBe('E_DENIED')
@@ -161,11 +161,12 @@ describe('files.archive', () => {
   it('does not put passphrases or file bodies in results or logs', async () => {
     const lines: string[] = []
     const harness = recordingAdapter(['a.txt'])
+    const dir = await tempDir()
     const tool = createArchiveTool({
       adapter: harness.adapter,
       logger: createLogger((line) => lines.push(line)),
+      roots: [dir],
     })
-    const dir = await tempDir()
     const source = path.join(dir, 'note.txt')
     await writeFile(source, BODY)
     const archive = path.join(dir, 'secret.7z')
@@ -173,7 +174,7 @@ describe('files.archive', () => {
       {
         action: 'create',
         format: '7z',
-        archive,
+        dest: archive,
         sources: [source],
         passphrase: SECRET,
         compression_level: 9,
@@ -195,23 +196,42 @@ describe('files.archive', () => {
 
   it('undo restores a replaced archive and a replay does not apply twice', async () => {
     const harness = recordingAdapter([])
-    const tool = createArchiveTool({ adapter: harness.adapter })
     const dir = await tempDir()
+    const tool = createArchiveTool({ adapter: harness.adapter, roots: [dir] })
     const source = path.join(dir, 'note.txt')
     const archive = path.join(dir, 'notes.zip')
     await writeFile(source, 'source')
     await writeFile(archive, BODY)
     const ctx = live('once')
-    const first = await tool.run({ action: 'create', format: 'zip', archive, sources: [source] }, ctx)
+    const first = await tool.run({ action: 'create', format: 'zip', dest: archive, sources: [source] }, ctx)
     expect(first.ok).toBe(true)
     expect(await readFile(archive, 'utf8')).toBe('archive-bytes')
-    const second = await tool.run({ action: 'create', format: 'zip', archive, sources: [source] }, ctx)
+    const second = await tool.run({ action: 'create', format: 'zip', dest: archive, sources: [source] }, ctx)
     expect(second).toEqual(first)
     expect(harness.calls.filter((call) => call.op === 'apply')).toHaveLength(1)
     const undone = await undoArchive(String(first.undo_handle))
     expect(undone.ok).toBe(true)
     expect(await readFile(archive, 'utf8')).toBe(BODY)
     expect(JSON.stringify(first)).not.toContain(BODY)
+  })
+
+  it('An archive source outside the granted root returns E_DENIED and the outside file is not read.', async () => {
+    const harness = recordingAdapter([])
+    const inside = await tempDir()
+    const outside = await tempDir()
+    const secret = path.join(outside, 'secret.txt')
+    await writeFile(secret, BODY)
+    const dest = path.join(inside, 'out.zip')
+    const tool = createArchiveTool({ adapter: harness.adapter, roots: [inside] })
+    const result = await tool.run(
+      { action: 'create', format: 'zip', dest, sources: [secret] },
+      live('outside-source'),
+    )
+    expect(result.error?.code).toBe('E_DENIED')
+    expect(harness.calls).toEqual([])
+    expect(JSON.stringify(result)).not.toContain(BODY)
+    await expect(stat(dest)).rejects.toThrow()
+    expect(await readFile(secret, 'utf8')).toBe(BODY)
   })
 
   it('keeps the passphrase off the planned argv', () => {

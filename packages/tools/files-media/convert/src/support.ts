@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto'
 import { stat } from 'node:fs/promises'
-import path from 'node:path'
 import type { ToolResult } from '../../../../capability-spec/src/index.js'
 import type { Logger, ToolContext } from '../../../../shared/src/index.js'
 import { OmnisError } from '../../../../shared/src/index.js'
@@ -10,8 +9,9 @@ import {
   rememberExisting,
   rememberNew,
   rollbackJournal,
-} from '../../archive/src/journal.js'
-import { appliedResult, failedResult } from '../../archive/src/result.js'
+} from './journal.js'
+import { appliedResult, failedResult } from './result.js'
+import { OUTSIDE_ROOT, confine } from './roots.js'
 import type { ErrorCode } from '../../../../capability-spec/src/index.js'
 
 export interface CacheEntry {
@@ -77,13 +77,17 @@ export function timeoutFailure(ctx: ToolContext): ToolResult {
   })
 }
 
-export async function requireFile(filePath: string): Promise<'ok' | 'denied'> {
-  const kind = await statKind(filePath)
+export async function requireFile(filePath: string, roots: readonly string[]): Promise<'ok' | 'outside' | 'denied'> {
+  const gated = await confine(filePath, roots)
+  if (!gated.ok) return 'outside'
+  const kind = await statKind(gated.path)
   return kind === 'file' ? 'ok' : 'denied'
 }
 
-export async function requireDir(filePath: string): Promise<'ok' | 'denied'> {
-  return (await statKind(filePath)) === 'dir' ? 'ok' : 'denied'
+export async function requireDir(filePath: string, roots: readonly string[]): Promise<'ok' | 'outside' | 'denied'> {
+  const gated = await confine(filePath, roots)
+  if (!gated.ok) return 'outside'
+  return (await statKind(gated.path)) === 'dir' ? 'ok' : 'denied'
 }
 
 export async function outputState(filePath: string): Promise<'missing' | 'file' | 'blocked'> {
@@ -100,6 +104,7 @@ export async function outputState(filePath: string): Promise<'missing' | 'file' 
  */
 export async function writeOutput(options: {
   ctx: ToolContext
+  roots: readonly string[]
   parentDir: string
   output: string
   before: unknown
@@ -107,11 +112,20 @@ export async function writeOutput(options: {
   liveAfter: unknown
   apply: (signal: AbortSignal | undefined) => Promise<void>
 }): Promise<ToolResult> {
+  const gated = await confine(options.output, options.roots)
+  if (!gated.ok) {
+    return failedResult({
+      dryRun: options.ctx.dryRun,
+      code: 'E_DENIED',
+      explanation: OUTSIDE_ROOT,
+    })
+  }
+  const output = gated.path
   if (options.ctx.dryRun) {
     return appliedResult({ dryRun: true, before: options.before, after: options.preview, undo: null })
   }
   const journal = await openJournal(options.parentDir)
-  const kind = await statKind(options.output)
+  const kind = await statKind(output)
   if (kind === 'denied' || kind === 'dir') {
     await rollbackJournal(journal)
     return failedResult({
@@ -121,8 +135,8 @@ export async function writeOutput(options: {
       before: options.before,
     })
   }
-  if (kind === 'missing') rememberNew(journal, options.output)
-  else if ((await rememberExisting(journal, options.output)) !== 'backed') {
+  if (kind === 'missing') rememberNew(journal, output)
+  else if ((await rememberExisting(journal, output)) !== 'backed') {
     await rollbackJournal(journal)
     return failedResult({
       dryRun: false,
@@ -152,7 +166,7 @@ export async function writeOutput(options: {
       undo,
     })
   }
-  if ((await statKind(options.output)) === 'missing') {
+  if ((await statKind(output)) === 'missing') {
     const rolled = await rollbackJournal(journal)
     if (rolled) {
       return failedResult({
@@ -208,8 +222,4 @@ function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map((item) => stable(item)).join(',')}]`
   const entries = Object.entries(value as Record<string, unknown>).sort(([left], [right]) => left.localeCompare(right))
   return `{${entries.map(([key, inner]) => `${JSON.stringify(key)}:${stable(inner)}`).join(',')}}`
-}
-
-export function resolvedPath(filePath: string): string {
-  return path.resolve(filePath)
 }

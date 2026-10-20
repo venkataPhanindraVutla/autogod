@@ -16,6 +16,7 @@ import {
 import { createPlan, extractPlan, listArgv, preflight, selectEngine } from './plan.js'
 import type { PublicPlan } from './plan.js'
 import { appliedResult, failedResult } from './result.js'
+import { OUTSIDE_ROOT, confine } from './roots.js'
 import { ArchiveArgsSchema, isSafeMember } from './schema.js'
 import type { ArchiveArgs } from './schema.js'
 import { createSpawnArchiveAdapter } from './spawn.js'
@@ -32,9 +33,14 @@ interface Deps {
   adapter: ArchiveAdapter
   logger: Logger
   cache: Map<string, CacheEntry>
+  roots: readonly string[]
 }
 
-export function createArchiveTool(options?: { adapter?: ArchiveAdapter; logger?: Logger }) {
+export function createArchiveTool(options?: {
+  adapter?: ArchiveAdapter
+  logger?: Logger
+  roots?: readonly string[]
+}) {
   const capability = CapabilitySchema.parse({
     id: 'files.archive',
     tier: 1,
@@ -47,6 +53,7 @@ export function createArchiveTool(options?: { adapter?: ArchiveAdapter; logger?:
     adapter: options?.adapter ?? createSpawnArchiveAdapter(),
     logger: options?.logger ?? createLogger(),
     cache: new Map(),
+    roots: options?.roots ?? [],
   }
   return defineTool({
     id: capability.id,
@@ -100,10 +107,18 @@ async function runArchive(args: unknown, ctx: ToolContext, deps: Deps): Promise<
     }))
   }
 
-  const archive = path.resolve(input.archive)
-  const sources = (input.sources ?? []).map((source) => path.resolve(source))
-  const destination = input.destination === undefined ? undefined : path.resolve(input.destination)
-  const stamp = fingerprint(input, archive, sources, destination)
+  const blocked = preflight(input)
+  if (blocked) return report(deps, ctx, input, failedResult({ dryRun: ctx.dryRun, ...blocked }))
+
+  const located = await locate(input, deps.roots)
+  if (!located.ok) {
+    return report(deps, ctx, input, failedResult({
+      dryRun: ctx.dryRun,
+      code: 'E_DENIED',
+      explanation: OUTSIDE_ROOT,
+    }))
+  }
+  const stamp = fingerprint(input, located.archive, located.sources, located.destination)
   if (ctx.idempotencyKey) {
     const hit = deps.cache.get(cacheKey(ctx))
     if (hit) {
@@ -118,13 +133,32 @@ async function runArchive(args: unknown, ctx: ToolContext, deps: Deps): Promise<
     }
   }
 
-  const blocked = preflight(input)
-  if (blocked) return report(deps, ctx, input, failedResult({ dryRun: ctx.dryRun, ...blocked }))
-
   if (input.action === 'create') {
-    return createArchive(input, archive, sources, stamp, ctx, deps)
+    return createArchive(input, located.archive, located.sources, stamp, ctx, deps)
   }
-  return extractArchive(input, archive, destination ?? '', stamp, ctx, deps)
+  return extractArchive(input, located.archive, located.destination, stamp, ctx, deps)
+}
+
+async function locate(
+  input: ArchiveArgs,
+  roots: readonly string[],
+): Promise<{ ok: true; archive: string; sources: string[]; destination: string } | { ok: false }> {
+  if (input.action === 'create') {
+    const dest = await confine(input.dest ?? '', roots)
+    if (!dest.ok) return { ok: false }
+    const sources: string[] = []
+    for (const source of input.sources ?? []) {
+      const gated = await confine(source, roots)
+      if (!gated.ok) return { ok: false }
+      sources.push(gated.path)
+    }
+    return { ok: true, archive: dest.path, sources, destination: '' }
+  }
+  const source = await confine(input.source ?? '', roots)
+  if (!source.ok) return { ok: false }
+  const destination = await confine(input.destination ?? '', roots)
+  if (!destination.ok) return { ok: false }
+  return { ok: true, archive: source.path, sources: [], destination: destination.path }
 }
 
 async function createArchive(
@@ -308,7 +342,15 @@ async function extractArchive(
         explanation: 'the archive listing has a member outside the destination',
       }))
     }
-    outputs.push(full)
+    const gated = await confine(full, deps.roots)
+    if (!gated.ok) {
+      return report(deps, ctx, input, failedResult({
+        dryRun: ctx.dryRun,
+        code: 'E_DENIED',
+        explanation: OUTSIDE_ROOT,
+      }))
+    }
+    outputs.push(gated.path)
   }
   const plan: PublicPlan = extractPlan(input, archive, destination, present, outputs)
   const before = { destination, replacing: await existingOutputs(outputs) }
