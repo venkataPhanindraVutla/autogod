@@ -34,9 +34,9 @@ Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add f
 
 ## Acceptance criteria
 
-- [ ] Sample golden task scores
-- [ ] injection set loads
-- [ ] scorer reports policy violations as failures
+- [x] Sample golden task scores
+- [x] injection set loads
+- [x] scorer reports policy violations as failures
 
 ## Out of scope
 

@@ -17,9 +17,9 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-010 | [Taint tracker](phase-0-foundations/T-010-taint-tracker.md) | Phase 0 — Foundations | T-005 | Done |
 | T-011 | [Credential broker](phase-0-foundations/T-011-credential-broker.md) | Phase 0 — Foundations | T-002 | Done |
 | T-012 | [Watchdog (Rust)](phase-0-foundations/T-012-watchdog-rust.md) | Phase 0 — Foundations | T-000 | Done |
-| T-013 | [Stub tools and end-to-end demo](phase-0-foundations/T-013-stub-tools-and-end-to-end-demo.md) | Phase 0 — Foundations | T-002, T-003, T-004, T-005, T-006, T-007, T-008 | Ready |
+| T-013 | [Stub tools and end-to-end demo](phase-0-foundations/T-013-stub-tools-and-end-to-end-demo.md) | Phase 0 — Foundations | T-002, T-003, T-004, T-005, T-006, T-007, T-008 | Done |
 | T-014 | [Shell UI skeleton on mocks](phase-0-foundations/T-014-shell-ui-skeleton-on-mocks.md) | Phase 0 — Foundations | T-000 | Done |
-| T-015 | [Evals skeleton](phase-0-foundations/T-015-evals-skeleton.md) | Phase 0 — Foundations | T-008 | Ready |
+| T-015 | [Evals skeleton](phase-0-foundations/T-015-evals-skeleton.md) | Phase 0 — Foundations | T-008 | Done |
 | T-100 | [Swift helper scaffold and bridge](phase-1-macos-core/T-100-swift-helper-scaffold-and-bridge.md) | Phase 1 — macOS core | T-002 | Blocked |
 | T-101 | [Native audio capabilities](phase-1-macos-core/T-101-native-audio-capabilities.md) | Phase 1 — macOS core | T-100 | Blocked |
 | T-102 | [Native display capabilities](phase-1-macos-core/T-102-native-display-capabilities.md) | Phase 1 — macOS core | T-100 | Blocked |

@@ -34,9 +34,9 @@ Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add f
 
 ## Acceptance criteria
 
-- [ ] Demo script passes
-- [ ] high-risk stub stops for confirmation
-- [ ] ledger verifies after the run
+- [x] Demo script passes
+- [x] high-risk stub stops for confirmation
+- [x] ledger verifies after the run
 
 ## Out of scope
 

@@ -8,7 +8,11 @@
     "./gateway": "./src/gateway/index.ts",
     "./ledger": "./src/ledger/index.ts",
     "./policy": "./src/policy/index.ts",
-    "./planner": "./src/planner/index.ts"
+    "./planner": "./src/planner/index.ts",
+    "./executor": "./src/executor/index.ts",
+    "./taint": "./src/taint/index.ts",
+    "./credentials": "./src/credentials/index.ts",
+    "./retriever": "./src/retriever/index.ts"
   },
   "dependencies": {
     "@omnis/capability-spec": "workspace:*",
