@@ -34,9 +34,9 @@ Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add f
 
 ## Acceptance criteria
 
-- [ ] Retrieval returns ≤15 tools
-- [ ] core tools always present
-- [ ] recall test on fixture set passes
+- [x] Retrieval returns ≤15 tools
+- [x] core tools always present
+- [x] recall test on fixture set passes
 
 ## Out of scope
 
@@ -58,4 +58,4 @@ PR merged with passing tests, README updated, STATUS row moved to Done, zero bou
 
 ## Questions
 
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+Ruling: the goal names sqlite-vec. `tasks/HANDOFF_B3.md` forbids a new npm dependency, so the index is an injected `VectorStore` and `createMemoryVectorStore` is the in-process cosine stand-in. sqlite-vec is not installed. Claude can add the real package later without changing the retriever call shape.

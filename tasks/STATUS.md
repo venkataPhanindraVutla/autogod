@@ -13,7 +13,7 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-006 | [Audit ledger](phase-0-foundations/T-006-audit-ledger.md) | Phase 0 — Foundations | T-003 | Done |
 | T-007 | [Task graph and durable executor](phase-0-foundations/T-007-task-graph-and-durable-executor.md) | Phase 0 — Foundations | T-001, T-005, T-006 | Ready |
 | T-008 | [Intent router and planner](phase-0-foundations/T-008-intent-router-and-planner.md) | Phase 0 — Foundations | T-004, T-007 | Blocked |
-| T-009 | [Tool retriever](phase-0-foundations/T-009-tool-retriever.md) | Phase 0 — Foundations | T-001, T-004 | Ready |
+| T-009 | [Tool retriever](phase-0-foundations/T-009-tool-retriever.md) | Phase 0 — Foundations | T-001, T-004 | Done |
 | T-010 | [Taint tracker](phase-0-foundations/T-010-taint-tracker.md) | Phase 0 — Foundations | T-005 | Done |
 | T-011 | [Credential broker](phase-0-foundations/T-011-credential-broker.md) | Phase 0 — Foundations | T-002 | Done |
 | T-012 | [Watchdog (Rust)](phase-0-foundations/T-012-watchdog-rust.md) | Phase 0 — Foundations | T-000 | Done |
