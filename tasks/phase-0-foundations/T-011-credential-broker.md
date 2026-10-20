@@ -34,8 +34,8 @@ Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add f
 
 ## Acceptance criteria
 
-- [ ] Secret never appears in model context or ledger (tested)
-- [ ] missing credential returns a clear error
+- [x] Secret never appears in model context or ledger (tested)
+- [x] missing credential returns a clear error
 
 ## Out of scope
 
