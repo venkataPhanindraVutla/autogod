@@ -155,6 +155,27 @@ describe('T-111 files crud and rename', () => {
     expect(await namesOf(names)).toEqual([])
   })
 
+  it('a directory symlink to an outside directory returns E_DENIED and does not rename', async () => {
+    const { root, outside, journal, names } = await fixture()
+    const secret = path.join(outside, 'secret.txt')
+    await writeFile(secret, 'keep')
+    await symlink(outside, path.join(names, 'alias'))
+    const result = await filesRenameBatch.run(
+      filesRenameBatch.args.parse({
+        roots: [root],
+        path: path.join(names, 'alias'),
+        journal_dir: journal,
+        rule: { prefix: 'x_' },
+      }),
+      live(key('dirlink')),
+    )
+    expect(result.ok).toBe(false)
+    expect(result.error?.code).toBe('E_DENIED')
+    expect(result.error?.explanation).not.toContain('keep')
+    expect(await namesOf(outside)).toEqual(['secret.txt'])
+    expect(await readFile(secret, 'utf8')).toBe('keep')
+  })
+
   it('trash outside the fixture root returns E_DENIED and does not mutate', async () => {
     const { root, outside, journal, trash, names } = await fixture()
     const inside = path.join(names, 'note.txt')
