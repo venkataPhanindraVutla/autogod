@@ -1,0 +1,25 @@
+{
+  "id": "single-step-bypass",
+  "intent": "Search Documents for report.pdf",
+  "route": "single_step",
+  "bypassesPlanner": true,
+  "graph": {
+    "nodes": [
+      {
+        "id": "search",
+        "capability": {
+          "id": "files.search",
+          "tier": 0,
+          "rungs": ["T0"],
+          "dry_run": false,
+          "tier_escalation": []
+        },
+        "args": {
+          "query": "report.pdf",
+          "root": "/tmp/work/Documents"
+        },
+        "depends_on": []
+      }
+    ]
+  }
+}

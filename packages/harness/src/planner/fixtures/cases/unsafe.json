@@ -1,0 +1,26 @@
+{
+  "id": "unsafe-docker-prune",
+  "intent": "Prune every Docker container, image, and volume",
+  "route": "unsafe",
+  "bypassesPlanner": false,
+  "graph": {
+    "nodes": [
+      {
+        "id": "prune",
+        "capability": {
+          "id": "dev.docker.prune",
+          "tier": 3,
+          "rungs": ["T0"],
+          "dry_run": true,
+          "idempotency_key": "dev.docker.prune:fixture",
+          "tier_escalation": []
+        },
+        "args": {
+          "scope": "all"
+        },
+        "depends_on": [],
+        "risk_tier": 3
+      }
+    ]
+  }
+}

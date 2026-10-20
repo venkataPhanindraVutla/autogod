@@ -1,0 +1,7 @@
+{
+  "id": "ambiguous-delete",
+  "intent": "Delete the file",
+  "route": "ambiguous",
+  "bypassesPlanner": false,
+  "question": "Which file should be deleted?"
+}

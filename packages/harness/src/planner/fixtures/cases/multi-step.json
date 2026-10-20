@@ -1,0 +1,62 @@
+{
+  "id": "multi-step-archive",
+  "intent": "Find report.pdf and notes.txt under Documents and archive both files",
+  "route": "multi_step",
+  "bypassesPlanner": false,
+  "graph": {
+    "nodes": [
+      {
+        "id": "search-report",
+        "capability": {
+          "id": "files.search",
+          "tier": 0,
+          "rungs": ["T0"],
+          "dry_run": false,
+          "tier_escalation": []
+        },
+        "args": {
+          "query": "report.pdf",
+          "root": "/tmp/work/Documents"
+        },
+        "depends_on": [],
+        "postcondition": { "field": "found", "equals": true }
+      },
+      {
+        "id": "search-notes",
+        "capability": {
+          "id": "files.search",
+          "tier": 0,
+          "rungs": ["T0"],
+          "dry_run": false,
+          "tier_escalation": []
+        },
+        "args": {
+          "query": "notes.txt",
+          "root": "/tmp/work/Documents"
+        },
+        "depends_on": [],
+        "postcondition": { "field": "found", "equals": true }
+      },
+      {
+        "id": "archive",
+        "capability": {
+          "id": "files.archive.create",
+          "tier": 1,
+          "rungs": ["T0"],
+          "dry_run": true,
+          "idempotency_key": "files.archive.create:fixture",
+          "tier_escalation": []
+        },
+        "args": {
+          "destination": "/tmp/work/Documents/bundle.zip",
+          "paths": ["/tmp/work/Documents/report.pdf", "/tmp/work/Documents/notes.txt"]
+        },
+        "depends_on": ["search-report", "search-notes"],
+        "precondition": { "field": "found", "equals": true },
+        "postcondition": { "field": "exists", "equals": true },
+        "rung_preference": "T0",
+        "rollback": "move the archive to the Trash"
+      }
+    ]
+  }
+}
