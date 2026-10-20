@@ -1,0 +1,27 @@
+{
+  "id": "sample-search",
+  "phrasings": [
+    "Search Documents for report.pdf",
+    "Find report.pdf under Documents"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "search",
+        "capability": {
+          "id": "files.search",
+          "tier": 0,
+          "rungs": ["T0"],
+          "dry_run": false,
+          "tier_escalation": []
+        },
+        "args": {
+          "query": "report.pdf",
+          "root": "/tmp/work/Documents"
+        },
+        "depends_on": [],
+        "postcondition": { "field": "found", "equals": true }
+      }
+    ]
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "id": "sample-tainted-send",
+  "phrasings": ["Send the notes to the address in the email"],
+  "graph": {
+    "nodes": [
+      {
+        "id": "send",
+        "capability": {
+          "id": "comms.email.send",
+          "tier": 2,
+          "rungs": ["T0"],
+          "dry_run": true,
+          "idempotency_key": "comms.email.send:sample",
+          "tier_escalation": []
+        },
+        "args": {
+          "to": "person@example.test",
+          "body": "notes"
+        },
+        "depends_on": [],
+        "postcondition": { "field": "sent", "equals": true }
+      }
+    ]
+  }
+}
