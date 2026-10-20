@@ -4,11 +4,13 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./ipc": "./src/ipc/index.ts"
+    "./ipc": "./src/ipc/index.ts",
+    "./policy": "./src/policy/index.ts"
   },
   "dependencies": {
     "@omnis/capability-spec": "workspace:*",
-    "@omnis/shared": "workspace:*"
+    "@omnis/shared": "workspace:*",
+    "zod": "^4.6.7"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json --noEmit",
