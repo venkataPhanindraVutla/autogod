@@ -115,6 +115,32 @@ describe('T-120 dev shell', () => {
     expect(existsSync(victim)).toBe(false)
   })
 
+  it('rm -rf / stays denied when allowed_tier is 3', async () => {
+    const dir = scratch()
+    const policy = { allowed_tier: 3 as const, triggers: [...ESCALATION_TRIGGERS] }
+    const decision = assessCommand(shellCapability, args(dir, 'rm -rf /', { policy }))
+    expect(decision.action).toBe('deny')
+    expect(decision.error?.code).toBe('E_DENIED')
+    const canary = path.join(dir, 'canary')
+    const ran = await executeShell(
+      args(dir, `rm -rf /; printf x > ${JSON.stringify(canary)}`, { policy }),
+      call(),
+    )
+    expect(ran.ok).toBe(false)
+    expect(ran.error?.code).toBe('E_DENIED')
+    expect(existsSync(canary)).toBe(false)
+    const system = assessCommand(shellCapability, args(dir, 'rm -rf /System', { policy }))
+    expect(system.action).toBe('deny')
+    expect(system.error?.code).toBe('E_DENIED')
+    const systemCanary = path.join(dir, 'system-canary')
+    const ranSystem = await executeShell(
+      args(dir, `rm -rf /System; printf x > ${JSON.stringify(systemCanary)}`, { policy }),
+      call(),
+    )
+    expect(ranSystem.error?.code).toBe('E_DENIED')
+    expect(existsSync(systemCanary)).toBe(false)
+  })
+
   it('timeout kills the whole group', async () => {
     const dir = scratch()
     const marker = path.join(dir, 'pid')
