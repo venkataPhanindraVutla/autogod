@@ -1,0 +1,7 @@
+export { executeSearch } from './execute.js'
+export type { SearchHit } from './execute.js'
+export { createCliHost, createFixtureHost, createProcessRunner, MAX_DOCUMENT_BYTES } from './host.js'
+export type { CommandRunner, FixtureHostOptions, FixtureMeta, SearchHost } from './host.js'
+export { filesSearchCapability, FilesSearchArgsSchema } from './schema.js'
+export type { FilesSearchArgs } from './schema.js'
+export { createFilesSearch, filesSearch } from './tool.js'

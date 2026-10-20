@@ -1,0 +1,365 @@
+import { spawn } from 'node:child_process'
+import { readdir, readFile, realpath, stat } from 'node:fs/promises'
+import path from 'node:path'
+import { extractDocumentText } from './documents.js'
+import { fileExtension, isInside, type ListedFile } from './filters.js'
+import { parseRipgrep, ripgrepArgs, type ContentHit } from './ripgrep.js'
+import type { FilesSearchArgs } from './schema.js'
+import { mdfindArgs, parseMdfind } from './spotlight.js'
+import type { ErrorCode } from './deps.js'
+
+export type { ContentHit } from './ripgrep.js'
+export type { ListedFile } from './filters.js'
+
+export interface HostError {
+  code: ErrorCode
+  explanation: string
+}
+
+export type HostValue<T> = { ok: true; value: T } | { ok: false; error: HostError; value?: T }
+
+export interface SearchHost {
+  listFiles(
+    root: string,
+    args: FilesSearchArgs,
+    signal: AbortSignal | undefined,
+  ): Promise<HostValue<ListedFile[]>>
+  searchContent(
+    root: string,
+    files: readonly ListedFile[],
+    content: string,
+    signal: AbortSignal | undefined,
+  ): Promise<HostValue<ContentHit[]>>
+}
+
+export interface CommandResult {
+  code: number | null
+  stdout: string
+  timedOut: boolean
+  missing: boolean
+  denied: boolean
+  truncated: boolean
+}
+
+export interface CommandRunner {
+  run(bin: string, args: readonly string[], signal: AbortSignal | undefined): Promise<CommandResult>
+}
+
+const MAX_STDOUT = 8_000_000
+export const MAX_DOCUMENT_BYTES = 20_000_000
+
+const READ_DENIED = 'files.search cannot read the root directory'
+const NOT_FOUND = 'files.search cannot search a path that does not exist'
+const UNREADABLE = 'files.search cannot read the search path'
+const TOO_BIG = 'files.search will not read a document larger than 20MB'
+const OUTPUT_TOO_BIG = 'files.search stopped because the tool output was too large'
+const TIMED_OUT = 'files.search timed out'
+const ABORTED = 'files.search was aborted before it finished'
+
+function errno(error: unknown): string | undefined {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = (error as { code?: unknown }).code
+    if (typeof code === 'string') return code
+  }
+  return undefined
+}
+
+function ioError(error: unknown): HostError {
+  const code = errno(error)
+  if (code === 'EACCES' || code === 'EPERM') return { code: 'E_DENIED', explanation: READ_DENIED }
+  if (code === 'ENOENT') return { code: 'E_UNSUPPORTED', explanation: NOT_FOUND }
+  return { code: 'E_UNSUPPORTED', explanation: UNREADABLE }
+}
+
+function looksDenied(stderr: string): boolean {
+  return /operation not permitted|permission denied|not permitted/i.test(stderr)
+}
+
+export function createProcessRunner(timeoutMs = 15_000): CommandRunner {
+  return {
+    run(bin, args, signal) {
+      return new Promise((resolve) => {
+        if (signal?.aborted) {
+          resolve({ code: null, stdout: '', timedOut: true, missing: false, denied: false, truncated: false })
+          return
+        }
+        let stdout = ''
+        let stderr = ''
+        let settled = false
+        let timedOut = false
+        let truncated = false
+        let denied = false
+        const child = spawn(bin, [...args], { shell: false, stdio: ['ignore', 'pipe', 'pipe'] })
+        const timer = setTimeout(() => {
+          timedOut = true
+          child.kill('SIGKILL')
+        }, timeoutMs)
+        const onAbort = () => {
+          timedOut = true
+          child.kill('SIGKILL')
+        }
+        signal?.addEventListener('abort', onAbort, { once: true })
+        const finish = (result: CommandResult) => {
+          if (settled) return
+          settled = true
+          clearTimeout(timer)
+          signal?.removeEventListener('abort', onAbort)
+          resolve(result)
+        }
+        child.stdout.setEncoding('utf8')
+        child.stderr.setEncoding('utf8')
+        child.stdout.on('data', (chunk: string) => {
+          if (truncated) return
+          stdout += chunk
+          if (stdout.length > MAX_STDOUT) {
+            truncated = true
+            stdout = ''
+            child.kill('SIGKILL')
+          }
+        })
+        child.stderr.on('data', (chunk: string) => {
+          if (stderr.length >= 4096) return
+          stderr += chunk.slice(0, 4096 - stderr.length)
+          if (looksDenied(stderr)) denied = true
+        })
+        child.on('error', (error: NodeJS.ErrnoException) => {
+          finish({
+            code: null,
+            stdout: '',
+            timedOut: false,
+            missing: error.code === 'ENOENT',
+            denied: false,
+            truncated: false,
+          })
+        })
+        child.on('close', (code) => {
+          const kept = truncated ? '' : stdout
+          stderr = ''
+          stdout = ''
+          finish({ code, stdout: kept, timedOut, missing: false, denied, truncated })
+        })
+      })
+    },
+  }
+}
+
+export interface FixtureMeta {
+  authors?: readonly string[]
+  createdAt?: Date
+  modifiedAt?: Date
+}
+
+export interface FixtureHostOptions {
+  metadata?: ReadonlyMap<string, FixtureMeta>
+  maxDocumentBytes?: number
+}
+
+export function createFixtureHost(options: FixtureHostOptions = {}): SearchHost {
+  const metadata = options.metadata ?? new Map<string, FixtureMeta>()
+  const maxDocumentBytes = options.maxDocumentBytes ?? MAX_DOCUMENT_BYTES
+  return {
+    async listFiles(root, _args, signal) {
+      if (signal?.aborted) return { ok: false, error: { code: 'E_TIMEOUT', explanation: ABORTED } }
+      const files: ListedFile[] = []
+      const walked = await walk(root, root, files, metadata, signal)
+      if (walked) return { ok: false, error: walked }
+      return { ok: true, value: files }
+    },
+    async searchContent(root, files, content, signal) {
+      if (signal?.aborted) return { ok: false, error: { code: 'E_TIMEOUT', explanation: ABORTED } }
+      if (files.some((file) => file.bytes > maxDocumentBytes)) {
+        return { ok: false, error: { code: 'E_UNSUPPORTED', explanation: TOO_BIG } }
+      }
+      let pattern: RegExp
+      try {
+        pattern = new RegExp(content)
+      } catch {
+        return { ok: false, error: { code: 'E_UNSUPPORTED', explanation: 'files.search content query is not a valid pattern' } }
+      }
+      const hits: ContentHit[] = []
+      let failed = 0
+      for (const file of files) {
+        if (signal?.aborted) return { ok: false, error: { code: 'E_TIMEOUT', explanation: ABORTED } }
+        if (!isInside(root, file.path)) continue
+        let bytes: Buffer
+        try {
+          bytes = await readFile(file.path)
+        } catch (error) {
+          return { ok: false, error: ioError(error) }
+        }
+        let text: string | null
+        try {
+          text = extractDocumentText(fileExtension(file.path), bytes)
+        } catch {
+          failed += 1
+          continue
+        }
+        if (text === null) continue
+        const lines = text.split(/\r?\n/)
+        for (let index = 0; index < lines.length; index += 1) {
+          const line = lines[index] ?? ''
+          pattern.lastIndex = 0
+          if (!pattern.test(line)) continue
+          hits.push({ path: file.path, line: index + 1, text: line })
+        }
+      }
+      if (failed > 0) {
+        return {
+          ok: false,
+          value: hits,
+          error: {
+            code: hits.length > 0 ? 'E_PARTIAL' : 'E_UNSUPPORTED',
+            explanation:
+              hits.length > 0
+                ? 'files.search could not read every document'
+                : 'files.search could not read a pdf or docx',
+          },
+        }
+      }
+      return { ok: true, value: hits }
+    },
+  }
+}
+
+async function walk(
+  root: string,
+  dir: string,
+  out: ListedFile[],
+  metadata: ReadonlyMap<string, FixtureMeta>,
+  signal: AbortSignal | undefined,
+): Promise<HostError | null> {
+  if (signal?.aborted) return { code: 'E_TIMEOUT', explanation: ABORTED }
+  let entries
+  try {
+    entries = await readdir(dir, { withFileTypes: true })
+  } catch (error) {
+    return ioError(error)
+  }
+  for (const entry of entries) {
+    const abs = path.join(dir, entry.name)
+    if (entry.isSymbolicLink()) continue
+    if (entry.isDirectory()) {
+      const nested = await walk(root, abs, out, metadata, signal)
+      if (nested) return nested
+      continue
+    }
+    if (!entry.isFile()) continue
+    let info
+    try {
+      info = await stat(abs)
+    } catch (error) {
+      return ioError(error)
+    }
+    const relative = path.relative(root, abs)
+    const extra = metadata.get(relative)
+    out.push({
+      path: abs,
+      bytes: info.size,
+      createdAt: (extra?.createdAt ?? info.birthtime).toISOString(),
+      modifiedAt: (extra?.modifiedAt ?? info.mtime).toISOString(),
+      authors: extra?.authors ? [...extra.authors] : [],
+    })
+  }
+  return null
+}
+
+function commandError(bin: 'mdfind' | 'rg' | 'rga', result: CommandResult): HostError | null {
+  if (result.timedOut) return { code: 'E_TIMEOUT', explanation: TIMED_OUT }
+  if (result.truncated) return { code: 'E_PARTIAL', explanation: OUTPUT_TOO_BIG }
+  if (result.missing) {
+    if (bin === 'mdfind') return { code: 'E_UNSUPPORTED', explanation: 'mdfind is not available' }
+    if (bin === 'rga') {
+      return { code: 'E_UNSUPPORTED', explanation: 'rga is not available for pdf and docx content search' }
+    }
+    return { code: 'E_UNSUPPORTED', explanation: 'rg is not available for text content search' }
+  }
+  if (result.denied) return { code: 'E_DENIED', explanation: READ_DENIED }
+  if (bin === 'mdfind' && result.code !== 0) {
+    return { code: 'E_UNSUPPORTED', explanation: 'mdfind failed' }
+  }
+  if ((bin === 'rg' || bin === 'rga') && result.code !== 0 && result.code !== 1) {
+    return { code: 'E_UNSUPPORTED', explanation: bin === 'rga' ? 'rga failed' : 'rg failed' }
+  }
+  return null
+}
+
+const BATCH = 100
+
+/** Spotlight for the candidate list, then `rg` or `rga`. A missing binary is `E_UNSUPPORTED`; document bytes are not parsed here. */
+export function createCliHost(runner: CommandRunner): SearchHost {
+  return {
+    async listFiles(root, args, signal) {
+      const result = await runner.run('mdfind', mdfindArgs(root, args), signal)
+      const failure = commandError('mdfind', result)
+      if (failure) return { ok: false, error: failure }
+      const files: ListedFile[] = []
+      for (const parsed of parseMdfind(result.stdout)) {
+        // mdfind paths and the root can disagree on symlink prefixes (/var vs
+        // /private/var). Resolve first, then drop anything outside the root.
+        let resolved: string
+        try {
+          resolved = await realpath(parsed.path)
+        } catch (error) {
+          const code = errno(error)
+          if (code === 'EACCES' || code === 'EPERM') return { ok: false, error: { code: 'E_DENIED', explanation: READ_DENIED } }
+          continue
+        }
+        if (!isInside(root, resolved)) continue
+        try {
+          const info = await stat(resolved)
+          files.push({
+            path: resolved,
+            bytes: info.size,
+            createdAt: info.birthtime.toISOString(),
+            modifiedAt: info.mtime.toISOString(),
+            authors: parsed.authors,
+          })
+        } catch (error) {
+          const code = errno(error)
+          if (code === 'EACCES' || code === 'EPERM') return { ok: false, error: { code: 'E_DENIED', explanation: READ_DENIED } }
+        }
+      }
+      return { ok: true, value: files }
+    },
+    async searchContent(root, files, content, signal) {
+      if (files.some((file) => file.bytes > MAX_DOCUMENT_BYTES)) {
+        return { ok: false, error: { code: 'E_UNSUPPORTED', explanation: TOO_BIG } }
+      }
+      const documents: string[] = []
+      const text: string[] = []
+      for (const file of files) {
+        if (!isInside(root, file.path)) continue
+        const extension = fileExtension(file.path)
+        if (extension === 'pdf' || extension === 'docx') documents.push(file.path)
+        else text.push(file.path)
+      }
+      const hits: ContentHit[] = []
+      const documentsResult = await runSearch('rga', documents, content, runner, signal)
+      if (!documentsResult.ok) return documentsResult
+      hits.push(...documentsResult.value)
+      const textResult = await runSearch('rg', text, content, runner, signal)
+      if (!textResult.ok) return textResult
+      hits.push(...textResult.value)
+      return { ok: true, value: hits }
+    },
+  }
+}
+
+async function runSearch(
+  bin: 'rg' | 'rga',
+  files: readonly string[],
+  content: string,
+  runner: CommandRunner,
+  signal: AbortSignal | undefined,
+): Promise<HostValue<ContentHit[]>> {
+  if (files.length === 0) return { ok: true, value: [] }
+  const hits: ContentHit[] = []
+  for (let index = 0; index < files.length; index += BATCH) {
+    const slice = files.slice(index, index + BATCH)
+    const result = await runner.run(bin, ripgrepArgs(content, slice), signal)
+    const failure = commandError(bin, result)
+    if (failure) return { ok: false, error: failure }
+    hits.push(...parseRipgrep(result.stdout))
+  }
+  return { ok: true, value: hits }
+}
