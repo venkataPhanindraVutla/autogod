@@ -200,6 +200,8 @@ const layerBoundaries = {
     const filename = context.filename ?? context.getFilename()
     const fromRel = repoRelative(filename)
     if (!fromRel) return {}
+    // Test files never ship, so vitest and node imports in them are not product boundaries.
+    if (/\.test\.[cm]?[jt]sx?$/.test(fromRel)) return {}
 
     function check(node, specifier) {
       const reason = boundaryViolation(fromRel, specifier)

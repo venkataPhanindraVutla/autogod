@@ -13,3 +13,7 @@
 ## Consequences
 - The rule's test suite covers both exceptions (27 cases in `eslint/layer-boundaries.test.ts`).
 - Any further exception needs a new ADR, not a silent edit to the rule.
+
+## Amendment (2026-10-20): test files are exempt
+
+Test files (`*.test.ts` and similar) never ship, so their imports of `vitest`, `node:fs` and `node:path` are not product boundaries. The rule skips them. This removed three `eslint-disable` comments from `packages/capability-spec/src/contract.test.ts`. Production files stay fully policed.

@@ -1,8 +1,5 @@
-// eslint-disable-next-line omnis/layer-boundaries -- the runner is not a contract dependency; production files are scanned below
 import { describe, expect, it } from 'vitest'
-// eslint-disable-next-line omnis/layer-boundaries -- reads source text to enforce the zod-only import rule
 import { readFileSync, readdirSync } from 'node:fs'
-// eslint-disable-next-line omnis/layer-boundaries -- path joins for the import scan
 import path from 'node:path'
 import { z } from 'zod'
 import {
