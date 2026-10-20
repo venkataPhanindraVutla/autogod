@@ -1,5 +1,6 @@
 packages:
   - "apps/*"
+  - "apps/shell/ui"
   - "packages/*"
   - "packages/tools/*"
   - "packages/tools/*/*"

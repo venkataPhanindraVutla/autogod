@@ -34,10 +34,10 @@ Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add f
 
 ## Acceptance criteria
 
-- [ ] All panels render from fixtures
-- [ ] no harness import
-- [ ] shadcn components
-- [ ] light and dark themes
+- [x] All panels render from fixtures
+- [x] no harness import
+- [x] shadcn components
+- [x] light and dark themes
 
 ## Out of scope
 
@@ -59,4 +59,7 @@ PR merged with passing tests, README updated, STATUS row moved to Done, zero bou
 
 ## Questions
 
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+- `pnpm-workspace.yaml` is integrator-owned. `apps/*` does not include `apps/shell/ui`, so this branch adds that one glob. The lockfile is left for the batch integrator.
+- Components use relative imports. The `@/` alias was not added to the root Vitest config.
+- Tests call `renderToStaticMarkup`, so they stay on the node environment and do not add jsdom to the root package.
+- Fixture types are local. This task does not depend on T-001, and the parallel branch does not have the contract yet.
