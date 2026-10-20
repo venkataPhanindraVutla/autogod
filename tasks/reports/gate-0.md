@@ -30,4 +30,4 @@ The ledger package still accepts `approver: voice` at tier 3. The demo refuses t
 
 ## Not in this evidence
 
-Phase-1 branches were reviewed on their own branches and were not merged. The list is in `tasks/reports/B5.md`. T-112 is still in re-review.
+Phase-1 branches were reviewed on their own branches and were not merged. The list is in `tasks/reports/B5.md`. T-112 is on that list at `accab8dc61102f59900a48db46b9a62cb2a582ac`.
