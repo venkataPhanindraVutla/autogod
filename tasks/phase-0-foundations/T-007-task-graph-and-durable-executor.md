@@ -34,9 +34,9 @@ Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add f
 
 ## Acceptance criteria
 
-- [ ] Killing the daemon mid-graph resumes at the last checkpoint
-- [ ] failed postcondition retries then calls the re-plan hook
-- [ ] independent nodes run concurrently
+- [x] Killing the daemon mid-graph resumes at the last checkpoint
+- [x] failed postcondition retries then calls the re-plan hook
+- [x] independent nodes run concurrently
 
 ## Out of scope
 
