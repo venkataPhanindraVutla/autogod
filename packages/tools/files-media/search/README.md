@@ -10,7 +10,7 @@
 
 ## Arguments
 
-`path` is an absolute directory. Relative paths and `~` return `E_UNSUPPORTED` so the process working directory is never searched. At least one of `name`, `content`, `extension`, `author`, `min_bytes`, `max_bytes`, `created_after`, `created_before`, `modified_after`, `modified_before` is required.
+`path` is an absolute directory. `roots` lists the granted directories. After `realpath`, `path` must sit inside one of those roots; otherwise the call returns `E_DENIED` and does not list, read, or spawn `rg` / `rga`. A symlink whose target resolves outside the grant is the same refusal. Relative paths and `~` return `E_UNSUPPORTED` so the process working directory is never searched. At least one of `name`, `content`, `extension`, `author`, `min_bytes`, `max_bytes`, `created_after`, `created_before`, `modified_after`, `modified_before` is required.
 
 | Filter | Behaviour |
 |---|---|
@@ -25,7 +25,7 @@ Date, size, and author filters are applied to the file list after `mdfind`. Cont
 
 Results are paths, metadata, and matching lines (capped at 200 characters and 50 lines per file). Snippets pass through `redact`. Logs record a count or an error code only.
 
-`undo_handle` is null because a read has nothing to undo. Tier 0, so `dry_run` is false on the capability. A dry-run call still echoes `dry_run: true` and does not write. No `tier_escalation` is declared: the brief does not say which tier a search outside a granted root should raise to. The directory argument is named `path` so the policy engine can see it.
+`undo_handle` is null because a read has nothing to undo. Tier stays 0. `dry_run` is false on the capability. A dry-run call still echoes `dry_run: true` and does not write. `tier_escalation` is `path_outside_root` → 3, and the directory argument is named `path` because that is the name the policy matcher reads. The tool still returns `E_DENIED` itself when `path` is outside `roots`.
 
 ## Layout
 

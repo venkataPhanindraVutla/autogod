@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { extractDocumentText } from './documents.js'
-import { fileExtension, isInside, type ListedFile } from './filters.js'
+import { fileExtension, type ListedFile } from './filters.js'
+import { OUTSIDE_GRANT, isInsideAny, resolveGrantedRoots } from './grants.js'
 import { parseRipgrep, ripgrepArgs, type ContentHit } from './ripgrep.js'
 import type { FilesSearchArgs } from './schema.js'
 import { mdfindArgs, parseMdfind } from './spotlight.js'
@@ -29,6 +30,7 @@ export interface SearchHost {
     files: readonly ListedFile[],
     content: string,
     signal: AbortSignal | undefined,
+    granted: readonly string[],
   ): Promise<HostValue<ContentHit[]>>
 }
 
@@ -158,15 +160,21 @@ export function createFixtureHost(options: FixtureHostOptions = {}): SearchHost 
   const metadata = options.metadata ?? new Map<string, FixtureMeta>()
   const maxDocumentBytes = options.maxDocumentBytes ?? MAX_DOCUMENT_BYTES
   return {
-    async listFiles(root, _args, signal) {
+    async listFiles(root, args, signal) {
       if (signal?.aborted) return { ok: false, error: { code: 'E_TIMEOUT', explanation: ABORTED } }
+      const granted = await resolveGrantedRoots(args.roots)
+      if (!granted.ok) return { ok: false, error: granted.error }
+      if (!isInsideAny(root, granted.roots)) return { ok: false, error: { code: 'E_DENIED', explanation: OUTSIDE_GRANT } }
       const files: ListedFile[] = []
-      const walked = await walk(root, root, files, metadata, signal)
+      const walked = await walk(root, root, files, metadata, signal, granted.roots, new Set())
       if (walked) return { ok: false, error: walked }
       return { ok: true, value: files }
     },
-    async searchContent(root, files, content, signal) {
+    async searchContent(_root, files, content, signal, granted) {
       if (signal?.aborted) return { ok: false, error: { code: 'E_TIMEOUT', explanation: ABORTED } }
+      if (files.some((file) => !isInsideAny(file.path, granted))) {
+        return { ok: false, error: { code: 'E_DENIED', explanation: OUTSIDE_GRANT } }
+      }
       if (files.some((file) => file.bytes > maxDocumentBytes)) {
         return { ok: false, error: { code: 'E_UNSUPPORTED', explanation: TOO_BIG } }
       }
@@ -180,7 +188,6 @@ export function createFixtureHost(options: FixtureHostOptions = {}): SearchHost 
       let failed = 0
       for (const file of files) {
         if (signal?.aborted) return { ok: false, error: { code: 'E_TIMEOUT', explanation: ABORTED } }
-        if (!isInside(root, file.path)) continue
         let bytes: Buffer
         try {
           bytes = await readFile(file.path)
@@ -221,14 +228,63 @@ export function createFixtureHost(options: FixtureHostOptions = {}): SearchHost 
   }
 }
 
+async function symlinkTarget(
+  root: string,
+  link: string,
+  out: ListedFile[],
+  metadata: ReadonlyMap<string, FixtureMeta>,
+  signal: AbortSignal | undefined,
+  granted: readonly string[],
+  seen: Set<string>,
+): Promise<HostError | null> {
+  let target: string
+  try {
+    target = await realpath(link)
+  } catch (error) {
+    const code = errno(error)
+    if (code === 'ENOENT') return null
+    return ioError(error)
+  }
+  if (!isInsideAny(target, granted)) return { code: 'E_DENIED', explanation: OUTSIDE_GRANT }
+  let info
+  try {
+    info = await stat(target)
+  } catch (error) {
+    return ioError(error)
+  }
+  if (info.isDirectory()) return walk(root, target, out, metadata, signal, granted, seen)
+  if (!info.isFile()) return null
+  const relative = path.relative(root, link)
+  const extra = metadata.get(relative)
+  out.push({
+    path: target,
+    bytes: info.size,
+    createdAt: (extra?.createdAt ?? info.birthtime).toISOString(),
+    modifiedAt: (extra?.modifiedAt ?? info.mtime).toISOString(),
+    authors: extra?.authors ? [...extra.authors] : [],
+  })
+  return null
+}
+
 async function walk(
   root: string,
   dir: string,
   out: ListedFile[],
   metadata: ReadonlyMap<string, FixtureMeta>,
   signal: AbortSignal | undefined,
+  granted: readonly string[],
+  seen: Set<string>,
 ): Promise<HostError | null> {
   if (signal?.aborted) return { code: 'E_TIMEOUT', explanation: ABORTED }
+  let here: string
+  try {
+    here = await realpath(dir)
+  } catch (error) {
+    return ioError(error)
+  }
+  if (!isInsideAny(here, granted)) return { code: 'E_DENIED', explanation: OUTSIDE_GRANT }
+  if (seen.has(here)) return null
+  seen.add(here)
   let entries
   try {
     entries = await readdir(dir, { withFileTypes: true })
@@ -237,9 +293,13 @@ async function walk(
   }
   for (const entry of entries) {
     const abs = path.join(dir, entry.name)
-    if (entry.isSymbolicLink()) continue
+    if (entry.isSymbolicLink()) {
+      const escaped = await symlinkTarget(root, abs, out, metadata, signal, granted, seen)
+      if (escaped) return escaped
+      continue
+    }
     if (entry.isDirectory()) {
-      const nested = await walk(root, abs, out, metadata, signal)
+      const nested = await walk(root, abs, out, metadata, signal, granted, seen)
       if (nested) return nested
       continue
     }
@@ -289,13 +349,16 @@ const BATCH = 100
 export function createCliHost(runner: CommandRunner): SearchHost {
   return {
     async listFiles(root, args, signal) {
+      const granted = await resolveGrantedRoots(args.roots)
+      if (!granted.ok) return { ok: false, error: granted.error }
+      if (!isInsideAny(root, granted.roots)) return { ok: false, error: { code: 'E_DENIED', explanation: OUTSIDE_GRANT } }
       const result = await runner.run('mdfind', mdfindArgs(root, args), signal)
       const failure = commandError('mdfind', result)
       if (failure) return { ok: false, error: failure }
       const files: ListedFile[] = []
       for (const parsed of parseMdfind(result.stdout)) {
         // mdfind paths and the root can disagree on symlink prefixes (/var vs
-        // /private/var). Resolve first, then drop anything outside the root.
+        // /private/var). Resolve first. A target outside the grant is refused.
         let resolved: string
         try {
           resolved = await realpath(parsed.path)
@@ -304,7 +367,9 @@ export function createCliHost(runner: CommandRunner): SearchHost {
           if (code === 'EACCES' || code === 'EPERM') return { ok: false, error: { code: 'E_DENIED', explanation: READ_DENIED } }
           continue
         }
-        if (!isInside(root, resolved)) continue
+        if (!isInsideAny(resolved, granted.roots)) {
+          return { ok: false, error: { code: 'E_DENIED', explanation: OUTSIDE_GRANT } }
+        }
         try {
           const info = await stat(resolved)
           files.push({
@@ -321,14 +386,16 @@ export function createCliHost(runner: CommandRunner): SearchHost {
       }
       return { ok: true, value: files }
     },
-    async searchContent(root, files, content, signal) {
+    async searchContent(_root, files, content, signal, granted) {
+      if (files.some((file) => !isInsideAny(file.path, granted))) {
+        return { ok: false, error: { code: 'E_DENIED', explanation: OUTSIDE_GRANT } }
+      }
       if (files.some((file) => file.bytes > MAX_DOCUMENT_BYTES)) {
         return { ok: false, error: { code: 'E_UNSUPPORTED', explanation: TOO_BIG } }
       }
       const documents: string[] = []
       const text: string[] = []
       for (const file of files) {
-        if (!isInside(root, file.path)) continue
         const extension = fileExtension(file.path)
         if (extension === 'pdf' || extension === 'docx') documents.push(file.path)
         else text.push(file.path)

@@ -8,7 +8,8 @@ import {
   type ToolContext,
   type ToolResultBody,
 } from './deps.js'
-import { fileExtension, isInside, matchesFilters, type ListedFile } from './filters.js'
+import { fileExtension, matchesFilters, type ListedFile } from './filters.js'
+import { OUTSIDE_GRANT, isInsideAny, resolveGrantedRoots } from './grants.js'
 import type { ContentHit, SearchHost } from './host.js'
 import type { FilesSearchArgs } from './schema.js'
 
@@ -124,10 +125,28 @@ export async function executeSearch(
     return fail('E_UNSUPPORTED', 'files.search cannot search that path')
   }
 
+  const granted = await resolveGrantedRoots(args.roots)
+  if (!granted.ok) return fail(granted.error.code, granted.error.explanation)
+  if (!isInsideAny(root, granted.roots)) return fail('E_DENIED', OUTSIDE_GRANT)
+
   const listed = await host.listFiles(root, args, ctx.signal)
   if (!listed.ok) return fail(listed.error.code, listed.error.explanation)
 
-  const filtered = listed.value.filter((file) => isInside(root, file.path) && matchesFilters(file, args))
+  const inside: ListedFile[] = []
+  for (const file of listed.value) {
+    let resolved: string
+    try {
+      resolved = await realpath(file.path)
+    } catch (error) {
+      const code = errno(error)
+      if (code === 'ENOENT') continue
+      if (code === 'EACCES' || code === 'EPERM') return fail('E_DENIED', 'files.search cannot read the root directory')
+      return fail('E_UNSUPPORTED', 'files.search cannot search that path')
+    }
+    if (!isInsideAny(resolved, granted.roots)) return fail('E_DENIED', OUTSIDE_GRANT)
+    inside.push({ ...file, path: resolved })
+  }
+  const filtered = inside.filter((file) => matchesFilters(file, args))
   if (args.content === undefined) {
     const hits = filtered.map((file) => toHit(file, undefined)).sort((left, right) => left.path.localeCompare(right.path))
     logger.info('files.search.done', { count: hits.length })
@@ -141,7 +160,7 @@ export async function executeSearch(
     }
   }
 
-  const content = await host.searchContent(root, filtered, args.content, ctx.signal)
+  const content = await host.searchContent(root, filtered, args.content, ctx.signal, granted.roots)
   const matches = content.ok ? content.value : (content.value ?? [])
   const grouped = groupMatches(filtered, matches)
   const hits = filtered

@@ -10,6 +10,7 @@ const noNul = (value: string) => !value.includes('\0')
 export const FilesSearchArgsSchema = z
   .object({
     path: z.string().min(1).max(4096).refine(noNul, { message: 'path is not valid' }),
+    roots: z.array(z.string().min(1).max(4096).refine(noNul, { message: 'roots are not valid' })).min(1),
     name: z
       .string()
       .min(1)
@@ -93,5 +94,5 @@ export const filesSearchCapability = defineCapability({
   args: FilesSearchArgsSchema as never,
   dry_run: false,
   idempotency_key: 'files.search:declared',
-  tier_escalation: [],
+  tier_escalation: [{ trigger: 'path_outside_root', raise_to: 3 }],
 })
