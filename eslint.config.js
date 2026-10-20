@@ -1,5 +1,6 @@
 import tseslint from 'typescript-eslint'
 import layerBoundaries from './eslint/layer-boundaries.js'
+import noOpenAiSdk from './eslint/no-openai-sdk.js'
 
 export default tseslint.config(
   {
@@ -18,11 +19,13 @@ export default tseslint.config(
       omnis: {
         rules: {
           'layer-boundaries': layerBoundaries,
+          'no-openai-sdk': noOpenAiSdk,
         },
       },
     },
     rules: {
       'omnis/layer-boundaries': 'error',
+      'omnis/no-openai-sdk': 'error',
     },
   },
 )
