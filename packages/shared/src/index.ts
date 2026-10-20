@@ -1,4 +1,12 @@
-/**
- * Workspace placeholder so this package typechecks before T-002 lands the shared kit.
- */
-export {}
+export { ContractError, OmnisError } from './errors.js'
+export { createId } from './ids.js'
+export { createLogger } from './logger.js'
+export type { Logger } from './logger.js'
+export { redact } from './redact.js'
+export { assertCapabilityContract } from './kit/contract.js'
+export { defineTool } from './kit/define-tool.js'
+export type { DefineToolInput } from './kit/define-tool.js'
+export { exampleEcho } from './kit/example-stub.js'
+export { attachToolServer } from './kit/server.js'
+export type { AttachedToolServer } from './kit/server.js'
+export type { ArgsSchema, ToolContext, ToolDefinition, ToolResultBody } from './kit/types.js'
