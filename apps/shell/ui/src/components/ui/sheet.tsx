@@ -8,7 +8,13 @@ import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '../../lib/utils'
 
 export function Sheet({ children, ...props }: ComponentProps<typeof Dialog.Root>) {
-  return <Dialog.Root {...props}>{children}</Dialog.Root>
+  // The mock confirm stays on screen. A modal dialog would set pointer-events:
+  // none on the rest of the shell, so the theme controls could not be used.
+  return (
+    <Dialog.Root modal={false} {...props}>
+      {children}
+    </Dialog.Root>
+  )
 }
 
 export function SheetContent({ className, children, ...props }: ComponentProps<typeof Dialog.Content>) {
