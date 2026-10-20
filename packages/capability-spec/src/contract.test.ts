@@ -1,0 +1,149 @@
+// eslint-disable-next-line omnis/layer-boundaries -- the runner is not a contract dependency; production files are scanned below
+import { describe, expect, it } from 'vitest'
+// eslint-disable-next-line omnis/layer-boundaries -- reads source text to enforce the zod-only import rule
+import { readFileSync, readdirSync } from 'node:fs'
+// eslint-disable-next-line omnis/layer-boundaries -- path joins for the import scan
+import path from 'node:path'
+import { z } from 'zod'
+import {
+  ERROR_CODES,
+  ESCALATION_TRIGGERS,
+  RUNGS,
+  TIERS,
+  CapabilitySchema,
+  ErrorCodeSchema,
+  RungSchema,
+  TierSchema,
+  ToolResultSchema,
+  defineCapability,
+} from '@omnis/capability-spec'
+
+const here = import.meta.dirname
+
+describe('T-001 capability-spec contract', () => {
+  it('Zod schemas exported', () => {
+    expect(TierSchema.parse(0)).toBe(0)
+    expect(RungSchema.parse('T0')).toBe('T0')
+    expect(ErrorCodeSchema.parse('E_UNSUPPORTED')).toBe('E_UNSUPPORTED')
+    expect(ToolResultSchema).toBeTypeOf('object')
+    expect(CapabilitySchema).toBeTypeOf('object')
+  })
+
+  it('ToolResult carries before, after, dry_run and undo_handle', () => {
+    const parsed = ToolResultSchema.parse({
+      ok: true,
+      dry_run: true,
+      before: { brightness: 40 },
+      after: { brightness: 70 },
+      undo_handle: 'trash:item-1',
+    })
+    expect(parsed.before).toEqual({ brightness: 40 })
+    expect(parsed.after).toEqual({ brightness: 70 })
+    expect(parsed.dry_run).toBe(true)
+    expect(parsed.undo_handle).toBe('trash:item-1')
+  })
+
+  it('error codes enumerated', () => {
+    expect([...ERROR_CODES]).toEqual(['E_UNSUPPORTED', 'E_DENIED', 'E_TIMEOUT', 'E_PARTIAL'])
+    for (const code of ERROR_CODES) {
+      expect(ErrorCodeSchema.parse(code)).toBe(code)
+    }
+    expect(ErrorCodeSchema.safeParse('E_INVENTED').success).toBe(false)
+  })
+
+  it('unit tests cover tier and rung enums', () => {
+    expect([...TIERS]).toEqual([0, 1, 2, 3])
+    expect([...RUNGS]).toEqual(['T0', 'T1', 'T2', 'T3', 'T4', 'T5'])
+    for (const tier of TIERS) expect(TierSchema.parse(tier)).toBe(tier)
+    for (const rung of RUNGS) expect(RungSchema.parse(rung)).toBe(rung)
+    expect(TierSchema.safeParse(4).success).toBe(false)
+    expect(TierSchema.safeParse(-1).success).toBe(false)
+    expect(RungSchema.safeParse('T6').success).toBe(false)
+    expect(RungSchema.safeParse('t0').success).toBe(false)
+  })
+
+  it('no imports other than zod', () => {
+    const pkg = JSON.parse(readFileSync(path.join(here, '../package.json'), 'utf8')) as {
+      dependencies?: Record<string, string>
+      devDependencies?: Record<string, string>
+    }
+    expect(Object.keys(pkg.dependencies ?? {})).toEqual(['zod'])
+    expect(pkg.devDependencies ?? {}).toEqual({})
+
+    const sources = readdirSync(here).filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
+    expect(sources.length).toBeGreaterThan(0)
+    for (const name of sources) {
+      const text = readFileSync(path.join(here, name), 'utf8')
+      const specifiers = [...text.matchAll(/from\s+['"]([^'"]+)['"]/g)].map((match) => match[1])
+      for (const specifier of specifiers) {
+        const allowed =
+          specifier === 'zod' ||
+          specifier.startsWith('zod/') ||
+          specifier.startsWith('./') ||
+          specifier.startsWith('../')
+        expect(allowed, `${name} imports ${specifier}`).toBe(true)
+      }
+    }
+  })
+
+  it('rejects a failed result that omits the error', () => {
+    const parsed = ToolResultSchema.safeParse({
+      ok: false,
+      dry_run: false,
+      before: null,
+      after: null,
+      undo_handle: null,
+      undo_unavailable_reason: 'the OS cannot do this',
+    })
+    expect(parsed.success).toBe(false)
+  })
+
+  it('rejects a null undo handle with no written reason', () => {
+    const parsed = ToolResultSchema.safeParse({
+      ok: true,
+      dry_run: false,
+      before: null,
+      after: null,
+      undo_handle: null,
+    })
+    expect(parsed.success).toBe(false)
+  })
+
+  it('rejects an escalation that does not raise the tier', () => {
+    const parsed = CapabilitySchema.safeParse({
+      id: 'files.crud',
+      tier: 2,
+      rungs: ['T0'],
+      dry_run: true,
+      idempotency_key: 'files.crud:batch-1',
+      tier_escalation: [{ trigger: 'path_outside_root', raise_to: 1 }],
+    })
+    expect(parsed.success).toBe(false)
+  })
+
+  it('rejects a mutation that cannot preview or be retried', () => {
+    expect(() =>
+      defineCapability({
+        id: 'files.crud',
+        tier: 1,
+        rungs: ['T0'],
+        args: z.object({ path: z.string() }),
+        dry_run: false,
+      }),
+    ).toThrow()
+  })
+
+  it('accepts a mutation whose escalation stays above its base tier', () => {
+    const defined = defineCapability({
+      id: 'files.crud',
+      tier: 1,
+      rungs: ['T0', 'T2'],
+      args: z.object({ path: z.string() }),
+      dry_run: true,
+      idempotency_key: 'files.crud:batch-1',
+      tier_escalation: [{ trigger: 'path_outside_root', raise_to: 3 }],
+    })
+    expect(defined.args.parse({ path: '/tmp/a' })).toEqual({ path: '/tmp/a' })
+    expect(ESCALATION_TRIGGERS).toContain('git_force_push')
+  })
+})

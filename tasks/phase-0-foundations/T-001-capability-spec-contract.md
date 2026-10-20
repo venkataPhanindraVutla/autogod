@@ -34,11 +34,11 @@ Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add f
 
 ## Acceptance criteria
 
-- [ ] Zod schemas exported
-- [ ] ToolResult carries before, after, dry_run and undo_handle
-- [ ] error codes enumerated
-- [ ] unit tests cover tier and rung enums
-- [ ] no imports other than zod
+- [x] Zod schemas exported
+- [x] ToolResult carries before, after, dry_run and undo_handle
+- [x] error codes enumerated
+- [x] unit tests cover tier and rung enums
+- [x] no imports other than zod
 
 ## Out of scope
 
@@ -60,4 +60,10 @@ PR merged with passing tests, README updated, STATUS row moved to Done, zero bou
 
 ## Questions
 
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+Recorded choices. None of them change a decision in `docs/adr/`.
+
+- Escalation trigger ids are the six argument patterns named in `ARCHITECTURE.md` §6. This package stores them. T-005 decides when an argument matches.
+- `undo_unavailable_reason` is required when `undo_handle` is null, so a missing handle always has a written reason.
+- Production modules import only `zod` (plus relative files). The test file imports `vitest` and `node:fs` with an inline boundary disable, because ADR-0002 forbids any other production import and the tests have to read source.
+- `packages/capability-spec/src/index.ts` is integrator-owned. This branch updates it: T-001 is the only writer in B1, and "Zod schemas exported" is the package entry.
+- "PRD use cases: all" means the contract underlies them. Traceability rows stay Planned until a golden task passes.

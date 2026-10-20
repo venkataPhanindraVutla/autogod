@@ -1,4 +1,30 @@
 /**
- * Workspace placeholder so this package typechecks before T-001 lands the contract.
+ * Public entry. The schemas live in contract.ts; this file is the surface
+ * every other package imports, so the export list stays in one place.
  */
-export {}
+export {
+  TIERS,
+  TierSchema,
+  RUNGS,
+  RungSchema,
+  ERROR_CODES,
+  ErrorCodeSchema,
+  ToolErrorSchema,
+  ToolResultSchema,
+  ESCALATION_TRIGGERS,
+  EscalationTriggerSchema,
+  TierEscalationSchema,
+  CapabilitySchema,
+  defineCapability,
+} from './contract.js'
+export type {
+  Tier,
+  Rung,
+  ErrorCode,
+  ToolError,
+  ToolResult,
+  EscalationTrigger,
+  TierEscalation,
+  Capability,
+  DefinedCapability,
+} from './contract.js'
