@@ -1,9 +1,9 @@
 /**
- * Intent router and planner (ARCHITECTURE §4.1).
- * The reason model selects capability ids. The tier on each node is the
- * catalog capability's tier, copied unchanged. Policy is the only place a
- * tier is raised. A model-supplied tier or risk_tier is rejected so it
- * cannot lower one either.
+ * Planner (ARCHITECTURE §4.1 step 3). Graph generation goes through the
+ * reason alias only. The model selects capability ids. The tier on each
+ * node is the catalog capability's tier, copied unchanged. Policy is the
+ * only place a tier is raised. A model-supplied tier or risk_tier is
+ * rejected so it cannot lower one either.
  */
 import {
   CapabilitySchema,
@@ -34,11 +34,6 @@ export interface PlanRequest {
   descriptions?: Readonly<Record<string, string>>
   signal?: AbortSignal
 }
-
-export type RouteResult =
-  | { kind: 'direct'; graph: TaskGraph }
-  | { kind: 'clarify'; question: string }
-  | { kind: 'graph'; graph: TaskGraph }
 
 const checkJsonSchema = {
   type: 'object',
@@ -75,43 +70,6 @@ const PLAN_JSON_SCHEMA = {
   },
 } as const
 
-const ROUTE_JSON_SCHEMA = {
-  oneOf: [
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['kind', 'id', 'capability_id'],
-      properties: {
-        kind: { const: 'single' },
-        id: { type: 'string', minLength: 1 },
-        capability_id: { type: 'string', minLength: 1 },
-        args: { type: 'object' },
-        rung_preference: { type: 'string', enum: [...RUNGS] },
-        precondition: checkJsonSchema,
-        postcondition: checkJsonSchema,
-        rollback: { type: 'string', minLength: 1 },
-      },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['kind', 'question'],
-      properties: {
-        kind: { const: 'ambiguous' },
-        question: { type: 'string', minLength: 1 },
-      },
-    },
-    {
-      type: 'object',
-      additionalProperties: false,
-      required: ['kind'],
-      properties: {
-        kind: { const: 'multi' },
-      },
-    },
-  ],
-} as const
-
 const ModelNodeSchema = z.object({
   id: z.string().min(1),
   capability_id: z.string().min(1),
@@ -127,29 +85,6 @@ type ModelNode = z.infer<typeof ModelNodeSchema>
 const ModelGraphSchema = z.object({
   nodes: z.array(ModelNodeSchema),
 })
-
-const SingleRouteSchema = z.object({
-  kind: z.literal('single'),
-  id: z.string().min(1),
-  capability_id: z.string().min(1),
-  args: z.record(z.string(), z.unknown()).default({}),
-  rung_preference: RungSchema.optional(),
-  precondition: CheckSchema.optional(),
-  postcondition: CheckSchema.optional(),
-  rollback: z.string().min(1).optional(),
-})
-type SingleRoute = z.infer<typeof SingleRouteSchema>
-
-const RouteModelSchema = z.discriminatedUnion('kind', [
-  SingleRouteSchema,
-  z.object({
-    kind: z.literal('ambiguous'),
-    question: z.string().trim().min(1),
-  }),
-  z.object({
-    kind: z.literal('multi'),
-  }),
-])
 
 interface Prepared {
   intent: string
@@ -263,11 +198,6 @@ function bindGraph(model: { nodes: ModelNode[] }, catalog: Map<string, Capabilit
   return parseGraph({ nodes })
 }
 
-function directGraph(route: SingleRoute, catalog: Map<string, Capability>): TaskGraph {
-  const node = assignOptionals(nodeFrom(route.id, route.capability_id, route.args, [], catalog), route)
-  return parseGraph({ nodes: [node] })
-}
-
 function readModelGraph(output: unknown): { nodes: ModelNode[] } {
   const record = structuredRecord(output)
   if (Array.isArray(record.nodes)) {
@@ -275,20 +205,6 @@ function readModelGraph(output: unknown): { nodes: ModelNode[] } {
   }
   const parsed = ModelGraphSchema.safeParse(record)
   if (!parsed.success) throw unsupported('model output was not a structured graph')
-  return parsed.data
-}
-
-function readRoute(output: unknown): z.infer<typeof RouteModelSchema> {
-  const record = structuredRecord(output)
-  assertNoTierPick(record)
-  if (record.kind === 'single' && ('nodes' in record || 'depends_on' in record)) {
-    throw unsupported('a single-step route does not carry a graph')
-  }
-  if (record.kind === 'ambiguous' && 'nodes' in record) {
-    throw unsupported('a clarifying question does not carry a graph')
-  }
-  const parsed = RouteModelSchema.safeParse(record)
-  if (!parsed.success) throw unsupported('model output was not a structured route')
   return parsed.data
 }
 
@@ -309,23 +225,4 @@ async function planPrepared(prepared: Prepared, gateway: ModelGateway, signal?: 
 
 export async function planGraph(request: PlanRequest, gateway: ModelGateway): Promise<TaskGraph> {
   return planPrepared(prepare(request), gateway, request.signal)
-}
-
-export async function routeIntent(request: PlanRequest, gateway: ModelGateway): Promise<RouteResult> {
-  const prepared = prepare(request)
-  const completion = await gateway.complete(
-    'fast',
-    {
-      task: 'route an intent',
-      intent: prepared.intent,
-      capabilities: prepared.promptCapabilities,
-      json_schema: ROUTE_JSON_SCHEMA,
-    },
-    { signal: request.signal },
-  )
-  const route = readRoute(completion.output)
-  if (route.kind === 'ambiguous') return { kind: 'clarify', question: route.question }
-  // Single-step skips reason. Tier is not consulted; policy tiers the node.
-  if (route.kind === 'single') return { kind: 'direct', graph: directGraph(route, prepared.catalog) }
-  return { kind: 'graph', graph: await planPrepared(prepared, gateway, request.signal) }
 }

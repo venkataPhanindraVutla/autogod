@@ -7,7 +7,7 @@ import {
 import { describe, expect, it } from 'vitest'
 import { ExecutorError } from '../executor/errors.js'
 import type { ModelAlias, ModelGateway } from '../gateway/index.js'
-import { PlannerError, planGraph, routeIntent } from './plan.js'
+import { PlannerError, planGraph } from './plan.js'
 
 function cap(fields: {
   id: string
@@ -216,32 +216,24 @@ describe('T-008 intent router and planner', () => {
     expect(cycleResult).toMatchObject({ message: 'task graph has a cycle' })
   })
 
-  it('single-step intent bypasses the planner', async () => {
+  it('planGraph never calls fast', async () => {
     const volume = cap({ id: 'native.audio.get_volume', tier: 0 })
     const fake = gatewayOf((alias) => {
-      if (alias !== 'fast') throw new Error(`planner was called via ${alias}`)
+      if (alias !== 'reason') throw new Error(`unexpected alias ${alias}`)
       return {
-        kind: 'single',
-        id: 'volume',
-        capability_id: 'native.audio.get_volume',
-        args: { device: 'output' },
-      }
-    })
-    const result = await routeIntent({ intent: 'what is the volume', capabilities: [volume] }, fake.gateway)
-    expect(fake.calls.map((call) => call.alias)).toEqual(['fast'])
-    expect(result).toEqual({
-      kind: 'direct',
-      graph: {
         nodes: [
           {
             id: 'volume',
-            capability: volume,
+            capability_id: 'native.audio.get_volume',
             args: { device: 'output' },
-            depends_on: [],
           },
         ],
-      },
+      }
     })
+    const graph = await planGraph({ intent: 'what is the volume', capabilities: [volume] }, fake.gateway)
+    expect(fake.calls.map((call) => call.alias)).toEqual(['reason'])
+    expect(graph.nodes).toHaveLength(1)
+    expect(graph.nodes[0]?.capability.tier).toBe(0)
   })
 
   it('a model-supplied tier is not applied', async () => {
@@ -269,26 +261,8 @@ describe('T-008 intent router and planner', () => {
         code: 'E_UNSUPPORTED',
         message: 'the planner does not set a tier',
       })
-      expect(fake.calls.every((call) => call.alias === 'reason')).toBe(true)
+      expect(fake.calls.map((call) => call.alias)).toEqual(['reason', 'reason'])
     }
-
-    const routed = gatewayOf((alias) => {
-      if (alias !== 'fast') throw new Error(`planner was called via ${alias}`)
-      return {
-        kind: 'single',
-        id: 'send',
-        capability_id: 'comms.email.send',
-        args: { to: 'a@example.com' },
-        risk_tier: 0,
-      }
-    })
-    await expect(
-      routeIntent({ intent: 'send the note', capabilities: [send] }, routed.gateway),
-    ).rejects.toMatchObject({
-      code: 'E_UNSUPPORTED',
-      message: 'the planner does not set a tier',
-    })
-    expect(routed.calls.map((call) => call.alias)).toEqual(['fast'])
   })
 
   it('free-text model output is rejected', async () => {
@@ -334,50 +308,5 @@ describe('T-008 intent router and planner', () => {
       message: 'intent is empty',
     })
     expect(fake.calls).toHaveLength(0)
-  })
-
-  it('ambiguous intent asks one question and does not plan', async () => {
-    const display = cap({ id: 'native.display.set_brightness', tier: 1 })
-    const fake = gatewayOf((alias) => {
-      if (alias !== 'fast') throw new Error(`planner was called via ${alias}`)
-      return { kind: 'ambiguous', question: 'Which display?' }
-    })
-    const result = await routeIntent({ intent: 'make it brighter', capabilities: [display] }, fake.gateway)
-    expect(result).toEqual({ kind: 'clarify', question: 'Which display?' })
-    expect(fake.calls.map((call) => call.alias)).toEqual(['fast'])
-  })
-
-  it('multi-step intent is planned with reason', async () => {
-    const search = cap({ id: 'files.search', tier: 0 })
-    const read = cap({ id: 'files.read_text', tier: 0 })
-    const fake = gatewayOf((alias) => {
-      if (alias === 'fast') return { kind: 'multi' }
-      if (alias === 'reason') {
-        return {
-          nodes: [
-            { id: 'find', capability_id: 'files.search', args: { query: 'notes' } },
-            {
-              id: 'read',
-              capability_id: 'files.read_text',
-              args: { path: 'notes.md' },
-              depends_on: ['find'],
-            },
-          ],
-        }
-      }
-      throw new Error(`unexpected alias ${alias}`)
-    })
-    const result = await routeIntent(
-      { intent: 'find notes and read the match', capabilities: [search, read] },
-      fake.gateway,
-    )
-    expect(fake.calls.map((call) => call.alias)).toEqual(['fast', 'reason'])
-    expect(result.kind).toBe('graph')
-    if (result.kind !== 'graph') return
-    expect(result.graph.nodes.map((node) => node.id)).toEqual(['find', 'read'])
-    expect(result.graph.nodes[0]?.capability).toEqual(search)
-    expect(result.graph.nodes[1]?.depends_on).toEqual(['find'])
-    expect(result.graph.nodes.every((node) => node.capability.tier === 0)).toBe(true)
-    expect(result.graph.nodes.every((node) => !('risk_tier' in node))).toBe(true)
   })
 })
