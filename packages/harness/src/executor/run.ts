@@ -126,6 +126,21 @@ function confirmationFor(tier: Tier, tier2Mode: 'notify' | 'ask'): NodePlan['con
   return 'auto'
 }
 
+/** Tier 2 accepts click, key, or voice. Tier 3 accepts only click or key. */
+function approvalCovers(tier: Tier, method: ApprovalMethod | undefined): boolean {
+  if (tier >= 3) return method === 'click' || method === 'key'
+  return method === 'click' || method === 'key' || method === 'voice'
+}
+
+function rememberNotification(
+  notifications: RunResult['notifications'],
+  nodeId: string,
+  tier: Tier,
+): void {
+  if (notifications.some((item) => item.nodeId === nodeId && item.tier === tier)) return
+  notifications.push({ nodeId, tier })
+}
+
 function raised(policyTier: Tier, riskTier: Tier | undefined): Tier {
   if (riskTier === undefined || riskTier <= policyTier) return policyTier
   return riskTier
@@ -422,7 +437,14 @@ async function runOnce(args: OnceArgs): Promise<OnceStep> {
 
     const finished = await Promise.all(
       ready.map((node) =>
-        runNode(node, plans.get(node.id)?.tier ?? node.capability.tier, approvals, args),
+        runNode(
+          node,
+          plans.get(node.id)?.tier ?? node.capability.tier,
+          approvals,
+          args,
+          context.tier2Mode,
+          notifications,
+        ),
       ),
     )
 
@@ -569,6 +591,8 @@ async function runNode(
   baseTier: Tier,
   approvals: Map<string, ApprovalMethod>,
   args: OnceArgs,
+  tier2Mode: 'notify' | 'ask',
+  notifications: RunResult['notifications'],
 ): Promise<NodeFinish> {
   const rungs = node.capability.rungs
   const first = rungs[0]
@@ -580,14 +604,14 @@ async function runNode(
 
   for (;;) {
     if (args.signal.aborted) return { kind: 'aborted' }
+    // The T5 raise applies to this call only. Earlier rungs keep baseTier.
     const tier = tierForRung(baseTier, rung)
+    const confirmation = confirmationFor(tier, tier2Mode)
     const method = approvals.get(node.id)
-    if (tier >= 3 && method === 'voice') {
+    if (confirmation === 'confirm' && !approvalCovers(tier, method)) {
       return { kind: 'needs_confirmation', tier }
     }
-    if (tier >= 3 && method !== 'click' && method !== 'key') {
-      return { kind: 'needs_confirmation', tier }
-    }
+    if (confirmation === 'notify') rememberNotification(notifications, node.id, tier)
 
     if (!preconditionPassed && node.precondition) {
       const observed = await callTool(node, rung, true, tier, args)

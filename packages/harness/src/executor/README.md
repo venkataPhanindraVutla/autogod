@@ -18,7 +18,7 @@ Per rung, a retryable failure (`postcondition` mismatch, `precondition` mismatch
 
 Observe is the tool result: precondition reads `before` from a `dry_run` call, postcondition reads `after` from the apply. There is no second capability and no model call. `rollback` is stored on the node and not invoked.
 
-Tier 3 missing approval returns `needs_confirmation` and runs nothing. A voice approval of an initial tier-3 node throws before any call. A `T5` attempt raises the tier by one, and never past 3. That raised tier 3 is not approved by a voice approval that was enough for tier 2.
+Tier 3 missing approval returns `needs_confirmation` and runs nothing. A voice approval of an initial tier-3 node throws before any call. A `T5` attempt raises the tier by one, capped at 3, for that call only. The raised tier uses the same rule as policy: tier 2 asks when `tier2Mode` is `ask` (click, key, or voice) and otherwise notifies, then the call proceeds; tier 3 confirms and voice cannot approve. A node waiting on that confirmation is not checkpointed as succeeded.
 
 Logs go through `createLogger` and carry node id, rung, tier, reason, and error code only.
 

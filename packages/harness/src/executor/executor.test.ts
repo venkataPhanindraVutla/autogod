@@ -691,6 +691,121 @@ describe('T-007 task graph and durable executor', () => {
     expect(result.outcomes[0]?.rung).toBe('T5')
   })
 
+  it('T5 raise from tier 1 asks before the call', async () => {
+    const calls: Rung[] = []
+    const { result, snapshot } = await runCase(
+      {
+        nodes: [
+          {
+            id: 'bright',
+            capability: capability({ id: 'native.display.set_brightness', tier: 1, rungs: ['T0', 'T5'] }),
+            args: { value: 40 },
+          },
+        ],
+      },
+      async (call) => {
+        calls.push(call.rung)
+        if (call.rung === 'T5') return applied({ brightness: 40 })
+        return failed('E_UNSUPPORTED', 'no os api')
+      },
+      { policy: { ...policy, tier2Mode: 'ask' } },
+    )
+    expect(calls).toEqual(['T0'])
+    expect(result.status).toBe('needs_confirmation')
+    expect(result.confirmations[0]?.tier).toBe(2)
+    expect(result.confirmations[0]?.voiceCanApprove).toBe(true)
+    expect(snapshot.nodes.some((node) => node.status === 'succeeded')).toBe(false)
+  })
+
+  it('T5 raise from tier 1 runs after a voice approval', async () => {
+    const calls: Rung[] = []
+    const { result } = await runCase(
+      {
+        nodes: [
+          {
+            id: 'bright',
+            capability: capability({ id: 'native.display.set_brightness', tier: 1, rungs: ['T0', 'T5'] }),
+            args: { value: 40 },
+          },
+        ],
+      },
+      async (call) => {
+        calls.push(call.rung)
+        if (call.rung === 'T5') return applied({ brightness: 40 })
+        return failed('E_UNSUPPORTED', 'no os api')
+      },
+      {
+        approvals: [{ nodeId: 'bright', method: 'voice' }],
+        policy: { ...policy, tier2Mode: 'ask' },
+      },
+    )
+    expect(calls).toEqual(['T0', 'T5'])
+    expect(result.status).toBe('succeeded')
+    expect(result.outcomes[0]?.tier).toBe(2)
+    expect(result.outcomes[0]?.rung).toBe('T5')
+  })
+
+  it('T5 raise from tier 1 notifies at tier 2', async () => {
+    const calls: Rung[] = []
+    const { result } = await runCase(
+      {
+        nodes: [
+          {
+            id: 'bright',
+            capability: capability({ id: 'native.display.set_brightness', tier: 1, rungs: ['T0', 'T5'] }),
+            args: { value: 40 },
+          },
+        ],
+      },
+      async (call) => {
+        calls.push(call.rung)
+        if (call.rung === 'T5') return applied({ brightness: 40 })
+        return failed('E_UNSUPPORTED', 'no os api')
+      },
+      { policy: { ...policy, tier2Mode: 'notify' } },
+    )
+    expect(calls).toEqual(['T0', 'T5'])
+    expect(result.status).toBe('succeeded')
+    expect(result.notifications).toContainEqual({ nodeId: 'bright', tier: 2 })
+  })
+
+  it('T5 raise from tier 2 to tier 3 rejects voice and accepts click or key', async () => {
+    const graph = {
+      nodes: [
+        {
+          id: 'press',
+          capability: capability({ id: 'native.gui.press', tier: 2, rungs: ['T0', 'T5'] }),
+          args: { target: '/tmp/work/button' },
+        },
+      ],
+    }
+    const attempt = async (method: 'voice' | 'click' | 'key') => {
+      const calls: Rung[] = []
+      const { result, snapshot } = await runCase(
+        graph,
+        async (call) => {
+          calls.push(call.rung)
+          if (call.rung === 'T5') return applied({ ok: true })
+          return failed('E_UNSUPPORTED', 'no os api')
+        },
+        { approvals: [{ nodeId: 'press', method }], policy: { ...policy, tier2Mode: 'ask' } },
+      )
+      return { calls, result, snapshot }
+    }
+    const voice = await attempt('voice')
+    expect(voice.calls).toEqual(['T0'])
+    expect(voice.result.status).toBe('needs_confirmation')
+    expect(voice.result.confirmations[0]?.tier).toBe(3)
+    expect(voice.result.confirmations[0]?.voiceCanApprove).toBe(false)
+    expect(voice.snapshot.nodes.some((node) => node.status === 'succeeded')).toBe(false)
+    const click = await attempt('click')
+    expect(click.calls).toEqual(['T0', 'T5'])
+    expect(click.result.status).toBe('succeeded')
+    const key = await attempt('key')
+    expect(key.calls).toEqual(['T0', 'T5'])
+    expect(key.result.status).toBe('succeeded')
+  })
+
   it('GUI rungs do not run concurrently', async () => {
     let active = 0
     let maxActive = 0
