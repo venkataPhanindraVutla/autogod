@@ -3,21 +3,35 @@ import type { ArgsSchema } from '@omnis/shared'
 
 export function pathArgs(id: string): ArgsSchema {
   return {
-    parse(input: unknown): { path: string } {
+    parse(input: unknown): { path: string; roots: string[] } {
       if (typeof input !== 'object' || input === null || Array.isArray(input)) {
         throw new Error(`${id} arguments must be an object`)
       }
-      const filePath = (input as { path?: unknown }).path
+      const record = input as { path?: unknown; roots?: unknown }
+      const filePath = record.path
       if (typeof filePath !== 'string' || filePath.length === 0 || filePath.includes('\0')) {
         throw new Error(`${id} requires a non-empty string path`)
       }
-      return { path: filePath }
+      if (!Array.isArray(record.roots) || record.roots.length === 0) {
+        throw new Error(`${id} requires granted roots`)
+      }
+      const roots: string[] = []
+      for (const root of record.roots) {
+        if (typeof root !== 'string' || root.length === 0 || root.includes('\0')) {
+          throw new Error(`${id} requires granted roots`)
+        }
+        roots.push(root)
+      }
+      return { path: filePath, roots }
     },
     toJSONSchema(): Record<string, unknown> {
       return {
         type: 'object',
-        properties: { path: { type: 'string' } },
-        required: ['path'],
+        properties: {
+          path: { type: 'string' },
+          roots: { type: 'array', items: { type: 'string' }, minItems: 1 },
+        },
+        required: ['path', 'roots'],
         additionalProperties: false,
       }
     },

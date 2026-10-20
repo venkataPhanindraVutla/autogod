@@ -7,6 +7,7 @@ import { ERROR_CODES, RUNGS, TIERS, CapabilitySchema } from '@omnis/capability-s
 import { createLogger, attachToolServer, type ToolDefinition, type ToolResultBody } from '@omnis/shared'
 import { createEchoTool, echoTool } from './echo.js'
 import { createFsDeleteTool, fsDeleteTool } from './fs-delete.js'
+import { nodeFs, type StubFs } from './fs-io.js'
 import { createFsReadTool, fsReadTool } from './fs-read.js'
 import { attachEchoServer, attachFsServer } from './servers.js'
 
@@ -89,6 +90,38 @@ function tempDir(): string {
   return dir
 }
 
+function granted(dir: string, file: string): { path: string; roots: string[] } {
+  return { path: file, roots: [dir] }
+}
+
+function guardFs(outsideDir: string): StubFs {
+  const outside = path.resolve(outsideDir)
+  function watch(target: string): void {
+    const resolved = path.resolve(target)
+    if (resolved === outside || resolved.startsWith(`${outside}${path.sep}`)) {
+      throw new Error('statted or read outside the granted root')
+    }
+  }
+  return {
+    async realpath(target) {
+      watch(target)
+      return nodeFs.realpath(target)
+    },
+    async lstat(target) {
+      watch(target)
+      return nodeFs.lstat(target)
+    },
+    async stat(target) {
+      watch(target)
+      return nodeFs.stat(target)
+    },
+    async readFile(target, options) {
+      watch(target)
+      return nodeFs.readFile(target, options)
+    },
+  }
+}
+
 describe('T-013 stub tools', () => {
   it('contract fields use only contract tiers, rungs, and error codes', () => {
     expect(echoTool.tier).toBe(0)
@@ -162,7 +195,7 @@ describe('T-013 stub tools', () => {
     expect(listed.result?.tools?.map((tool) => tool.name)).toEqual(['stub.fs_read', 'stub.fs_delete'])
     const called = await client.request('tools/call', {
       name: 'stub.fs_read',
-      arguments: { path: file },
+      arguments: granted(dir, file),
     })
     expect(called.result?.structuredContent?.ok).toBe(true)
     expect(called.result?.structuredContent?.after).toEqual({ text: 'hello from temp' })
@@ -177,7 +210,7 @@ describe('T-013 stub tools', () => {
     await initialize(client)
     const called = await client.request('tools/call', {
       name: 'stub.fs_read',
-      arguments: { path: missing },
+      arguments: granted(dir, missing),
     })
     expect(called.result?.structuredContent?.ok).toBe(false)
     expect(called.result?.structuredContent?.error?.code).toBe('E_UNSUPPORTED')
@@ -198,7 +231,7 @@ describe('T-013 stub tools', () => {
     await initialize(client)
     const called = await client.request('tools/call', {
       name: 'stub.fs_read',
-      arguments: { path: file },
+      arguments: granted(dir, file),
     })
     chmodSync(file, 0o644)
     expect(called.result?.structuredContent?.error?.code).toBe('E_DENIED')
@@ -218,7 +251,7 @@ describe('T-013 stub tools', () => {
     await initialize(client)
     const live = await client.request('tools/call', {
       name: 'stub.fs_delete',
-      arguments: { path: file },
+      arguments: granted(dir, file),
       dry_run: false,
       idempotency_key: 'live-once',
     })
@@ -233,7 +266,7 @@ describe('T-013 stub tools', () => {
     expect(JSON.stringify(live)).not.toContain(BODY)
     const replay = await client.request('tools/call', {
       name: 'stub.fs_delete',
-      arguments: { path: file },
+      arguments: granted(dir, file),
       dry_run: false,
       idempotency_key: 'live-once',
     })
@@ -250,7 +283,7 @@ describe('T-013 stub tools', () => {
     await initialize(client)
     const called = await client.request('tools/call', {
       name: 'stub.fs_delete',
-      arguments: { path: `sk-live-secretvalue/${BODY}` },
+      arguments: { path: `sk-live-secretvalue/${BODY}`, roots: [dir] },
       dry_run: false,
       idempotency_key: 'relative',
     })
@@ -283,17 +316,17 @@ describe('T-013 stub tools', () => {
     })
     const binaryRead = await client.request('tools/call', {
       name: 'stub.fs_read',
-      arguments: { path: binary },
+      arguments: granted(dir, binary),
     })
     const folder = path.join(dir, 'folder')
     mkdirSync(folder)
     const directoryRead = await client.request('tools/call', {
       name: 'stub.fs_read',
-      arguments: { path: folder },
+      arguments: granted(dir, folder),
     })
     await client.request('tools/call', {
       name: 'stub.fs_delete',
-      arguments: { path: file },
+      arguments: granted(dir, file),
       dry_run: false,
       idempotency_key: 'log-check',
     })
@@ -307,6 +340,44 @@ describe('T-013 stub tools', () => {
     expect(blob).not.toContain(BODY)
     expect(blob).not.toContain(file)
     expect(readFileSync(file, 'utf8')).toBe(`${SECRET}\n${BODY}`)
+    client.server.close()
+  })
+
+  it('an absolute path outside the temp root returns E_DENIED without statting or reading', async () => {
+    const root = tempDir()
+    const outsideDir = tempDir()
+    const outsideFile = path.join(outsideDir, 'secret.txt')
+    const outsideBody = 'outside-body-7c2e'
+    writeFileSync(outsideFile, outsideBody)
+    const client = session([
+      createFsReadTool({ fs: guardFs(outsideDir) }),
+      createFsDeleteTool({ fs: guardFs(outsideDir) }),
+    ])
+    await initialize(client)
+    const read = await client.request('tools/call', {
+      name: 'stub.fs_read',
+      arguments: granted(root, outsideFile),
+    })
+    const escaped = path.resolve(root, '..', path.basename(outsideDir), 'secret.txt')
+    const deleted = await client.request('tools/call', {
+      name: 'stub.fs_delete',
+      arguments: granted(root, escaped),
+      dry_run: false,
+      idempotency_key: 'outside',
+    })
+    expect(read.result?.structuredContent?.ok).toBe(false)
+    expect(read.result?.structuredContent?.error?.code).toBe('E_DENIED')
+    expect(read.result?.structuredContent?.before).toBeNull()
+    expect(read.result?.structuredContent?.after).toBeNull()
+    expect(deleted.result?.structuredContent?.ok).toBe(false)
+    expect(deleted.result?.structuredContent?.dry_run).toBe(true)
+    expect(deleted.result?.structuredContent?.error?.code).toBe('E_DENIED')
+    expect(deleted.result?.structuredContent?.before).toBeNull()
+    expect(deleted.result?.structuredContent?.after).toBeNull()
+    const payload = JSON.stringify([read, deleted])
+    expect(payload).not.toContain(outsideBody)
+    expect(readFileSync(outsideFile, 'utf8')).toBe(outsideBody)
+    expect(fsDeleteTool.tier).toBe(3)
     client.server.close()
   })
 

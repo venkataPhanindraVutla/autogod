@@ -6,9 +6,11 @@ import {
   type ToolDefinition,
   type ToolResultBody,
 } from '@omnis/shared'
+import type { StubFs } from './fs-io.js'
 
 export interface StubDeps {
   logger?: Logger
+  fs?: StubFs
 }
 
 /** Metadata is checked by the contract package, then by the kit. */
