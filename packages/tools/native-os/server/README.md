@@ -62,13 +62,7 @@ The default session does not spawn. Tests inject a fake session. This package st
 
 With `OMNIS_MACOS_HELPER` set, audio, display and power bind to one shared helper session (`src/helper-session.ts`). Unset: audio and display return `E_UNSUPPORTED` as before, power keeps its local `pmset` host. Only `OMNIS_<GROUP>_FIXTURE` variables are forwarded to the helper.
 
-Hook for `Bridge.swift` (in the `default:` branch, before the final `failure`):
-
-```swift
-if let result = audioDispatch(method: method, params: params, dryRun: dryRun) { return result }
-if let result = displayDispatch(method: method, params: params, dryRun: dryRun) { return result }
-if method.hasPrefix("power.") { return powerDispatch(method: method, params: params, dryRun: dryRun, source: powerFixtureFromProcess()) }
-```
+Hooks for all six dispatchers are in `Bridge.swift` (integrated).
 
 No framework is linked. `Audio.swift` and `Display.swift` call CoreAudio, CoreGraphics, CoreFoundation, IOKit, DisplayServices and CoreBrightness through `dlopen`/`dlsym`, because `import` of a system framework does not compile under the Command Line Tools here. Private APIs, each in one function with a risk comment: DisplayServices brightness (built-in), IOAVService DDC/CI (external, Apple Silicon), CBBlueLightClient (Night Shift; Kelvin is never exposed, so live Kelvin is `null`). Live modes use public CoreGraphics, session-only; rotation changes and `secondary_only` are `E_UNSUPPORTED`.
 
@@ -79,7 +73,7 @@ Manual live checks (never run by tests):
 
 ### Connectivity live helper (T-106 L2)
 
-`helpers/macos-swift/Sources/Connectivity.swift` serves every method in `CONNECTIVITY_HELPER_METHODS` through `connectivityDispatch(method:params:dryRun:)`, which returns `nil` for other methods. The integrator adds one line as the first statement of `HelperBridge.dispatch`: `if let handled = connectivityDispatch(method: method, params: params, dryRun: dryRun) { return handled }`. The tools bind to the helper when `OMNIS_MACOS_HELPER` is set (read per call); unset keeps `E_UNSUPPORTED`. `spawnHelper` takes an `env` option for `OMNIS_CONNECTIVITY_FIXTURE`.
+`helpers/macos-swift/Sources/Connectivity.swift` serves every method in `CONNECTIVITY_HELPER_METHODS` through `connectivityDispatch(method:params:dryRun:)`, which returns `nil` for other methods. The hook is in `Bridge.swift`. The tools bind to the helper when `OMNIS_MACOS_HELPER` is set (read per call); unset keeps `E_UNSUPPORTED`. `spawnHelper` takes an `env` option for `OMNIS_CONNECTIVITY_FIXTURE`.
 
 No framework is linked beyond Darwin. CoreWLAN, IOBluetooth and DiskArbitration do not compile under `/usr/bin/swiftc -parse-as-library` on the Command Line Tools toolchain (`redefinition of module 'SwiftBridging'`), so live mechanisms are command-line tools, each isolated in one function with its risk in a comment:
 
@@ -94,7 +88,7 @@ No framework is linked beyond Darwin. CoreWLAN, IOBluetooth and DiskArbitration 
 | Input | `defaults` on the global domain | Some settings need a re-login. Keyboard backlight has no public API: `E_UNSUPPORTED`. Extra read fields `key_repeat`, `initial_key_repeat`. |
 | Storage | `/Volumes` mount points, `diskutil`, `lsof` | `lsof` sees only this user's processes. |
 
-Tests (`connectivity.live.test.ts`) compile the helper with the hook applied to a temporary copy of `Bridge.swift` and drive it through `OMNIS_CONNECTIVITY_FIXTURE`. The fixture file is the only state written.
+Tests (`connectivity.live.test.ts`) use the shared real helper build (`src/test-helper-binary.ts`) and drive it through `OMNIS_CONNECTIVITY_FIXTURE`. The fixture file is the only state written.
 
 Manual live checks (run on a Mac you can recover, helper built and `OMNIS_MACOS_HELPER` set):
 1. Wi-Fi: `wifi status`, then `scan`; `set_power` false then true; confirm `networksetup -getairportpower en0` matches each `after`. `connect` to a test network with a `{{cred:name}}` secret and confirm the SSID in `after` and that the password appears in no result.
@@ -105,16 +99,9 @@ Manual live checks (run on a Mac you can recover, helper built and `OMNIS_MACOS_
 
 ## Apps, windows and utilities live helper (T-106 lane L3)
 
-`apps.ts` and `utilities.ts` default to one long-lived helper session when `OMNIS_MACOS_HELPER` is set (`OMNIS_APPS_FIXTURE` / `OMNIS_UTILITIES_FIXTURE` are forwarded when present). Unset keeps `E_UNSUPPORTED` with "the helper does not implement that method". Swift: `helpers/macos-swift/Sources/Apps.swift` (`appsDispatch`) and `Utilities.swift` (`utilitiesDispatch`, which uses `ObjCBridge`, `helperRunCommand` and `readFileBytes` from Apps.swift). Both return nil for methods they do not own.
+`apps.ts` and `utilities.ts` default to the shared helper session (`src/helper-session.ts`) when `OMNIS_MACOS_HELPER` is set (`OMNIS_APPS_FIXTURE` / `OMNIS_UTILITIES_FIXTURE` are forwarded when present). Unset keeps `E_UNSUPPORTED` with "the helper does not implement that method". Swift: `helpers/macos-swift/Sources/Apps.swift` (`appsDispatch`) and `Utilities.swift` (`utilitiesDispatch`, which uses `ObjCBridge`, `helperRunCommand` and `readFileBytes` from Apps.swift). Both return nil for methods they do not own.
 
-Integrator hook, in the `default:` branch of `Bridge.swift` `dispatch`, before the E_UNSUPPORTED return:
-
-```swift
-if let owned = appsDispatch(method: method, params: params, dryRun: dryRun) { return owned }
-if let owned = utilitiesDispatch(method: method, params: params, dryRun: dryRun) { return owned }
-```
-
-Build with `Sources/JSON.swift Permissions.swift Bridge.swift Apps.swift Utilities.swift Main.swift`. No framework is linked: the toolchain here cannot import Foundation, AppKit, EventKit or ApplicationServices, so each is `dlopen`ed and called through the Objective-C runtime or its C entry points (AppKit, EventKit, ApplicationServices, CoreFoundation at runtime).
+The hooks are in `Bridge.swift`. Build with every file in `Sources/`. No framework is linked: the toolchain here cannot import Foundation, AppKit, EventKit or ApplicationServices, so each is `dlopen`ed and called through the Objective-C runtime or its C entry points (AppKit, EventKit, ApplicationServices, CoreFoundation at runtime).
 
 | Method | Mechanism | Risk |
 |---|---|---|
@@ -126,3 +113,7 @@ Build with `Sources/JSON.swift Permissions.swift Bridge.swift Apps.swift Utiliti
 | `utilities.notify.focus` | `/usr/bin/shortcuts run "Omnis Focus" --input-path` | state read from `~/Library/DoNotDisturb/DB/Assertions.json` (needs Full Disk Access); unreadable is `E_PARTIAL` |
 
 Manual live checks (never in tests): with `OMNIS_MACOS_HELPER` set and no fixture, (1) `apps.inspect` for Finder; (2) grant Accessibility, `windows.list`, then tile a TextEdit window; (3) `calendar.create` then `remove` against a disposable calendar and approve the prompt; (4) copy text from a password manager and confirm `clipboard.read` reports `concealed`; (5) install an "Omnis Focus" shortcut that reads its input, then call `notify.focus` on and off; (6) `notify.post`. Tests: `src/groups/helper-apps-utilities.test.ts`.
+
+## One helper process (T-106 integration)
+
+Every native group reaches the helper through `liveHelperSession()` in `src/helper-session.ts`: one process, all `OMNIS_<GROUP>_FIXTURE` variables forwarded, 60 s call timeout. `Bridge.swift` routes in this order: permissions, audio, display, `power.*`, connectivity, apps, utilities, then `E_UNSUPPORTED`. `helper-collision.test.ts` asserts each method a TypeScript group calls is claimed by exactly one dispatcher. Tests build the helper once per source state through `src/test-helper-binary.ts` (cached in the OS temp directory, shared across workers).

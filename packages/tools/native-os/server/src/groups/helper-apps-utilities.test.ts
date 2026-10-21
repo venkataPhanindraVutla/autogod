@@ -1,24 +1,17 @@
-import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { spawnHelper, type HelperSession, type HelperToolResult } from '../bridge.js'
+import { buildHelperBinary } from '../test-helper-binary.js'
 import { appTools, resetAppsForTests } from './apps.js'
 import { resetUtilities, utilCalendar, utilClipboard, utilNotify } from './utilities.js'
 
 /**
- * T-106 lane L3. Compiles the real helper with a temporary copy of Bridge.swift that has the two
- * dispatch hooks applied (the integrator owns the real switch) and drives every apps, windows and
+ * T-106 lane L3. Uses the real helper build shared through test-helper-binary.ts and drives every apps, windows and
  * utilities method through OMNIS_APPS_FIXTURE / OMNIS_UTILITIES_FIXTURE. No app is launched,
  * quit or killed, no window moves, and the real calendar and clipboard are never read.
  */
-const helperRoot = path.resolve(import.meta.dirname, '../../../helpers/macos-swift')
-const HOOK =
-  '    default:\n' +
-  '      if let owned = appsDispatch(method: method, params: params, dryRun: dryRun) { return owned }\n' +
-  '      if let owned = utilitiesDispatch(method: method, params: params, dryRun: dryRun) { return owned }\n'
-
 let work: string
 let binary: string
 
@@ -47,20 +40,9 @@ const utilitiesFixture = {
   focus: { installed: true, enabled: false, readable: true },
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   work = mkdtempSync(path.join(tmpdir(), 'omnis-t106-l3-'))
-  const original = readFileSync(path.join(helperRoot, 'Sources/Bridge.swift'), 'utf8')
-  const marker = '    default:\n'
-  const at = original.indexOf(`${marker}      return failure(dryRun: dryRun, code: "E_UNSUPPORTED", explanation: "the helper does not implement that method")`)
-  if (at < 0) throw new Error('Bridge.swift dispatch default not found')
-  const patched = original.slice(0, at) + HOOK + original.slice(at + marker.length)
-  const bridge = path.join(work, 'Bridge.swift')
-  writeFileSync(bridge, patched)
-  binary = path.join(work, 'omnis-macos-helper')
-  const sources = ['JSON.swift', 'Permissions.swift', 'Apps.swift', 'Utilities.swift', 'Main.swift'].map((name) =>
-    path.join(helperRoot, 'Sources', name),
-  )
-  execFileSync('/usr/bin/swiftc', ['-parse-as-library', '-o', binary, bridge, ...sources], { cwd: helperRoot, stdio: 'pipe' })
+  binary = await buildHelperBinary()
 }, 240_000)
 
 afterAll(() => {

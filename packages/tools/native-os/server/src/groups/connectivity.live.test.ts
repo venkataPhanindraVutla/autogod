@@ -1,19 +1,17 @@
-import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { spawnHelper, type HelperSession, type HelperToolResult } from '../bridge.js'
+import { buildHelperBinary } from '../test-helper-binary.js'
 import { CONNECTIVITY_HELPER_METHODS, createConnectivityTools } from './connectivity.js'
 
 /**
  * T-106 L2. Drives the real compiled helper through OMNIS_CONNECTIVITY_FIXTURE. No radio, network,
  * disk, or user default is touched: the helper reads and writes only the fixture file.
- * Bridge.swift is integrator-owned, so the test compiles a copy with the one-line hook inserted.
+ * The helper is the real build of every file in Sources/, shared through test-helper-binary.ts.
  */
 
-const helperRoot = path.resolve(import.meta.dirname, '../../../helpers/macos-swift')
-const HOOK = '    if let handled = connectivityDispatch(method: method, params: params, dryRun: dryRun) { return handled }\n'
 const SECRET = 'office-psk-should-not-leak-9921'
 
 const baseFixture = () => ({
@@ -53,18 +51,9 @@ let work: string
 let binary: string
 let counter = 0
 
-beforeAll(() => {
+beforeAll(async () => {
   work = mkdtempSync(path.join(tmpdir(), 'omnis-t106-l2-'))
-  binary = path.join(work, 'helper')
-  const bridge = readFileSync(path.join(helperRoot, 'Sources/Bridge.swift'), 'utf8')
-  const anchor = '    switch method {\n    case "permissions.probe":'
-  if (!bridge.includes(anchor)) throw new Error('Bridge.swift dispatch anchor moved')
-  const patched = path.join(work, 'Bridge.swift')
-  writeFileSync(patched, bridge.replace(anchor, HOOK + anchor))
-  const sources = ['JSON.swift', 'Permissions.swift', 'Main.swift', 'Connectivity.swift'].map((name) =>
-    path.join(helperRoot, 'Sources', name),
-  )
-  execFileSync('/usr/bin/swiftc', ['-parse-as-library', '-o', binary, patched, ...sources], { cwd: helperRoot, stdio: 'pipe' })
+  binary = await buildHelperBinary()
 }, 180_000)
 
 afterAll(() => {

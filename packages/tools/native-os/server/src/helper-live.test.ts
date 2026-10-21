@@ -1,5 +1,4 @@
-import { execFileSync } from 'node:child_process'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -9,24 +8,13 @@ import { createAudioTools } from './groups/audio.js'
 import { defaultDisplayHost, createDisplayTools } from './groups/display.js'
 import { createPowerTools, defaultPowerHost, type CommandRunner } from './groups/power.js'
 import type { NativeOsTool } from './registry.js'
+import { buildHelperBinary } from './test-helper-binary.js'
 
 /**
  * T-106 lane L1: power, audio and display through the real compiled helper, served from
  * OMNIS_<GROUP>_FIXTURE files. Nothing here opens a real audio device, display or power control.
- * The helper is built from a temp copy of Sources/ with the Bridge.swift hook applied, because
- * Bridge.swift is integrator-owned. Once the integrator adds the hook the patch is a no-op.
+ * The helper is the real build of every file in Sources/, shared through test-helper-binary.ts.
  */
-const helperRoot = path.resolve(import.meta.dirname, '../../helpers/macos-swift')
-
-const HOOK_ANCHOR =
-  '    default:\n      return failure(dryRun: dryRun, code: "E_UNSUPPORTED", explanation: "the helper does not implement that method")'
-const HOOK_BODY = `    default:
-      if let result = audioDispatch(method: method, params: params, dryRun: dryRun) { return result }
-      if let result = displayDispatch(method: method, params: params, dryRun: dryRun) { return result }
-      if method.hasPrefix("power.") {
-        return powerDispatch(method: method, params: params, dryRun: dryRun, source: powerFixtureFromProcess())
-      }
-      return failure(dryRun: dryRun, code: "E_UNSUPPORTED", explanation: "the helper does not implement that method")`
 
 const audioFixture = {
   volume: 40,
@@ -92,20 +80,7 @@ function fixtureFile(value: unknown): string {
 
 beforeAll(async () => {
   work = mkdtempSync(path.join(tmpdir(), 'omnis-t106-l1-'))
-  const sources = path.join(work, 'Sources')
-  mkdirSync(sources)
-  for (const name of readdirSync(path.join(helperRoot, 'Sources'))) {
-    if (name.endsWith('.swift')) cpSync(path.join(helperRoot, 'Sources', name), path.join(sources, name))
-  }
-  const bridge = path.join(sources, 'Bridge.swift')
-  const original = readFileSync(bridge, 'utf8')
-  if (!original.includes('audioDispatch(')) {
-    if (!original.includes(HOOK_ANCHOR)) throw new Error('Bridge.swift dispatch default branch changed')
-    writeFileSync(bridge, original.replace(HOOK_ANCHOR, HOOK_BODY))
-  }
-  binary = path.join(work, 'omnis-macos-helper')
-  const files = readdirSync(sources).map((name) => path.join(sources, name))
-  execFileSync('/usr/bin/swiftc', ['-parse-as-library', '-o', binary, ...files], { cwd: work, stdio: 'pipe' })
+  binary = await buildHelperBinary()
   // The first exec of a freshly linked binary is slow; pay it here with a generous deadline.
   const warm = spawnHelper({ binary, cwd: work, timeoutMs: 60_000, env: { OMNIS_AUDIO_FIXTURE: fixtureFile(audioFixture) } })
   try {

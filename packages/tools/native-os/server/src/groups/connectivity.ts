@@ -1,4 +1,5 @@
-import { spawnHelper, type HelperSession, type HelperToolResult } from '../bridge.js'
+import type { HelperSession, HelperToolResult } from '../bridge.js'
+import { liveHelperSession } from '../helper-session.js'
 import type { NativeOsServer, NativeOsTool, NativeOsToolResult } from '../registry.js'
 
 /**
@@ -189,31 +190,13 @@ const unconfigured: HelperSession = {
   close() {},
 }
 
-/**
- * T-106. `OMNIS_MACOS_HELPER` is the binary path, read on each call like audio. Unset keeps the
- * `unconfigured` answer. The helper process starts on the first call and is reused. The connectivity
- * fixture variable, when present in the parent environment, is passed on so tests can drive the real binary.
- */
-function liveSession(): HelperSession {
-  let session: HelperSession | undefined
-  let binary: string | undefined
-  return {
-    call(request) {
-      const path = process.env.OMNIS_MACOS_HELPER
-      if (!path) return unconfigured.call(request)
-      if (!session || binary !== path) {
-        session?.close()
-        const fixture = process.env.OMNIS_CONNECTIVITY_FIXTURE
-        session = spawnHelper({ binary: path, ...(fixture ? { env: { OMNIS_CONNECTIVITY_FIXTURE: fixture } } : {}) })
-        binary = path
-      }
-      return session.call(request)
-    },
-    close() {
-      session?.close()
-      session = undefined
-    },
-  }
+/** T-106. Shared live session when `OMNIS_MACOS_HELPER` is set (read per call); otherwise `unconfigured`. */
+const sharedSession: HelperSession = {
+  call(request) {
+    const session = liveHelperSession()
+    return session ? session.call(request) : unconfigured.call(request)
+  },
+  close() {},
 }
 
 const unconfiguredBroker: CredentialResolver = {
@@ -1316,7 +1299,7 @@ export interface ConnectivityTools {
 
 export function createConnectivityTools(deps?: ConnectivityDeps): ConnectivityTools {
   const env: Env = {
-    session: deps?.session ?? liveSession(),
+    session: deps?.session ?? sharedSession,
     broker: deps?.broker ?? unconfiguredBroker,
     log: deps?.log ?? silentLog,
     journal: createJournal(),

@@ -18,7 +18,7 @@ export function liveHelperSession(): HelperSession | undefined {
   const key = JSON.stringify([binary, env])
   if (cached?.key === key) return cached.session
   cached?.session.close()
-  const session = spawnHelper({ binary, env })
+  const session = spawnHelper({ binary, env, timeoutMs: 60_000 })
   cached = { key, session }
   return session
 }
