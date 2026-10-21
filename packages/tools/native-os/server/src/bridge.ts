@@ -33,10 +33,13 @@ export function spawnHelper(options: {
   binary: string
   cwd?: string
   fixturePath?: string
+  /** Extra environment for the helper, such as an `OMNIS_<GROUP>_FIXTURE` path. Only these and PATH are passed. */
+  env?: Record<string, string>
   timeoutMs?: number
 }): HelperSession {
   const timeoutMs = options.timeoutMs ?? 5_000
   const env: NodeJS.ProcessEnv = { PATH: '/usr/bin:/bin' }
+  if (options.env) Object.assign(env, options.env)
   if (options.fixturePath) env.OMNIS_PERMISSION_FIXTURE = options.fixturePath
   let child: ChildProcess
   try {
