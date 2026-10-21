@@ -13,7 +13,8 @@ import {
   type ToolResult,
 } from '@omnis/capability-spec'
 import { createLogger, type Logger } from '@omnis/shared'
-import { evaluateGraph, PolicyContextSchema } from '../policy/index.js'
+import { evaluateGraph, PolicyContextSchema, type PolicyContext } from '../policy/index.js'
+import { createTaintTracker, type TaintTracker, type UntrustedSource } from '../taint/index.js'
 import { ExecutorError } from './errors.js'
 import { ApprovalSchema, parseGraph, type Check, type TaskGraph, type TaskNode } from './graph.js'
 import type { CheckpointStore } from './store.js'
@@ -57,11 +58,20 @@ export interface ReplanRequest {
 
 export type ReplanHook = (request: ReplanRequest) => Promise<unknown>
 
+/** Names an untrusted origin on a confirmation. `web` is shown as `web_page`. */
+export interface ConfirmationSource {
+  id: string
+  source: 'email' | 'chat' | 'web_page' | 'document' | 'tool_output'
+  label: string
+}
+
 export interface PendingConfirmation {
   nodeId: string
   tier: Tier
   targets: readonly string[]
   voiceCanApprove: boolean
+  /** Present only when the hold is a taint hold. The approval must echo these ids as `taintIds`. */
+  sources?: readonly ConfirmationSource[]
 }
 
 export interface NodeOutcome {
@@ -111,7 +121,7 @@ type ApprovalMethod = 'click' | 'key' | 'voice'
 type NodeFinish =
   | { kind: 'succeeded' }
   | { kind: 'aborted' }
-  | { kind: 'needs_confirmation'; tier: Tier }
+  | { kind: 'needs_confirmation'; tier: Tier; sources?: readonly ConfirmationSource[] }
   | { kind: 'replan'; reason: ReplanReason; errorCode: ErrorCode | null; rung: Rung | null; tier: Tier }
 
 function tierForRung(tier: Tier, rung: Rung): Tier {
@@ -229,6 +239,103 @@ class Mutex {
   }
 }
 
+function approvalTaintOf(input: readonly unknown[] | undefined): Map<string, Set<string>> {
+  const map = new Map<string, Set<string>>()
+  for (const raw of input ?? []) {
+    const parsed = ApprovalSchema.safeParse(raw)
+    if (!parsed.success) throw new ExecutorError('approval does not match the executor schema')
+    map.set(parsed.data.nodeId, new Set(parsed.data.taintIds ?? []))
+  }
+  return map
+}
+
+function sourceName(source: UntrustedSource): ConfirmationSource['source'] {
+  return source === 'web' ? 'web_page' : source
+}
+
+function trackerSource(source: string): UntrustedSource {
+  return source === 'web_page' ? 'web' : (source as UntrustedSource)
+}
+
+function collectStrings(value: unknown, out: Set<string>): void {
+  if (typeof value === 'string') {
+    if (value.length > 0) out.add(value)
+  } else if (Array.isArray(value)) {
+    for (const item of value) collectStrings(item, out)
+  } else if (value !== null && typeof value === 'object') {
+    for (const inner of Object.values(value)) collectStrings(inner, out)
+  }
+}
+
+/** Legacy marker: `untrusted: true` anywhere in result data. A sibling `source` string picks the origin. */
+function legacyUntrusted(value: unknown): UntrustedSource | null {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = legacyUntrusted(item)
+      if (found) return found
+    }
+    return null
+  }
+  if (value === null || typeof value !== 'object') return null
+  const record = value as Record<string, unknown>
+  if (record.untrusted === true) {
+    const named = typeof record.source === 'string' ? trackerSource(record.source) : 'tool_output'
+    return ['web', 'email', 'document', 'tool_output', 'chat'].includes(named) ? named : 'tool_output'
+  }
+  for (const inner of Object.values(record)) {
+    const found = legacyUntrusted(inner)
+    if (found) return found
+  }
+  return null
+}
+
+/** Untrusted if the capability declares it, the result says so, or legacy data does. */
+function untrustedSourceOf(node: TaskNode, result: ToolResult): UntrustedSource | null {
+  const declared = result.untrusted?.source ?? node.capability.untrusted_output?.source
+  if (declared) return trackerSource(declared)
+  return legacyUntrusted(result.before) ?? legacyUntrusted(result.after)
+}
+
+/** Tags an untrusted result and checkpoints its fingerprint, before the node is checkpointed. */
+function registerResult(node: TaskNode, result: ToolResult, args: OnceArgs): void {
+  const source = untrustedSourceOf(node, result)
+  if (!source) return
+  const leaves = new Set<string>()
+  collectStrings(result.before, leaves)
+  collectStrings(result.after, leaves)
+  if (leaves.size === 0) return
+  const tagged = args.taint.tag({
+    source,
+    label: `${node.capability.id} result of ${node.id}`,
+    text: [...leaves].join('\n'),
+  })
+  const stored = args.taint.snapshot().find((item) => item.id === tagged.id)
+  if (stored) args.store.putTaint(args.taskId, stored)
+}
+
+/**
+ * The taint gate. Runs before every tool call, including a dry-run read, so
+ * nothing executes on a tainted tier >= 2 argument until the approval names
+ * every source. Matching covers copies, slices and concatenation (taint/).
+ */
+function taintHold(
+  node: TaskNode,
+  tier: Tier,
+  method: ApprovalMethod | undefined,
+  approvedIds: Set<string> | undefined,
+  args: OnceArgs,
+): ConfirmationSource[] | null {
+  if (tier < 2) return null
+  const decision = args.taint.assess({
+    node: { id: node.id, capability: node.capability, args: node.args },
+    context: args.context,
+  })
+  if (!decision.tainted) return null
+  const named = decision.sources.every((item) => approvedIds?.has(item.id) === true)
+  if (named && approvalCovers(tier, method)) return null
+  return decision.sources.map((item) => ({ id: item.id, source: sourceName(item.source), label: item.label }))
+}
+
 function approvalsOf(input: readonly unknown[] | undefined): Map<string, ApprovalMethod> {
   const map = new Map<string, ApprovalMethod>()
   for (const raw of input ?? []) {
@@ -260,6 +367,9 @@ export async function runGraph(input: RunGraphInput): Promise<RunResult> {
   const backoffMs = input.backoffMs ?? 0
   const maxReplans = input.maxReplans ?? 1
   const gui = new Mutex()
+  // Fragment matching on: a slice or concatenation of untrusted text stays tainted.
+  const taint = createTaintTracker({ fragments: true })
+  taint.restore(input.store.loadTaint(input.taskId))
   let graphInput: unknown = input.graph
   let replanCount = 0
 
@@ -279,6 +389,8 @@ export async function runGraph(input: RunGraphInput): Promise<RunResult> {
       sleep,
       log,
       gui,
+      taint,
+      context: PolicyContextSchema.parse(input.policy ?? {}),
     })
     if (step.kind === 'done') return finish(step.result)
     if (replanCount >= maxReplans || !input.replan) {
@@ -339,6 +451,8 @@ interface OnceArgs {
   sleep: (ms: number, signal: AbortSignal) => Promise<void>
   log: Logger
   gui: Mutex
+  taint: TaintTracker
+  context: PolicyContext
 }
 
 type OnceStep =
@@ -381,6 +495,7 @@ async function runOnce(args: OnceArgs): Promise<OnceStep> {
   }
 
   const approvals = approvalsOf(args.approvals)
+  const approvalTaint = approvalTaintOf(args.approvals)
   const done = new Set(saved.nodes.filter((node) => node.status === 'succeeded').map((node) => node.nodeId))
   const confirmations: PendingConfirmation[] = []
   for (const plan of plans.values()) {
@@ -441,6 +556,7 @@ async function runOnce(args: OnceArgs): Promise<OnceStep> {
           node,
           plans.get(node.id)?.tier ?? node.capability.tier,
           approvals,
+          approvalTaint,
           args,
           context.tier2Mode,
           notifications,
@@ -481,6 +597,9 @@ async function runOnce(args: OnceArgs): Promise<OnceStep> {
               tier: confirmation.tier,
               targets: plans.get(node.id)?.targets ?? [],
               voiceCanApprove: confirmation.tier < 3,
+              ...(confirmation.sources && confirmation.sources.length > 0
+                ? { sources: confirmation.sources }
+                : {}),
             },
           ],
           notifications,
@@ -590,6 +709,7 @@ async function runNode(
   node: TaskNode,
   baseTier: Tier,
   approvals: Map<string, ApprovalMethod>,
+  approvalTaint: Map<string, Set<string>>,
   args: OnceArgs,
   tier2Mode: 'notify' | 'ask',
   notifications: RunResult['notifications'],
@@ -611,6 +731,8 @@ async function runNode(
     if (confirmation === 'confirm' && !approvalCovers(tier, method)) {
       return { kind: 'needs_confirmation', tier }
     }
+    const held = taintHold(node, tier, method, approvalTaint.get(node.id), args)
+    if (held) return { kind: 'needs_confirmation', tier, sources: held }
     if (confirmation === 'notify') rememberNotification(notifications, node.id, tier)
 
     if (!preconditionPassed && node.precondition) {
@@ -784,6 +906,7 @@ async function callTool(
     if (args.signal.aborted) return { kind: 'stopped', finish: { kind: 'aborted' } }
     const parsed = ToolResultSchema.safeParse(raw)
     if (!parsed.success) return { kind: 'stopped', finish: replanFinish('invoke_failed', null, rung, tier) }
+    registerResult(node, parsed.data, args)
     return { kind: 'result', result: parsed.data }
   } catch {
     if (args.signal.aborted) return { kind: 'stopped', finish: { kind: 'aborted' } }

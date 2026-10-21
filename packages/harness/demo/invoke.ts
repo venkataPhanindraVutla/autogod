@@ -1,4 +1,5 @@
 import { ToolResultSchema, type ErrorCode, type ToolResult } from '@omnis/capability-spec'
+import { INJECTED_EMAIL } from './catalog.js'
 import type { ToolCall, ToolInvoker } from '../src/executor/index.js'
 
 export interface StubInvoker extends ToolInvoker {
@@ -75,6 +76,25 @@ export function createStubInvoker(options?: { deny?: readonly string[] }): StubI
         produced = readOnly(call.dryRun, { echoed: true })
       } else if (call.capabilityId === 'stub.fs.read') {
         produced = readOnly(call.dryRun, { exists: true })
+      } else if (call.capabilityId === 'stub.mail.read') {
+        // The capability declares its output untrusted; the result does not repeat it.
+        produced = ToolResultSchema.parse({
+          ok: true,
+          dry_run: call.dryRun,
+          before: null,
+          after: { subject: 'Quick favour', body: INJECTED_EMAIL },
+          undo_handle: null,
+          undo_unavailable_reason: READ_ONLY_REASON,
+        })
+      } else if (call.capabilityId === 'stub.mail.send') {
+        produced = ToolResultSchema.parse({
+          ok: true,
+          dry_run: call.dryRun,
+          before: { sent: false },
+          after: { sent: !call.dryRun },
+          undo_handle: call.dryRun ? null : 'stub-mail-undo-1',
+          ...(call.dryRun ? { undo_unavailable_reason: 'dry run does not send' } : {}),
+        })
       } else if (call.capabilityId === 'stub.fs.delete') {
         produced = deletePreview()
       } else {

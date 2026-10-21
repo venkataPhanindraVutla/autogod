@@ -44,6 +44,12 @@ export type TaskGraph = z.infer<typeof TaskGraphSchema>
 export const ApprovalSchema = z.object({
   nodeId: z.string().min(1),
   method: z.enum(['click', 'key', 'voice']),
+  /**
+   * Taint ids from the confirmation request. A node that read untrusted text
+   * runs only when the approval names every source it was held for, so an
+   * approval given before the taint appeared does not cover it.
+   */
+  taintIds: z.array(z.string().min(1)).optional(),
 })
 export type Approval = z.infer<typeof ApprovalSchema>
 

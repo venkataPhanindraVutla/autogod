@@ -3,6 +3,7 @@ export { ApprovalSchema, CheckSchema, TaskGraphSchema, TaskNodeSchema, parseGrap
 export type { Approval, Check, TaskGraph, TaskNode } from './graph.js'
 export { REPLAN_REASONS, runGraph } from './run.js'
 export type {
+  ConfirmationSource,
   NodeOutcome,
   PendingConfirmation,
   ReplanHook,

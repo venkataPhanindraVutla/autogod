@@ -8,7 +8,7 @@
 
 ## Behaviour
 
-`createTaintTracker()` keeps an in-memory set of tagged values. Sources are the four named in ARCHITECTURE §6: `web`, `email`, `document`, `tool_output`. User-authored input is not tagged.
+`createTaintTracker()` keeps an in-memory set of tagged values. Sources are the four named in ARCHITECTURE §6: `web`, `email`, `document`, `tool_output`, plus `chat` (T-016). The executor reports `web` as `web_page`. User-authored input is not tagged.
 
 | Call | What it does |
 |---|---|
@@ -39,3 +39,7 @@ Policy was not edited. The brief's target is this folder and it does not name a 
 T-232's injection fixtures are not in the tree. The injection test uses four payloads (web, email, document, tool output) and blocks them with the same taint rule. There is no phrase denylist.
 
 No `./taint` export was added to `packages/harness/package.json`. In-package tests import this folder directly.
+
+## Fragment matching (T-016)
+
+`createTaintTracker({ fragments: true })` is what the executor uses. A record then also keeps hashes of every 8-character window (`MIN_FRAGMENT`) of its normalized text and hashes of the entities in it. An argument is tainted when it shares a window or an entity. 8 is long enough that unrelated prose rarely collides and short enough that a pasted token or path fragment is caught; anything shorter that matters (recipient, host, path, glob token, amount) is an entity and has no length floor. `snapshot()` returns hashes and origin only and `restore()` rebuilds the gate from them, which is how the executor checkpoints taint without storing text. Without the option the T-010 rule above is unchanged.
