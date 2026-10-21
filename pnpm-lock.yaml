@@ -296,6 +296,18 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  packages/tools/comms/meetings:
+    dependencies:
+      '@omnis/capability-spec':
+        specifier: workspace:*
+        version: link:../../../capability-spec
+      '@omnis/shared':
+        specifier: workspace:*
+        version: link:../../../shared
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
   packages/tools/dev-infra/cloud:
     dependencies:
       '@omnis/capability-spec':

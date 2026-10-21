@@ -109,6 +109,7 @@ export const ESCALATION_TRIGGERS = [
   'docker_prune',
   'prod_cloud_profile',
   'payment_or_purchase',
+  'media_capture_on',
 ] as const
 export const EscalationTriggerSchema = z.enum(ESCALATION_TRIGGERS)
 export type EscalationTrigger = z.infer<typeof EscalationTriggerSchema>

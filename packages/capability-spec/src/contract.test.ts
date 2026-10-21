@@ -161,6 +161,7 @@ describe('T-001 capability-spec contract', () => {
         'external_recipient',
         'git_force_push',
         'glob_delete',
+        'media_capture_on',
         'path_outside_root',
         'payment_or_purchase',
         'prod_cloud_profile',
@@ -210,5 +211,17 @@ describe('T-001 capability-spec contract', () => {
     for (const id of ['files.search', 'echo', 'a.b.c.d', 'Files.search.query', 'files._x.run', 'files.search.', 'files..run', 'dev.git.commit-it']) {
       expect(CapabilitySchema.safeParse({ ...base, id }).success, id).toBe(false)
     }
+  })
+
+  it('names media_capture_on and lets a tier 1 capability raise to 2 (ADR-0007)', () => {
+    const parsed = CapabilitySchema.safeParse({
+      id: 'comms.meeting.toggle',
+      tier: 1,
+      rungs: ['T4'],
+      dry_run: true,
+      idempotency_key: 'k',
+      tier_escalation: [{ trigger: 'media_capture_on', raise_to: 2 }],
+    })
+    expect(parsed.success).toBe(true)
   })
 })

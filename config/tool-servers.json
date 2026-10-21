@@ -101,6 +101,21 @@
       "enabled": true
     },
     {
+      "id": "comms-meetings",
+      "command": "node",
+      "args": [
+        "--disable-warning=ExperimentalWarning",
+        "--experimental-transform-types",
+        "--import",
+        "./config/ts-register.mjs",
+        "packages/tools/comms/meetings/src/server.ts"
+      ],
+      "cwd": "..",
+      "enabled": true,
+      "requiredEnv": [],
+      "env": {}
+    },
+    {
       "id": "docs",
       "command": "node",
       "args": [
