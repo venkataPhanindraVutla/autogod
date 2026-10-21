@@ -19,6 +19,8 @@ export const ToolServerSchema = z
     enabled: z.boolean(),
     /** Variables that must be set in omnisd's environment. They are copied to the child. */
     requiredEnv: z.array(EnvName).default([]),
+    /** Copied to the child only when set in omnisd's environment; an unset one does not skip the server. */
+    optionalEnv: z.array(EnvName).default([]),
     /** Extra fixed variables for the child. Not for secrets: use `{{cred:name}}` brokers. */
     env: z.record(EnvName, z.string()).default({}),
     /** Absolute directories (a leading `~/` is the user's home) the server may touch. */
