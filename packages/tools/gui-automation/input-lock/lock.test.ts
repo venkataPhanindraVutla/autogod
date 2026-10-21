@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { fakeClock, fakeSource } from './fakes.js'
-import { createInputLock } from './lock.js'
+import { chmodSync, mkdirSync } from 'node:fs'
+import { DEFAULT_INPUT_LOCK_PATH, createInputLock, unsafeLockDirReason } from './lock.js'
 
 let dir: string
 let lockPath: string
@@ -97,5 +98,36 @@ describe('T-230 input lock', () => {
 
   it('rejects a poll period that cannot meet the budget', () => {
     expect(() => createInputLock({ lockPath, source: fakeSource().source, pollMs: 150 })).toThrow(RangeError)
+  })
+
+  it('the default lock path is per-user and under the managed omnis directory', () => {
+    expect(DEFAULT_INPUT_LOCK_PATH).toBe(path.join(tmpdir(), 'omnis', 'input.lock'))
+  })
+
+  it('failure path: refuses a lock directory that group or others can write', () => {
+    const shared = path.join(dir, 'shared')
+    mkdirSync(shared, { mode: 0o700 })
+    expect(unsafeLockDirReason(shared)).toBeNull()
+    chmodSync(shared, 0o770)
+    expect(unsafeLockDirReason(shared)).toMatch(/writable by group or others/)
+    chmodSync(shared, 0o702)
+    expect(unsafeLockDirReason(shared)).toMatch(/writable by group or others/)
+  })
+
+  it('failure path: refuses a missing or non-directory lock directory', () => {
+    expect(unsafeLockDirReason(path.join(dir, 'nope'))).toMatch(/could not be inspected/)
+    writeFileSync(path.join(dir, 'file'), '')
+    expect(unsafeLockDirReason(path.join(dir, 'file'))).toMatch(/not a directory/)
+  })
+
+  it('failure path: acquire is E_DENIED-bound (unsafe_dir) when the directory is not owner-only, and creates no lock', async () => {
+    const shared = path.join(dir, 'open')
+    mkdirSync(shared, { mode: 0o700 })
+    chmodSync(shared, 0o777)
+    const file = path.join(shared, 'input.lock')
+    const lock = createInputLock({ lockPath: file, enforceOwnerOnlyDir: true, source: fakeSource().source, clock: fakeClock().clock })
+    const got = await lock.acquire()
+    expect(got).toMatchObject({ ok: false, reason: 'unsafe_dir' })
+    expect(existsSync(file)).toBe(false)
   })
 })

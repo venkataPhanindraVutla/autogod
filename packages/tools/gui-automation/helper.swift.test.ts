@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -22,35 +23,56 @@ const fixture = {
   ],
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   work = mkdtempSync(path.join(tmpdir(), 'omnis-gui-swift-'))
-  // The hook is applied to a temporary copy: Bridge.swift itself is integrator-owned.
-  const bridge = readFileSync(path.join(sources, 'Bridge.swift'), 'utf8')
-  const marker = '    default:\n      return failure(dryRun: dryRun, code: "E_UNSUPPORTED", explanation: "the helper does not implement that method")'
-  if (!bridge.includes(marker)) throw new Error('Bridge.swift dispatch default changed; update the hook marker')
-  const hooked = bridge.replace(
-    marker,
-    '    default:\n      if let result = guiDispatch(method: method, params: params, dryRun: dryRun) { return result }\n      return failure(dryRun: dryRun, code: "E_UNSUPPORTED", explanation: "the helper does not implement that method")',
-  )
-  writeFileSync(path.join(work, 'Bridge.swift'), hooked)
   writeFileSync(path.join(work, 'fixture.json'), JSON.stringify(fixture))
-  binary = path.join(work, 'helper')
-  // No `-D GUI_LIVE`: the framework build is a follow-up, so this compiles with Darwin only.
-  execFileSync(
-    '/usr/bin/swiftc',
-    [
-      '-parse-as-library',
-      '-o',
-      binary,
-      path.join(sources, 'JSON.swift'),
-      path.join(sources, 'Permissions.swift'),
-      path.join(sources, 'Main.swift'),
-      path.join(sources, 'GUI.swift'),
-      path.join(work, 'Bridge.swift'),
-    ],
-    { cwd: helperRoot, stdio: 'pipe' },
-  )
-}, 180_000)
+  binary = await buildRealHelper()
+}, 240_000)
+
+/**
+ * Compiles every file in Sources/ (Bridge.swift hook included), cached per source hash in the OS
+ * temp dir. Reading by path is allowed; importing another tool is not, so this mirrors the
+ * native-os test helper instead of importing it. No `-D GUI_LIVE`: frameworks do not build here.
+ */
+async function buildRealHelper(): Promise<string> {
+  const files = readdirSync(sources).filter((n) => n.endsWith('.swift')).sort().map((n) => path.join(sources, n))
+  const hash = createHash('sha256')
+  for (const file of files) hash.update(file).update(readFileSync(file))
+  const dir = path.join(tmpdir(), `omnis-gui-helper-${hash.digest('hex').slice(0, 16)}`)
+  const out = path.join(dir, 'helper')
+  const ready = path.join(dir, 'ready')
+  if (existsSync(ready)) return out
+  mkdirSync(dir, { recursive: true })
+  const lock = path.join(dir, 'lock')
+  const deadline = Date.now() + 200_000
+  for (;;) {
+    if (existsSync(ready)) return out
+    try {
+      mkdirSync(lock)
+      break
+    } catch {
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > 240_000) rmSync(lock, { recursive: true, force: true })
+      } catch {
+        // lock vanished; retry
+      }
+      if (Date.now() > deadline) throw new Error('timed out waiting for the helper build')
+      await new Promise((resolve) => setTimeout(resolve, 500))
+    }
+  }
+  try {
+    if (!existsSync(ready)) {
+      const temp = `${out}.${process.pid}`
+      execFileSync('/usr/bin/swiftc', ['-parse-as-library', '-o', temp, ...files], { cwd: helperRoot, stdio: 'pipe' })
+      renameSync(temp, out)
+      spawnSync(out, [], { input: '{"id":"w","method":"warm.noop"}\n', encoding: 'utf8', timeout: 60_000 })
+      writeFileSync(ready, '')
+    }
+  } finally {
+    rmSync(lock, { recursive: true, force: true })
+  }
+  return out
+}
 
 afterAll(() => {
   if (work) rmSync(work, { recursive: true, force: true })

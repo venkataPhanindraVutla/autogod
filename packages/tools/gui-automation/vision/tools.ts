@@ -66,7 +66,9 @@ export function createVisionTools(deps: VisionDeps): GuiTool[] {
       return previewed.ok ? shape(previewed) : previewed
     }
     const got = await lock.acquire()
-    if (!got.ok) return failed(false, 'E_DENIED', 'another owner holds the mouse and keyboard')
+    if (!got.ok) {
+      return failed(false, 'E_DENIED', got.reason === 'unsafe_dir' ? got.explanation : 'another owner holds the mouse and keyboard')
+    }
     const { lease } = got
     try {
       let last: ToolResult | undefined
