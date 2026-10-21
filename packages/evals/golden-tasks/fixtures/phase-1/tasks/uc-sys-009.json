@@ -1,0 +1,37 @@
+{
+  "id": "uc-sys-009",
+  "uc": "UC-SYS-009",
+  "phrasings": [
+    "Turn Bluetooth on",
+    "Enable the Bluetooth radio"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "bluetooth",
+        "capability": {
+          "id": "native.net.bluetooth",
+          "tier": 1,
+          "rungs": [
+            "T0",
+            "T4"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.net.bluetooth",
+          "tier_escalation": []
+        },
+        "args": {
+          "enabled": true
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "enabled",
+          "equals": true
+        },
+        "rollback": "restore the previous Bluetooth state"
+      }
+    ]
+  }
+}

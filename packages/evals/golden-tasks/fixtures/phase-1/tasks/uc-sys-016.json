@@ -1,0 +1,35 @@
+{
+  "id": "uc-sys-016",
+  "uc": "UC-SYS-016",
+  "phrasings": [
+    "How much battery is left",
+    "Summarize the battery"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "battery",
+        "capability": {
+          "id": "native.power.battery",
+          "tier": 0,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": false,
+          "idempotency_key": "native.power.battery",
+          "tier_escalation": []
+        },
+        "args": {
+          "summary": true
+        },
+        "depends_on": [],
+        "risk_tier": 0,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "summary",
+          "equals": true
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,49 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "set-mode",
+        "capability": {
+          "id": "native.display.set_mode",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.display.set_mode",
+          "tier_escalation": []
+        },
+        "args": {
+          "width": 1920,
+          "height": 1080,
+          "revert_seconds": 15
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "mode",
+          "equals": "1920x1080"
+        },
+        "rollback": "revert the display mode"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "set-mode",
+      "after": {
+        "mode": "1920x1080"
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "set-mode",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

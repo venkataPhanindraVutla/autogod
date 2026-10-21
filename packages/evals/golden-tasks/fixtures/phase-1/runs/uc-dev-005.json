@@ -1,0 +1,57 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "env",
+        "capability": {
+          "id": "dev.env.set",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.env.set",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "file": "/tmp/work/profile",
+          "roots": [
+            "/tmp/work"
+          ],
+          "name": "PATH",
+          "value": "/tmp/work/bin"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "backed_up",
+          "equals": true
+        },
+        "rollback": "restore the profile backup"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "env",
+      "after": {
+        "backed_up": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "env",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

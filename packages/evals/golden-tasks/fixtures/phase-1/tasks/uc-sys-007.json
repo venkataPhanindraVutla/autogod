@@ -1,0 +1,37 @@
+{
+  "id": "uc-sys-007",
+  "uc": "UC-SYS-007",
+  "phrasings": [
+    "Set the microphone gain to 50",
+    "Read the input gain back after the change"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "set-gain",
+        "capability": {
+          "id": "native.audio.set_input_gain",
+          "tier": 1,
+          "rungs": [
+            "T0",
+            "T4"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.audio.set_input_gain",
+          "tier_escalation": []
+        },
+        "args": {
+          "percent": 50
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "gain",
+          "equals": 50
+        },
+        "rollback": "restore the previous input gain"
+      }
+    ]
+  }
+}

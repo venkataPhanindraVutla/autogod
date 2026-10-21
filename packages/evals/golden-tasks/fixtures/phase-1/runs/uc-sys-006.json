@@ -1,0 +1,48 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "set-route",
+        "capability": {
+          "id": "native.audio.set_route",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.audio.set_route",
+          "tier_escalation": []
+        },
+        "args": {
+          "direction": "output",
+          "device": "Office Headphones"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "output",
+          "equals": "Office Headphones"
+        },
+        "rollback": "restore the previous route"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "set-route",
+      "after": {
+        "output": "Office Headphones"
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "set-route",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

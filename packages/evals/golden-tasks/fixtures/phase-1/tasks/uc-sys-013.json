@@ -1,0 +1,36 @@
+{
+  "id": "uc-sys-013",
+  "uc": "UC-SYS-013",
+  "phrasings": [
+    "Eject the external disk",
+    "Unmount the disk and report anything still using it"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "eject",
+        "capability": {
+          "id": "native.storage.eject",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.storage.eject",
+          "tier_escalation": []
+        },
+        "args": {
+          "volume": "External"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "ejected",
+          "equals": true
+        },
+        "rollback": "the volume can be mounted again"
+      }
+    ]
+  }
+}

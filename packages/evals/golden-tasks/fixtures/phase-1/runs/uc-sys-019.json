@@ -1,0 +1,48 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "tile",
+        "capability": {
+          "id": "native.window.tile",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.window.tile",
+          "tier_escalation": []
+        },
+        "args": {
+          "app": "Notes",
+          "grid": "left-half"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "tiled",
+          "equals": true
+        },
+        "rollback": "restore the previous window frame"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "tile",
+      "after": {
+        "tiled": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "tile",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

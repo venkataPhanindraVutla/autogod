@@ -1,0 +1,36 @@
+{
+  "id": "uc-sys-011",
+  "uc": "UC-SYS-011",
+  "phrasings": [
+    "Turn on airplane mode",
+    "Switch the radios off and remember the previous state"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "airplane",
+        "capability": {
+          "id": "native.net.airplane",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.net.airplane",
+          "tier_escalation": []
+        },
+        "args": {
+          "enabled": true
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "remembered",
+          "equals": true
+        },
+        "rollback": "restore the remembered radio state"
+      }
+    ]
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "replace",
+        "capability": {
+          "id": "dev.search.replace",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.search.replace",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "path": "/tmp/work/repo",
+          "roots": [
+            "/tmp/work"
+          ],
+          "find": "OldName",
+          "replace": "NewName"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "planned",
+          "equals": true
+        },
+        "rollback": "restore the files from the preview diff"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "replace",
+      "after": {
+        "planned": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "replace",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

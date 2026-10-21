@@ -1,0 +1,49 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "runtime",
+        "capability": {
+          "id": "dev.runtime",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.runtime",
+          "tier_escalation": []
+        },
+        "args": {
+          "tool": "node",
+          "version": "22",
+          "path": "/tmp/work/repo"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "installed",
+          "equals": true
+        },
+        "rollback": "remove the installed runtime"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "runtime",
+      "after": {
+        "installed": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "runtime",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

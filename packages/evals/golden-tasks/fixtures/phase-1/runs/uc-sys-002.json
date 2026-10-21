@@ -1,0 +1,48 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "night-shift",
+        "capability": {
+          "id": "native.display.night_shift",
+          "tier": 1,
+          "rungs": [
+            "T0",
+            "T4"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.display.night_shift",
+          "tier_escalation": []
+        },
+        "args": {
+          "enabled": true
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "enabled",
+          "equals": true
+        },
+        "rollback": "restore the previous Night Shift setting"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "night-shift",
+      "after": {
+        "enabled": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "night-shift",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

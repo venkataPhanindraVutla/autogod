@@ -1,0 +1,44 @@
+{
+  "id": "uc-dev-012",
+  "uc": "UC-DEV-012",
+  "phrasings": [
+    "Resolve the conflict and run the tests before staging",
+    "Finish the merge only after the tests pass"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "resolve",
+        "capability": {
+          "id": "dev.git.resolve",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.git.resolve",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "path": "/tmp/work/repo",
+          "roots": [
+            "/tmp/work"
+          ]
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "tested",
+          "equals": true
+        },
+        "rollback": "abort the merge"
+      }
+    ]
+  }
+}

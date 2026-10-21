@@ -1,0 +1,55 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "search",
+        "capability": {
+          "id": "files.search",
+          "tier": 0,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": false,
+          "idempotency_key": "files.search:declared",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "path": "/tmp/work/Documents",
+          "roots": [
+            "/tmp/work"
+          ],
+          "name": "report.pdf"
+        },
+        "depends_on": [],
+        "risk_tier": 0,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "found",
+          "equals": true
+        }
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "search",
+      "after": {
+        "found": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "search",
+      "tier": 0,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

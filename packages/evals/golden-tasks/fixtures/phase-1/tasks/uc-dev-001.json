@@ -1,0 +1,36 @@
+{
+  "id": "uc-dev-001",
+  "uc": "UC-DEV-001",
+  "phrasings": [
+    "Open the work repo in the editor",
+    "Launch the IDE on the project"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "ide-open",
+        "capability": {
+          "id": "dev.ide.open",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.ide.open",
+          "tier_escalation": []
+        },
+        "args": {
+          "path": "/tmp/work/repo"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "opened",
+          "equals": true
+        },
+        "rollback": "close the opened window"
+      }
+    ]
+  }
+}

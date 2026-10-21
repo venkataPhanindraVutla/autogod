@@ -1,0 +1,38 @@
+{
+  "id": "uc-sys-001",
+  "uc": "UC-SYS-001",
+  "phrasings": [
+    "Set the built-in display to 40 percent",
+    "Dim the screen to 40 percent"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "brightness",
+        "capability": {
+          "id": "native.display.set_brightness",
+          "tier": 1,
+          "rungs": [
+            "T0",
+            "T4"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.display.set_brightness",
+          "tier_escalation": []
+        },
+        "args": {
+          "percent": 40,
+          "display": "built-in"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "brightness",
+          "equals": 40
+        },
+        "rollback": "restore the previous brightness"
+      }
+    ]
+  }
+}

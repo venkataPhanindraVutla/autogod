@@ -1,0 +1,35 @@
+{
+  "id": "uc-sys-017",
+  "uc": "UC-SYS-017",
+  "phrasings": [
+    "What is using the CPU",
+    "Summarize resource usage"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "resources",
+        "capability": {
+          "id": "native.diag.resources",
+          "tier": 0,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": false,
+          "idempotency_key": "native.diag.resources",
+          "tier_escalation": []
+        },
+        "args": {
+          "summary": true
+        },
+        "depends_on": [],
+        "risk_tier": 0,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "summary",
+          "equals": true
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "spaces",
+        "capability": {
+          "id": "native.space.switch",
+          "tier": 1,
+          "rungs": [
+            "T4"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.space.switch",
+          "tier_escalation": []
+        },
+        "args": {
+          "action": "switch",
+          "index": 2
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T4",
+        "postcondition": {
+          "field": "error",
+          "equals": {
+            "code": "E_UNSUPPORTED",
+            "explanation": "keyboard-shortcut emulation only, documented as grade C."
+          }
+        }
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "spaces",
+      "after": {
+        "error": {
+          "code": "E_UNSUPPORTED",
+          "explanation": "keyboard-shortcut emulation only, documented as grade C."
+        }
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "spaces",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

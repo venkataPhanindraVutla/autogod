@@ -1,0 +1,49 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "calendar",
+        "capability": {
+          "id": "util.calendar",
+          "tier": 1,
+          "rungs": [
+            "T1"
+          ],
+          "dry_run": true,
+          "idempotency_key": "util.calendar",
+          "tier_escalation": []
+        },
+        "args": {
+          "action": "create",
+          "title": "Standup",
+          "when": "tomorrow 09:00"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T1",
+        "postcondition": {
+          "field": "created",
+          "equals": true
+        },
+        "rollback": "delete the created event"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "calendar",
+      "after": {
+        "created": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "calendar",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

@@ -1,0 +1,79 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "shell",
+        "capability": {
+          "id": "dev.shell.run",
+          "tier": 2,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.shell.run",
+          "tier_escalation": [
+            {
+              "trigger": "glob_delete",
+              "raise_to": 3
+            },
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            },
+            {
+              "trigger": "git_force_push",
+              "raise_to": 3
+            },
+            {
+              "trigger": "external_recipient",
+              "raise_to": 3
+            },
+            {
+              "trigger": "docker_prune",
+              "raise_to": 3
+            },
+            {
+              "trigger": "prod_cloud_profile",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "command": "printf ok",
+          "cwd": "/tmp/work/repo",
+          "timeout_ms": 1000,
+          "roots": [
+            "/tmp/work"
+          ],
+          "org_domains": [],
+          "background": false
+        },
+        "depends_on": [],
+        "risk_tier": 2,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "exit_code",
+          "equals": 0
+        },
+        "rollback": "the command is not undone automatically"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "shell",
+      "after": {
+        "exit_code": 0
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "shell",
+      "tier": 2,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

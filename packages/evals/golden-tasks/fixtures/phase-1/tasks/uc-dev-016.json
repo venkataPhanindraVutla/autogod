@@ -1,0 +1,42 @@
+{
+  "id": "uc-dev-016",
+  "uc": "UC-DEV-016",
+  "phrasings": [
+    "Start the web container",
+    "Run a container lifecycle action that is not a prune"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "docker",
+        "capability": {
+          "id": "dev.docker.lifecycle",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.docker.lifecycle",
+          "tier_escalation": [
+            {
+              "trigger": "docker_prune",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "action": "start",
+          "container": "web"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "started",
+          "equals": true
+        },
+        "rollback": "stop the container"
+      }
+    ]
+  }
+}

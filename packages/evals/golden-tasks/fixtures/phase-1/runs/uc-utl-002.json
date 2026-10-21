@@ -1,0 +1,48 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "timer",
+        "capability": {
+          "id": "util.timer",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "util.timer",
+          "tier_escalation": []
+        },
+        "args": {
+          "seconds": 300,
+          "label": "tea"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "persisted",
+          "equals": true
+        },
+        "rollback": "cancel the timer"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "timer",
+      "after": {
+        "persisted": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "timer",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

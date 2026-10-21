@@ -1,0 +1,48 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "set-gain",
+        "capability": {
+          "id": "native.audio.set_input_gain",
+          "tier": 1,
+          "rungs": [
+            "T0",
+            "T4"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.audio.set_input_gain",
+          "tier_escalation": []
+        },
+        "args": {
+          "percent": 50
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "gain",
+          "equals": 50
+        },
+        "rollback": "restore the previous input gain"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "set-gain",
+      "after": {
+        "gain": 50
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "set-gain",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

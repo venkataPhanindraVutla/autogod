@@ -1,0 +1,48 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "launch",
+        "capability": {
+          "id": "native.app.launch_quit",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.app.launch_quit",
+          "tier_escalation": []
+        },
+        "args": {
+          "action": "launch",
+          "app": "Notes"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "running",
+          "equals": true
+        },
+        "rollback": "quit the launched app"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "launch",
+      "after": {
+        "running": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "launch",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

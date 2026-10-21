@@ -1,0 +1,39 @@
+{
+  "id": "uc-sys-021",
+  "uc": "UC-SYS-021",
+  "phrasings": [
+    "Switch to the next desktop",
+    "Move to another Space"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "spaces",
+        "capability": {
+          "id": "native.space.switch",
+          "tier": 1,
+          "rungs": [
+            "T4"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.space.switch",
+          "tier_escalation": []
+        },
+        "args": {
+          "action": "switch",
+          "index": 2
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T4",
+        "postcondition": {
+          "field": "error",
+          "equals": {
+            "code": "E_UNSUPPORTED",
+            "explanation": "keyboard-shortcut emulation only, documented as grade C."
+          }
+        }
+      }
+    ]
+  }
+}

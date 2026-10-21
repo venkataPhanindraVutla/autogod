@@ -1,0 +1,46 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "size-scan",
+        "capability": {
+          "id": "files.size_scan",
+          "tier": 0,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": false,
+          "idempotency_key": "files.size_scan",
+          "tier_escalation": []
+        },
+        "args": {
+          "path": "/tmp/work"
+        },
+        "depends_on": [],
+        "risk_tier": 0,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "ranked",
+          "equals": true
+        }
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "size-scan",
+      "after": {
+        "ranked": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "size-scan",
+      "tier": 0,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "ports",
+        "capability": {
+          "id": "dev.port.lifecycle",
+          "tier": 0,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": false,
+          "idempotency_key": "dev.port.lifecycle",
+          "tier_escalation": []
+        },
+        "args": {
+          "action": "list",
+          "port": 9
+        },
+        "depends_on": [],
+        "risk_tier": 0,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "listed",
+          "equals": true
+        }
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "ports",
+      "after": {
+        "listed": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "ports",
+      "tier": 0,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}
