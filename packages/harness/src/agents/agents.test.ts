@@ -244,7 +244,7 @@ describe('T-131 specialist agents', () => {
       const input = call.input as { task?: string }
       return input.task === 'select specialists'
     })
-    expect(handoff?.input).toMatchObject({ specialists: ['system', 'files', 'dev'] })
+    expect(handoff?.input).toMatchObject({ specialists: ['system', 'files', 'dev', 'browser', 'comms', 'docs'] })
     expect(JSON.stringify(handoff?.input)).not.toContain('velvet')
     expect(JSON.stringify(handoff?.input)).not.toContain('files.crud.rename_batch')
     expect(calls.every((call) => call.alias === 'fast')).toBe(true)
@@ -335,7 +335,7 @@ describe('T-131 specialist agents', () => {
       code: 'E_UNSUPPORTED',
       message: 'specialist has no tool source',
     })
-    expect(() => createSpecialist({ id: 'browser' })).toThrow(/specialist is not one of system, files, dev/)
+    expect(() => createSpecialist({ id: 'media' })).toThrow(/specialist is not one of system, files, dev, browser, comms, docs/)
     const files = createSpecialist({ id: 'files' })
     expect(() =>
       createManager({
@@ -355,8 +355,8 @@ describe('T-131 specialist agents', () => {
     })
   })
 
-  it('a handoff target outside system, files, and dev is E_UNSUPPORTED', async () => {
-    const { gateway: browserGateway } = scripted({ disposition: 'multi_step' }, { handoffs: [{ to: 'browser' }] })
+  it('a handoff target outside the six specialists is E_UNSUPPORTED', async () => {
+    const { gateway: browserGateway } = scripted({ disposition: 'multi_step' }, { handoffs: [{ to: 'media' }] })
     const manager = createManager({ gateway: browserGateway, specialists: [] })
     await expect(manager.route({ intent: 'open the page' })).rejects.toMatchObject({
       code: 'E_UNSUPPORTED',
@@ -465,9 +465,9 @@ describe('T-131 specialist agents', () => {
     expect(result.trace.handoffs).toEqual([])
     expect(result.trace.focused).toEqual([{ from: 'manager', to: 'files' }])
     expect(capabilityIds(result.view)).toEqual(['files.search.query'])
-    await expect(scoped.focus('browser', 'notes')).rejects.toMatchObject({
+    await expect(scoped.focus('media', 'notes')).rejects.toMatchObject({
       code: 'E_UNSUPPORTED',
-      message: 'specialist is not one of system, files, dev',
+      message: 'specialist is not one of system, files, dev, browser, comms, docs',
     })
   })
 

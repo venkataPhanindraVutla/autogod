@@ -4,22 +4,36 @@
  * receives the graph again from the caller.
  */
 import { DatabaseSync } from 'node:sqlite'
-import { ErrorCodeSchema, RungSchema, TierSchema, type ErrorCode, type Rung, type Tier } from '@omnis/capability-spec'
+import { ErrorCodeSchema, RungSchema, TierSchema, type ErrorCode, type Rung, type Tier, type ToolResult } from '@omnis/capability-spec'
 import { redact } from '@omnis/shared'
 import { z } from 'zod'
 import { UntrustedSourceSchema, type TaintSnapshot } from '../taint/index.js'
 import { ExecutorError } from './errors.js'
 
-const TASK_STATUSES = ['running', 'succeeded', 'failed', 'aborted'] as const
+const TASK_STATUSES = ['running', 'succeeded', 'failed', 'aborted', 'waiting_human'] as const
 export type TaskStatus = (typeof TASK_STATUSES)[number]
 
 export interface StoredNode {
   nodeId: string
-  status: 'succeeded' | 'failed'
+  status: 'succeeded' | 'failed' | 'waiting_human'
   rung: Rung | null
   tier: Tier
   undoHandle: string | null
   errorCode: ErrorCode | null
+}
+
+export type NeedsHuman = NonNullable<ToolResult['needs_human']>
+// Mirrors the contract field; the package index does not re-export the schema.
+const NeedsHumanSchema = z.object({
+  reason: z.enum(['otp', 'captcha', 'hardware_key', 'login', 'other']),
+  detail: z.string(),
+})
+
+/** A node paused for the user. The detail is a short fixed sentence from the tool, never page text. */
+export interface StoredWait {
+  nodeId: string
+  reason: NeedsHuman['reason']
+  detail: string
 }
 
 export interface CheckpointSnapshot {
@@ -34,12 +48,16 @@ export interface CheckpointStore {
   /** Taint fingerprints (hashes and origin, never the text) so a resumed run is still gated. */
   loadTaint(taskId: string): TaintSnapshot[]
   putTaint(taskId: string, snapshot: TaintSnapshot): void
+  /** Waiting nodes survive a restart: the pause is read back from here. */
+  loadWaits(taskId: string): StoredWait[]
+  putWait(taskId: string, wait: StoredWait): void
+  clearWait(taskId: string, nodeId: string): void
   close(): void
 }
 
 const RowSchema = z.object({
   node_id: z.string().min(1),
-  status: z.enum(['succeeded', 'failed']),
+  status: z.enum(['succeeded', 'failed', 'waiting_human']),
   rung: z.string().nullable(),
   tier: z.number(),
   undo_handle: z.string().nullable(),
@@ -67,6 +85,13 @@ CREATE TABLE IF NOT EXISTS node_checkpoint (
   tier INTEGER NOT NULL,
   undo_handle TEXT,
   error_code TEXT,
+  PRIMARY KEY (task_id, node_id)
+);
+CREATE TABLE IF NOT EXISTS human_wait (
+  task_id TEXT NOT NULL,
+  node_id TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  detail TEXT NOT NULL,
   PRIMARY KEY (task_id, node_id)
 );
 CREATE TABLE IF NOT EXISTS taint_checkpoint (
@@ -182,6 +207,31 @@ export function openCheckpointStore(dbPath: string): CheckpointStore {
           `INSERT INTO taint_checkpoint (task_id, taint_id, record_json) VALUES (?, ?, ?)
            ON CONFLICT(task_id, taint_id) DO UPDATE SET record_json = excluded.record_json`,
         ).run(taskId, parsed.id, JSON.stringify(parsed))
+      })
+    },
+    loadWaits(taskId) {
+      const rows = db
+        .prepare('SELECT node_id, reason, detail FROM human_wait WHERE task_id = ? ORDER BY node_id ASC')
+        .all(taskId) as Array<Record<string, unknown>>
+      return rows.map((row) => {
+        const parsed = NeedsHumanSchema.safeParse({ reason: row.reason, detail: row.detail })
+        if (!parsed.success || typeof row.node_id !== 'string') throw new ExecutorError('wait checkpoint is unreadable')
+        return { nodeId: row.node_id, ...parsed.data }
+      })
+    },
+    putWait(taskId, wait) {
+      const parsed = NeedsHumanSchema.parse({ reason: wait.reason, detail: wait.detail })
+      const detail = redact(parsed.detail.slice(0, 300))
+      commit(() => {
+        db.prepare(
+          `INSERT INTO human_wait (task_id, node_id, reason, detail) VALUES (?, ?, ?, ?)
+           ON CONFLICT(task_id, node_id) DO UPDATE SET reason = excluded.reason, detail = excluded.detail`,
+        ).run(taskId, wait.nodeId, parsed.reason, typeof detail === 'string' ? detail : '')
+      })
+    },
+    clearWait(taskId, nodeId) {
+      commit(() => {
+        db.prepare('DELETE FROM human_wait WHERE task_id = ? AND node_id = ?').run(taskId, nodeId)
       })
     },
     close() {

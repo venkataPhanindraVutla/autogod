@@ -122,8 +122,8 @@ describe('slack: findByClientId', () => {
     await start()
     const c = r.connector
     const ctx = await r.ctx()
-    const a = await c.send({ account: 'work', recipients: ['#general'], body: 'one', client_id: 'cid-1' }, ctx)
-    const b = await c.send({ account: 'work', recipients: ['#general'], body: 'two', thread_id: a.thread_id, client_id: 'cid-2' }, ctx)
+    const a = await c.send({ account: 'work', recipients: ['#general'], body: 'one' }, { ...ctx, clientId: 'cid-1' })
+    const b = await c.send({ account: 'work', recipients: ['#general'], body: 'two', thread_id: a.thread_id }, { ...ctx, clientId: 'cid-2' })
     expect(await c.findByClientId!({ account: 'work', client_id: 'cid-1' }, ctx)).toEqual({ id: a.message_id })
     expect(await c.findByClientId!({ account: 'work', client_id: 'cid-2' }, ctx)).toEqual({ id: b.message_id })
     expect(await c.findByClientId!({ account: 'work', client_id: 'cid-unknown' }, ctx)).toBeNull()

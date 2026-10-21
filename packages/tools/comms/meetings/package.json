@@ -1,0 +1,17 @@
+{
+  "name": "@omnis/comms-meetings",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@omnis/capability-spec": "workspace:*",
+    "@omnis/shared": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

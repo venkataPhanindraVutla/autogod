@@ -3,16 +3,18 @@ import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { ScrollArea } from '../components/ui/scroll-area'
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '../components/ui/sheet'
-import type { ShellFixture } from '../fixtures/shell'
+import type { ShellFixture, TakeoverMessage } from '../fixtures/shell'
 
 export function Shell({
   fixture,
   theme,
   onThemeChange,
+  send,
 }: {
   fixture: ShellFixture
   theme: 'light' | 'dark'
   onThemeChange?: (theme: 'light' | 'dark') => void
+  send?: (message: TakeoverMessage) => void
 }) {
   return (
     <div data-theme={theme} className={theme === 'dark' ? 'dark' : 'light'}>
@@ -36,7 +38,7 @@ export function Shell({
             <Timeline fixture={fixture.timeline} />
             <ConfirmSheet fixture={fixture.confirm} />
           </div>
-          <TakeoverPanel fixture={fixture.takeover} />
+          <TakeoverPanel fixture={fixture.takeover} send={send} />
         </div>
       </div>
     </div>
@@ -120,11 +122,28 @@ function ConfirmSheet({ fixture }: { fixture: ShellFixture['confirm'] }) {
   )
 }
 
-function TakeoverPanel({ fixture }: { fixture: ShellFixture['takeover'] }) {
+export function TakeoverPanel({
+  fixture,
+  send,
+}: {
+  fixture: ShellFixture['takeover']
+  send?: (message: TakeoverMessage) => void
+}) {
+  const target = { taskId: fixture.taskId, nodeId: fixture.nodeId }
   return (
     <Panel name="takeover" title="Takeover">
-      <p className="mb-3 text-sm">{fixture.reason}</p>
-      <Button type="button">{fixture.resumeLabel}</Button>
+      <p className="mb-1 text-xs text-muted-foreground" data-reason={fixture.reason}>
+        {fixture.reason.replace('_', ' ')}
+      </p>
+      <p className="mb-3 text-sm">{fixture.detail}</p>
+      <div className="flex gap-2">
+        <Button type="button" onClick={() => send?.({ type: 'takeover.resume', ...target })}>
+          {fixture.resumeLabel}
+        </Button>
+        <Button type="button" variant="outline" onClick={() => send?.({ type: 'takeover.cancel', ...target })}>
+          {fixture.cancelLabel}
+        </Button>
+      </div>
     </Panel>
   )
 }

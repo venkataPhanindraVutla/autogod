@@ -1,0 +1,104 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { z } from 'zod'
+import type { ModelGateway } from '../gateway/index.js'
+import { rpcCall } from '../ipc/index.js'
+import { writeFakeScripts } from '../launcher/fake-server.js'
+import { parseManifest } from '../launcher/manifest.js'
+import { ensureRuntimeDir } from '../launcher/runtime-dir.js'
+import { createMemoryVectorStore, createToolRetriever } from '../retriever/index.js'
+import { startDaemon, type Daemon } from './daemon.js'
+
+const scripts = writeFakeScripts()
+const dirs: string[] = []
+const daemons: Daemon[] = []
+
+afterEach(async () => {
+  for (const daemon of daemons.splice(0)) await daemon.stop()
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+const gateway: ModelGateway = {
+  resolve: () => 'alias-embed',
+  spentTokens: () => 0,
+  async complete(_alias, input) {
+    z.object({ input: z.string() }).parse(input)
+    return { alias: 'embed', model: 'alias-embed', output: { embedding: [1, 0] }, usage: { inputTokens: 1, outputTokens: 0 }, store: false }
+  },
+}
+
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function until(check: () => boolean): Promise<void> {
+  const deadline = Date.now() + 8000
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error('condition not met in time')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+}
+
+describe('omnisd start path', () => {
+  it('daemon start starts the launcher; daemon stop leaves no child, socket or heartbeat behind', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'omnis-daemon-test-'))
+    dirs.push(dir)
+    const log = path.join(dir, 'child.log')
+    const socketPath = path.join(dir, 'd.sock')
+    const manifest = parseManifest({
+      version: 1,
+      servers: [
+        { id: 'one', command: process.execPath, args: [scripts.server], enabled: true, env: { FAKE_CAPS: '["one.state.read"]', FAKE_LOG: log } },
+        { id: 'two', command: process.execPath, args: [scripts.server], enabled: true, env: { FAKE_CAPS: '["two.state.read"]', FAKE_LOG: log } },
+      ],
+    })
+    const runtime = ensureRuntimeDir({ baseDir: dir })
+    const daemon = await startDaemon({
+      socketPath,
+      manifest,
+      manifestDir: scripts.dir,
+      retriever: createToolRetriever({ gateway, store: createMemoryVectorStore() }),
+      launcher: { runtime, resolvePgid: async () => 4242, processPid: 4242 },
+    })
+    daemons.push(daemon)
+
+    expect(daemon.launcher.status().map((s) => s.state)).toEqual(['up', 'up'])
+    expect(await rpcCall(socketPath, 'ping')).toEqual({ pong: true })
+    const pids = readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => (JSON.parse(line) as { pid: number }).pid)
+    expect(pids).toHaveLength(2)
+    expect(pids.every(alive)).toBe(true)
+    expect(existsSync(runtime.heartbeatPath)).toBe(true)
+
+    await daemon.stop()
+    await until(() => pids.every((pid) => !alive(pid)))
+    expect(existsSync(socketPath)).toBe(false)
+    expect(existsSync(runtime.heartbeatPath)).toBe(false)
+  })
+
+  it('a failed launcher start leaves no socket', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'omnis-daemon-test-'))
+    dirs.push(dir)
+    const socketPath = path.join(dir, 'd.sock')
+    const manifest = parseManifest({
+      version: 1,
+      servers: [{ id: 'ghost', command: '/nonexistent/omnis-tool', enabled: true }],
+    })
+    await expect(
+      startDaemon({
+        socketPath,
+        manifest,
+        manifestDir: dir,
+        retriever: createToolRetriever({ gateway, store: createMemoryVectorStore() }),
+        launcher: { runtime: ensureRuntimeDir({ baseDir: dir }), resolvePgid: async () => 4242, processPid: 4242 },
+      }),
+    ).rejects.toMatchObject({ code: 'E_SERVER_START' })
+    expect(existsSync(socketPath)).toBe(false)
+  })
+})

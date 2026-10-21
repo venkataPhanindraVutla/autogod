@@ -187,7 +187,7 @@ export function createSlackConnector(options: SlackOptions = {}): Connector {
   return {
     id: options.id ?? 'slack',
     provider: options.provider ?? 'slack',
-    untrustedSource: 'chat',
+    contentSource: 'chat',
 
     async resolveTargets(request, ctx) {
       const out: ResolvedTarget[] = []
@@ -210,7 +210,7 @@ export function createSlackConnector(options: SlackOptions = {}): Connector {
           channel: target.id,
           text: request.body,
           ...(threadTs ? { thread_ts: threadTs } : {}),
-          ...(request.client_id ? { metadata: { event_type: 'omnis_send', event_payload: { client_id: request.client_id } } } : {}),
+          ...(ctx.clientId ? { metadata: { event_type: 'omnis_send', event_payload: { client_id: ctx.clientId } } } : {}),
         },
         ctx,
         'post',

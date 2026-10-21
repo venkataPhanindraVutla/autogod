@@ -2,7 +2,7 @@
 
 **Responsibility:** Manager and specialist agents with handoffs.
 
-Phase 1 registers System, Files, and Dev. Browser, Comms, and Docs are T-231. Media stays a separate specialist, so Files does not own `media.*`.
+Six specialists: System, Files, Dev (T-131), Browser, Comms, Docs (T-231). `gui.*` is not a specialist domain (computer-use loop, rung T5). Media stays a separate specialist, so Files does not own `media.*`.
 
 **Owning tasks:** T-131, T-231
 
@@ -56,3 +56,7 @@ The brief names no new capability. Nothing in this folder declares one.
 ```json
 "./agents": "./src/agents/index.ts"
 ```
+
+## T-231 additions
+
+`browser` → `browser.*`, `comms` → `comms.*`, `docs` → `docs.*`. `manager.handoffData({from,to,outputs}, tracker)` tags outputs as untrusted (default source web/email/document) and returns taint ids only, never text; the receiver's `review`/`plan` with the same tracker gates tier >= 2 arguments. Comms carries prompt hints on `view.instructions` (`SPECIALIST_INSTRUCTIONS`); policy and taint never read them. Tests: `specialists-bcd.test.ts`.

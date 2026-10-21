@@ -116,9 +116,9 @@ describe('teams: findByClientId', () => {
     await start()
     const c = r.connector
     const ctx = await r.ctx()
-    const a = await c.send({ account: 'work', recipients: ['chat:19:chatInternal@thread.v2'], body: 'one', client_id: 'cid-1' }, ctx)
+    const a = await c.send({ account: 'work', recipients: ['chat:19:chatInternal@thread.v2'], body: 'one' }, { ...ctx, clientId: 'cid-1' })
     const top = await c.send({ account: 'work', recipients: ['channel:T1/CH1'], body: 'two' }, ctx)
-    const b = await c.send({ account: 'work', recipients: ['channel:T1/CH1'], body: 'three', thread_id: top.thread_id, client_id: 'cid-2' }, ctx)
+    const b = await c.send({ account: 'work', recipients: ['channel:T1/CH1'], body: 'three', thread_id: top.thread_id }, { ...ctx, clientId: 'cid-2' })
     expect(await c.findByClientId!({ account: 'work', client_id: 'cid-1' }, ctx)).toEqual({ id: a.message_id })
     expect(await c.findByClientId!({ account: 'work', client_id: 'cid-2' }, ctx)).toEqual({ id: b.message_id })
     expect(await c.findByClientId!({ account: 'work', client_id: 'cid-unknown' }, ctx)).toBeNull()

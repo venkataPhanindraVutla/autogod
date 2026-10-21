@@ -39,6 +39,17 @@ export const UNTRUSTED_OUTPUT_SOURCES = ['email', 'chat', 'web_page', 'document'
 export const UntrustedOutputSchema = z.object({ source: z.enum(UNTRUSTED_OUTPUT_SOURCES) })
 export type UntrustedOutput = z.infer<typeof UntrustedOutputSchema>
 
+/**
+ * Set when a tool stopped at a wall only the user can pass (OTP, CAPTCHA,
+ * hardware key, login). Never automated; the executor pauses the node.
+ */
+export const NEEDS_HUMAN_REASONS = ['otp', 'captcha', 'hardware_key', 'login', 'other'] as const
+export const NeedsHumanSchema = z.object({
+  reason: z.enum(NEEDS_HUMAN_REASONS),
+  detail: z.string(),
+})
+export type NeedsHuman = z.infer<typeof NeedsHumanSchema>
+
 export const ToolResultSchema = z
   .object({
     ok: z.boolean(),
@@ -54,6 +65,8 @@ export const ToolResultSchema = z
     error: ToolErrorSchema.optional(),
     /** Set when the content in before/after came from an untrusted origin. */
     untrusted: UntrustedOutputSchema.optional(),
+    /** The tool needs the user to act before it can continue. */
+    needs_human: NeedsHumanSchema.optional(),
   })
   .superRefine((result, ctx) => {
     if (result.ok && result.error) {
@@ -96,6 +109,7 @@ export const ESCALATION_TRIGGERS = [
   'docker_prune',
   'prod_cloud_profile',
   'payment_or_purchase',
+  'media_capture_on',
 ] as const
 export const EscalationTriggerSchema = z.enum(ESCALATION_TRIGGERS)
 export type EscalationTrigger = z.infer<typeof EscalationTriggerSchema>

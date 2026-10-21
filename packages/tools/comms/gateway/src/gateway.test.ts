@@ -1,7 +1,13 @@
+import { createHash } from 'node:crypto'
+import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { CapabilitySchema, ToolResultSchema } from '@omnis/capability-spec'
 import { createLogger, type ToolDefinition } from '@omnis/shared'
+import { MAX_ATTACHMENT_BYTES, resolveAttachments } from './attachments.js'
 import { createGateway, type Gateway } from './capabilities.js'
+import { openSendJournal } from './send-journal.js'
 import { createConnectorRegistry } from './connector.js'
 import { createMockConnector, mockProvider, type MockConnector } from './mock-provider.js'
 import { createOAuthFlow } from './oauth.js'
@@ -48,8 +54,8 @@ const dry = { dryRun: true, idempotencyKey: undefined, signal: undefined }
 const base = { connector: 'mock', account: 'work' }
 
 describe('capability contract', () => {
-  it('declares send, search, label, react, status and presence with valid metadata', () => {
-    expect(gateway.tools.map((t) => t.id).sort()).toEqual(['comms.account.status', 'comms.message.label', 'comms.message.react', 'comms.message.search', 'comms.message.send', 'comms.presence.set'])
+  it('declares send, search, label, react, draft, status and presence with valid metadata', () => {
+    expect(gateway.tools.map((t) => t.id).sort()).toEqual(['comms.account.status', 'comms.message.draft', 'comms.message.label', 'comms.message.react', 'comms.message.search', 'comms.message.send', 'comms.presence.set'])
     for (const t of gateway.tools) {
       expect(() =>
         CapabilitySchema.parse({ id: t.id, tier: t.tier, rungs: t.rungs, dry_run: t.dry_run, idempotency_key: t.idempotency_key, tier_escalation: t.tier_escalation }),
@@ -205,5 +211,113 @@ describe('Tokens never appear in logs, errors or results', () => {
     const all = JSON.stringify(outputs) + lines.join('\n')
     expect(all).not.toMatch(/fake-access|fake-refresh|fake-code/)
     expect(lines.length).toBeGreaterThan(0)
+  })
+})
+
+describe('T-211 additions: draft, durable journal, attachments, untrusted tag', () => {
+  const draftArgs = { ...base, recipients: ['new@example.test'], subject: 'Report', body: 'secret-body-text' }
+
+  it('comms.message.draft is tier 1 with rung T1 and dry_run', () => {
+    expect(tool('comms.message.draft')).toMatchObject({ tier: 1, rungs: ['T1'], dry_run: true })
+  })
+
+  it('draft dry run previews, live draft saves without sending, undo deletes it', async () => {
+    await connect()
+    expect(await tool('comms.message.draft').run(draftArgs, dry)).toMatchObject({ ok: true, dry_run: true })
+    expect(connector.drafts.size).toBe(0)
+    const out = await tool('comms.message.draft').run(draftArgs, live('d1'))
+    expect(out.ok).toBe(true)
+    expect(connector.drafts.size).toBe(1)
+    expect(connector.sendCalls()).toBe(0)
+    expect((await gateway.undo(out.undo_handle!)).ok).toBe(true)
+    expect(connector.drafts.size).toBe(0)
+  })
+
+  it('draft without an idempotency key is refused, and a connector without drafts is E_UNSUPPORTED (failure path)', async () => {
+    await connect()
+    expect(await tool('comms.message.draft').run(draftArgs, live())).toMatchObject({ ok: false, error: { code: 'E_DENIED' } })
+    delete (connector as { draft?: unknown }).draft
+    expect(await tool('comms.message.draft').run(draftArgs, live('d2'))).toMatchObject({ ok: false, error: { code: 'E_UNSUPPORTED' } })
+  })
+
+  it('search results carry the connector content source, defaulting to tool_output', async () => {
+    await connect()
+    const out = ToolResultSchema.parse(await tool('comms.message.search').run({ ...base, query: 'lunch' }, live()))
+    expect(out.untrusted).toEqual({ source: 'tool_output' })
+  })
+
+  it('logs carry neither bodies nor addresses', async () => {
+    await connect()
+    await tool('comms.message.draft').run(draftArgs, live('d3'))
+    await tool('comms.message.send').run({ ...draftArgs, body: 'secret-body-text' }, live('s9'))
+    expect(lines.join('\n')).not.toMatch(/secret-body-text|new@example\.test/)
+  })
+})
+
+describe('T-211 send journal and attachments', () => {
+  let dir: string
+  beforeEach(() => {
+    dir = mkdtempSync(path.join(tmpdir(), 'omnis-journal-'))
+  })
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const input = { capability: 'comms.message.send', key: 'k', connector: 'mock', account: 'work', fingerprint: 'f1' }
+
+  it('writes pending before any provider call, keeps it across reopen, and the file is 0600', () => {
+    const journal = openSendJournal({ dir })
+    const first = journal.begin(input)
+    expect(first).toMatchObject({ created: true, entry: { state: 'pending' } })
+    journal.close()
+    expect(statSync(path.join(dir, 'send-journal.sqlite')).mode & 0o777).toBe(0o600)
+    const reopened = openSendJournal({ dir })
+    const again = reopened.begin(input)
+    expect(again.created).toBe(false)
+    expect(again.entry.client_id).toBe(first.entry.client_id)
+    reopened.complete(input.capability, input.key, { message_id: 'm1' })
+    expect(reopened.begin(input).entry).toMatchObject({ state: 'sent', outcome: { message_id: 'm1' } })
+    reopened.close()
+  })
+
+  it('crash after the provider accepted resumes to exactly one send and finds it by client id', async () => {
+    await connect()
+    const real = openSendJournal({ dir })
+    const crashing = { ...real, begin: real.begin, complete: () => { throw new Error('crash') }, close: real.close }
+    const mk = (journal: typeof real) =>
+      createGateway({ connectors: createConnectorRegistry([connector]), tokens, recipientContext: () => recipientContext, journal })
+    const args = { ...base, recipients: ['a@corp.test'], body: 'x' }
+    const first = await mk(crashing).tools.find((t) => t.id === 'comms.message.send')!.run(args, live('c1'))
+    expect(first.ok).toBe(false)
+    expect(connector.sendCalls()).toBe(1)
+    const second = await mk(real).tools.find((t) => t.id === 'comms.message.send')!.run(args, live('c1'))
+    expect(second).toMatchObject({ ok: true, after: { message_id: 'sent-1' } })
+    expect(connector.sendCalls()).toBe(1)
+    real.close()
+  })
+
+  it('refuses a retry when the connector cannot reconcile a pending send (failure path)', async () => {
+    await connect()
+    delete (connector as { findByClientId?: unknown }).findByClientId
+    const real = openSendJournal({ dir })
+    real.begin({ ...input, key: 'p1', fingerprint: createHash('sha256').update(JSON.stringify({ ...base, recipients: ['a@corp.test'], body: 'x' })).digest('hex') })
+    const g = createGateway({ connectors: createConnectorRegistry([connector]), tokens, recipientContext: () => recipientContext, journal: real })
+    const out = await g.tools.find((t) => t.id === 'comms.message.send')!.run({ ...base, recipients: ['a@corp.test'], body: 'x' }, live('p1'))
+    expect(out).toMatchObject({ ok: false, error: { code: 'E_PARTIAL' } })
+    expect(connector.sendCalls()).toBe(0)
+    real.close()
+  })
+
+  it('attachments must sit under granted roots and total at most 25 MB', () => {
+    const inside = path.join(dir, 'a.bin')
+    writeFileSync(inside, Buffer.alloc(10))
+    expect(resolveAttachments([inside], [dir])).toEqual([{ name: 'a.bin', size: 10, path: realpathSync(inside) }])
+    expect(() => resolveAttachments([inside], [path.join(dir, 'other')])).toThrow(/outside/)
+    expect(() => resolveAttachments([inside], [])).toThrow(/no folder/)
+    const big = path.join(dir, 'big.bin')
+    writeFileSync(big, Buffer.alloc(MAX_ATTACHMENT_BYTES + 1))
+    expect(() => resolveAttachments([big], [dir])).toThrow(/25 MB/)
+    const half = path.join(dir, 'half.bin')
+    writeFileSync(half, Buffer.alloc(14 * 1024 * 1024))
+    expect(() => resolveAttachments([half, half], [dir])).toThrow(/25 MB/)
   })
 })

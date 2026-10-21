@@ -57,6 +57,8 @@ export interface BrowserDriver {
   currentUrl(): Promise<string>
   goto(url: string): Promise<{ url: string; title: string }>
   snapshot(): Promise<PageSnapshot>
+  /** Serialized DOM of the current page. Page-controlled: untrusted. */
+  html(): Promise<string>
   /** Null when the ref is not on the live page. */
   describe(ref: string): Promise<ElementInfo | null>
   click(ref: string): Promise<void>

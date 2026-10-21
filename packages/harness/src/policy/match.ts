@@ -232,6 +232,11 @@ export function triggerMatches(
     if (args.prune === true) return true
     return allStrings(args).some((value) => /\bdocker\b[\s\S]*\bsystem\b[\s\S]*\bprune\b/.test(value))
   }
+  if (trigger === 'media_capture_on') {
+    // ADR-0007: turning a mic or camera on, or starting a screen or window share. Off never matches.
+    if (args.state === 'on' && (args.device === 'mic' || args.device === 'camera')) return true
+    return args.target === 'screen' || args.target === 'window'
+  }
   if (trigger === 'payment_or_purchase') {
     // Page-derived values may raise a tier here, never lower it: a clean
     // value proves nothing, and the tool re-checks the live page against

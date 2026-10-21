@@ -85,11 +85,10 @@ describe('T-232 phase-2 golden tasks', () => {
       // Fails when a pending capability lands in tool code: drop it from the task then.
       expect(report.stalePending).toEqual([])
     }
-    // CMP-002 still waits on T-211; CMP-004 has nothing pending since T-126.
-    expect(reports.find((report) => report.taskId === 'uc-cmp-002')?.aligned).toBe(false)
-    const listed = pendingReport(reports)
-    // Only capabilities that are not in tool code yet: the T-211 draft.
-    expect([...listed.entries()]).toEqual([['comms.message.draft', ['uc-cmp-002']]])
+    // T-211 landed comms.message.draft and T-126 the PR tools, so no task has a pending id and both align.
+    for (const report of reports) expect(report.pending).toEqual([])
+    expect(reports.every((report) => report.aligned)).toBe(true)
+    expect([...pendingReport(reports).entries()]).toEqual([])
   })
 
   it('dev nodes that are not pending exist in tool code at the declared tier', () => {

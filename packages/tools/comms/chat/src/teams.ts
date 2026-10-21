@@ -248,7 +248,7 @@ export function createTeamsConnector(options: TeamsOptions = {}): Connector {
   return {
     id: options.id ?? 'teams',
     provider: options.provider ?? 'teams',
-    untrustedSource: 'chat',
+    contentSource: 'chat',
 
     async resolveTargets(request, ctx) {
       const out: ResolvedTarget[] = []
@@ -286,7 +286,7 @@ export function createTeamsConnector(options: TeamsOptions = {}): Connector {
         thread = parsed.ids[0]!
         path = `${path}/${segment(thread)}/replies`
       }
-      const marker = request.client_id ? `<span ${MARKER}="${escapeHtml(request.client_id)}"></span>` : ''
+      const marker = ctx.clientId ? `<span ${MARKER}="${escapeHtml(ctx.clientId)}"></span>` : ''
       const html = `${escapeHtml(request.body).replace(/\r?\n/g, '<br>')}${marker}`
       const posted = (await call('POST', path, ctx, { body: { contentType: 'html', content: html } })).json
       const sentId = str(posted.id)

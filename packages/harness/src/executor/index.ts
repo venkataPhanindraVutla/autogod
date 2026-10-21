@@ -4,6 +4,8 @@ export type { Approval, Check, TaskGraph, TaskNode } from './graph.js'
 export { REPLAN_REASONS, runGraph } from './run.js'
 export type {
   ConfirmationSource,
+  HumanSignal,
+  HumanWaitEvent,
   NodeOutcome,
   PendingConfirmation,
   ReplanHook,
@@ -15,4 +17,4 @@ export type {
   ToolInvoker,
 } from './run.js'
 export { openCheckpointStore } from './store.js'
-export type { CheckpointSnapshot, CheckpointStore, StoredNode, TaskStatus } from './store.js'
+export type { CheckpointSnapshot, CheckpointStore, StoredNode, StoredWait, TaskStatus } from './store.js'

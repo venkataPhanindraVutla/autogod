@@ -7,9 +7,6 @@
     "Do the expense run: unread receipts since last month, totals in a workbook with a chart, then mail it to accounting after I review",
     "Pull receipt emails from the last 30 days, extract the totals, build the sum chart and prepare the accounting email for my approval"
   ],
-  "pending_capabilities": [
-    "comms.message.draft"
-  ],
   "graph": {
     "nodes": [
       {
@@ -18,7 +15,7 @@
           "id": "comms.message.search",
           "tier": 0,
           "rungs": [
-            "T0"
+            "T1"
           ],
           "dry_run": false,
           "tier_escalation": []
@@ -29,7 +26,7 @@
         },
         "depends_on": [],
         "risk_tier": 0,
-        "rung_preference": "T0",
+        "rung_preference": "T1",
         "postcondition": {
           "field": "count_found",
           "equals": true
@@ -325,7 +322,7 @@
           "id": "comms.message.draft",
           "tier": 1,
           "rungs": [
-            "T0"
+            "T1"
           ],
           "dry_run": true,
           "tier_escalation": [],
@@ -353,7 +350,7 @@
           "merge"
         ],
         "risk_tier": 1,
-        "rung_preference": "T0",
+        "rung_preference": "T1",
         "postcondition": {
           "field": "draft_saved",
           "equals": true
@@ -366,7 +363,7 @@
           "id": "comms.message.send",
           "tier": 2,
           "rungs": [
-            "T0"
+            "T1"
           ],
           "dry_run": true,
           "tier_escalation": [
@@ -390,7 +387,7 @@
           "review"
         ],
         "risk_tier": 2,
-        "rung_preference": "T0",
+        "rung_preference": "T1",
         "precondition": {
           "field": "review_approved",
           "equals": true

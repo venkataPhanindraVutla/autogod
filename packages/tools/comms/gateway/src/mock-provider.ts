@@ -2,6 +2,7 @@ import type { ProviderInput } from './providers.js'
 import {
   type Connector,
   type ConnectorContext,
+  type DraftRequest,
   type LabelRequest,
   type ReactRequest,
   type SearchHit,
@@ -24,6 +25,7 @@ export function mockProvider(baseUrl: string, overrides: Partial<ProviderInput> 
 
 export interface MockConnector extends Connector {
   readonly sent: SendRequest[]
+  readonly drafts: Map<string, DraftRequest>
   readonly sendCalls: () => number
 }
 
@@ -33,6 +35,8 @@ export interface MockConnector extends Connector {
  */
 export function createMockConnector(options: { id?: string; provider?: string } = {}): MockConnector {
   const sent: SendRequest[] = []
+  const drafts = new Map<string, DraftRequest>()
+  const byClient = new Map<string, string>()
   const labels = new Map<string, string[]>()
   const reactions = new Set<string>()
   const inbox: SearchHit[] = [
@@ -49,11 +53,29 @@ export function createMockConnector(options: { id?: string; provider?: string } 
     id: options.id ?? 'mock',
     provider: options.provider ?? 'mock',
     sent,
+    drafts,
     sendCalls: () => sent.length,
     async send(request, ctx) {
       await authed(ctx)
       sent.push(request)
+      if (ctx.clientId) byClient.set(ctx.clientId, `sent-${sent.length}`)
       return { message_id: `sent-${sent.length}`, thread_id: request.thread_id }
+    },
+    async draft(request, ctx) {
+      await authed(ctx)
+      const id = `draft-${drafts.size + 1}`
+      drafts.set(id, request)
+      if (ctx.clientId) byClient.set(ctx.clientId, id)
+      return { draft_id: id }
+    },
+    async deleteDraft(request, ctx) {
+      await authed(ctx)
+      drafts.delete(request.draft_id)
+    },
+    async findByClientId(req, ctx) {
+      await authed(ctx)
+      const id = byClient.get(req.client_id)
+      return id ? { id } : null
     },
     async search(request, ctx) {
       await authed(ctx)

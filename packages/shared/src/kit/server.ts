@@ -2,6 +2,9 @@ import { Readable, Writable } from 'node:stream'
 import { assertToolResult } from './contract.js'
 import type { ToolDefinition, ToolResultBody } from './types.js'
 
+/** Key of the capability metadata block in each tools/list entry's `_meta`. */
+export const CAPABILITY_META_KEY = 'omnis/capability'
+
 const MAX_LINE_BYTES = 1_048_576
 const PROTOCOL = '2024-11-05'
 const SUPPORTED = new Set(['2024-11-05', '2025-03-26'])
@@ -148,6 +151,18 @@ export function attachToolServer(options: {
             name: tool.id,
             description: tool.description,
             inputSchema: tool.args.toJSONSchema(),
+            // MCP reserves `_meta` for extensions. The launcher validates
+            // this block against capability-spec; tools/list alone has no tier.
+            _meta: {
+              [CAPABILITY_META_KEY]: {
+                id: tool.id,
+                tier: tool.tier,
+                rungs: [...tool.rungs],
+                dry_run: tool.dry_run,
+                idempotency_key: tool.idempotency_key,
+                tier_escalation: tool.tier_escalation.map((rule) => ({ ...rule })),
+              },
+            },
           })),
         })
         return

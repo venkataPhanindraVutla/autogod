@@ -40,6 +40,16 @@ describe('T-001 capability-spec contract', () => {
     expect(parsed.undo_handle).toBe('trash:item-1')
   })
 
+  it('T-202 ToolResult needs_human is optional and closed', () => {
+    const base = { ok: true, dry_run: false, before: null, after: null, undo_handle: null, undo_unavailable_reason: 'read-only' }
+    expect(ToolResultSchema.parse(base).needs_human).toBeUndefined()
+    for (const reason of ['otp', 'captcha', 'hardware_key', 'login', 'other']) {
+      expect(ToolResultSchema.parse({ ...base, needs_human: { reason, detail: 'wall' } }).needs_human?.reason).toBe(reason)
+    }
+    expect(ToolResultSchema.safeParse({ ...base, needs_human: { reason: 'sms', detail: 'x' } }).success).toBe(false)
+    expect(ToolResultSchema.safeParse({ ...base, needs_human: { reason: 'otp' } }).success).toBe(false)
+  })
+
   it('error codes enumerated', () => {
     expect([...ERROR_CODES]).toEqual(['E_UNSUPPORTED', 'E_DENIED', 'E_TIMEOUT', 'E_PARTIAL'])
     for (const code of ERROR_CODES) {
@@ -151,6 +161,7 @@ describe('T-001 capability-spec contract', () => {
         'external_recipient',
         'git_force_push',
         'glob_delete',
+        'media_capture_on',
         'path_outside_root',
         'payment_or_purchase',
         'prod_cloud_profile',
@@ -200,5 +211,17 @@ describe('T-001 capability-spec contract', () => {
     for (const id of ['files.search', 'echo', 'a.b.c.d', 'Files.search.query', 'files._x.run', 'files.search.', 'files..run', 'dev.git.commit-it']) {
       expect(CapabilitySchema.safeParse({ ...base, id }).success, id).toBe(false)
     }
+  })
+
+  it('names media_capture_on and lets a tier 1 capability raise to 2 (ADR-0007)', () => {
+    const parsed = CapabilitySchema.safeParse({
+      id: 'comms.meeting.toggle',
+      tier: 1,
+      rungs: ['T4'],
+      dry_run: true,
+      idempotency_key: 'k',
+      tier_escalation: [{ trigger: 'media_capture_on', raise_to: 2 }],
+    })
+    expect(parsed.success).toBe(true)
   })
 })
