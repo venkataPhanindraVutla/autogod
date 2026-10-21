@@ -38,7 +38,7 @@ export function createHelperProcess(binary: string | undefined, timeoutMs = 30_0
   if (!binary) return unavailableHelper('OMNIS_MACOS_HELPER is not set')
   const fixtureEnv: Record<string, string> = {}
   for (const [name, value] of Object.entries(process.env)) {
-    if (value !== undefined && /^OMNIS_[A-Z]+_FIXTURE$/.test(name)) fixtureEnv[name] = value
+    if (value !== undefined && /^OMNIS_([A-Z]+_FIXTURE|GUI_LIVE)$/.test(name)) fixtureEnv[name] = value
   }
   const child = spawn(binary, [], { env: { PATH: '/usr/bin:/bin', ...fixtureEnv }, stdio: ['pipe', 'pipe', 'ignore'] })
   let dead = false

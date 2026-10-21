@@ -25,17 +25,25 @@ const gateway: ModelGateway = {
 }
 
 describe('committed manifest (config/tool-servers.json)', () => {
+  it('opts live GUI input in for gui-automation and native-os only', () => {
+    const manifest = parseManifest(JSON.parse(readFileSync(path.join(REPO, 'config/tool-servers.json'), 'utf8')))
+    const live = manifest.servers.filter((server) => server.env.OMNIS_GUI_LIVE !== undefined)
+    expect(live.map((server) => server.id).sort()).toEqual(['gui-automation', 'native-os'])
+    for (const server of live) expect(server.env.OMNIS_GUI_LIVE).toBe('1')
+  })
+
   it('starts every server entry, lists valid capabilities and finds no duplicate ids across servers', async () => {
     const manifest = parseManifest(JSON.parse(readFileSync(path.join(REPO, 'config/tool-servers.json'), 'utf8')))
     // Listing only: the helper and Chromium paths are fake, so no tool call can reach the OS.
     const env = { PATH: process.env.PATH, HOME: temp, OMNIS_MACOS_HELPER: path.join(temp, 'no-helper'), OMNIS_CHROMIUM_PATH: path.join(temp, 'no-chromium') }
     const launcher = await startLauncher({
-      manifest: { ...manifest, watchdog: undefined, servers: manifest.servers.map((server) => ({ ...server, enabled: true })) },
+      manifest: { ...manifest, watchdog: undefined, servers: manifest.servers.map(({ env: { OMNIS_GUI_LIVE: _live, ...env }, ...server }) => ({ ...server, env, enabled: true })) },
       manifestDir: path.join(REPO, 'config'),
       index: createToolRetriever({ gateway, store: createMemoryVectorStore() }),
       runtime: ensureRuntimeDir({ baseDir: temp }),
       env,
       resolvePgid: async () => 4242,
+      processPid: 4242,
       requestTimeoutMs: 60_000,
     })
     try {

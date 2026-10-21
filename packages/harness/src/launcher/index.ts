@@ -13,3 +13,5 @@ export type {
   ServerState,
   ServerStatus,
 } from './launcher.js'
+export { createLauncherInvoker, withAvailability } from './availability.js'
+export type { Availability } from './availability.js'

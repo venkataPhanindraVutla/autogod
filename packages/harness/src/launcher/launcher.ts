@@ -51,6 +51,8 @@ export interface LauncherOptions {
   heartbeatEveryMs?: number
   /** pgid handed to the watchdog. Default: this process's group, read with `ps`. */
   resolvePgid?: () => Promise<number>
+  /** This process's pid. Default `process.pid`; injected so tests need not be group leaders. */
+  processPid?: number
   now?: () => number
   log?: Logger
 }
@@ -62,6 +64,10 @@ export interface Launcher {
   status(): ServerStatus[]
   capabilities(): CapabilityStatus[]
   isAvailable(capabilityId: string): boolean
+  /** Id of the server that offers the capability, or undefined when none does. */
+  serverOf(capabilityId: string): string | undefined
+  /** Why the offering server is not up, in words fit for a tool result. Undefined while up or unknown. */
+  unavailableReason(capabilityId: string): string | undefined
   callTool(
     capabilityId: string,
     args: unknown,
@@ -299,6 +305,22 @@ export async function startLauncher(options: LauncherOptions): Promise<Launcher>
     await Promise.all([...entries.values()].map((entry) => entry.child?.stop()))
   }
 
+  // ---- process group -------------------------------------------------------
+  // The watchdog SIGKILLs the whole group. If omnisd is not the leader, that group
+  // is some parent's (a shell, an IDE), so refuse before anything is spawned.
+  let pgid: number
+  try {
+    pgid = await (options.resolvePgid ?? defaultPgid)()
+  } catch (error) {
+    throw new LauncherError('E_SERVER_START', `process group could not be read: ${messageOf(error)}`)
+  }
+  if (pgid !== (options.processPid ?? process.pid)) {
+    throw new LauncherError(
+      'E_SERVER_START',
+      `omnisd must be started as a process group leader (pid ${options.processPid ?? process.pid}, group ${pgid}); start it with setsid or detached`,
+    )
+  }
+
   // ---- start ---------------------------------------------------------------
   const toStart: ServerEntry[] = []
   for (const entry of entries.values()) {
@@ -379,7 +401,6 @@ export async function startLauncher(options: LauncherOptions): Promise<Launcher>
   let watchdog: ChildProcess | null = null
   let args: string[] = []
   try {
-    const pgid = await (options.resolvePgid ?? defaultPgid)()
     args = watchdogArgs({ pgid, runtime, timeoutMs: watchdogTimeoutMs })
     if (watchdogConfig) {
       const spawned = spawn(watchdogConfig.command, [...watchdogConfig.args, ...args], {
@@ -445,6 +466,13 @@ export async function startLauncher(options: LauncherOptions): Promise<Launcher>
     isAvailable(capabilityId) {
       return entryOf(capabilityId)?.state === 'up'
     },
+    serverOf(capabilityId) {
+      return entryOf(capabilityId)?.config.id
+    },
+    unavailableReason(capabilityId) {
+      const entry = entryOf(capabilityId)
+      return entry && entry.state !== 'up' ? reasonOf(entry) : undefined
+    },
     async callTool(capabilityId, callArgs, callOptions) {
       const entry = entryOf(capabilityId)
       const refuse = (explanation: string): ToolResult =>
@@ -459,7 +487,7 @@ export async function startLauncher(options: LauncherOptions): Promise<Launcher>
         })
       if (!entry) return refuse(`no tool server offers ${capabilityId}`)
       if (entry.state !== 'up' || !entry.child) {
-        return refuse(`tool server ${entry.config.id} is unavailable (${entry.state})`)
+        return refuse(reasonOf(entry))
       }
       try {
         const raw = (await entry.child.request('tools/call', {
@@ -483,6 +511,12 @@ export async function startLauncher(options: LauncherOptions): Promise<Launcher>
       rmSync(runtime.heartbeatPath, { force: true })
     },
   }
+}
+
+function reasonOf(entry: ServerEntry): string {
+  return entry.state === 'failed'
+    ? `tool server ${entry.config.id} has failed and is not restarting`
+    : `tool server ${entry.config.id} is restarting`
 }
 
 function messageOf(error: unknown): string {

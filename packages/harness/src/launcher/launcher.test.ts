@@ -8,6 +8,7 @@ import type { ModelGateway } from '../gateway/index.js'
 import { createMemoryVectorStore, createToolRetriever } from '../retriever/index.js'
 import { writeFakeScripts } from './fake-server.js'
 import { LauncherError } from './errors.js'
+import { createLauncherInvoker, withAvailability } from './availability.js'
 import { startLauncher, type Launcher } from './launcher.js'
 import { parseManifest, type ToolServerManifest } from './manifest.js'
 import { ensureRuntimeDir, watchdogArgs } from './runtime-dir.js'
@@ -73,6 +74,7 @@ async function launch(
     index,
     runtime: ensureRuntimeDir({ baseDir: tempDir() }),
     resolvePgid: async () => 4242,
+    processPid: 4242,
     backoff: { baseMs: 20, maxMs: 200 },
     ...extra,
   })
@@ -160,9 +162,9 @@ describe('T-017 acceptance', () => {
     const disabledLog = path.join(tempDir(), 'disabled.log')
     const stubEntry = path.join(REPO, 'packages/tools/stub/src/server.ts')
     const manifest = manifestOf([
-      fakeServer('alpha', ['alpha.zebra_wrangle'], { FAKE_LOG: log }),
-      fakeServer('beta', ['beta.quokka_polish'], { FAKE_LOG: log }),
-      fakeServer('off', ['off.never_started'], { FAKE_LOG: disabledLog }, false),
+      fakeServer('alpha', ['alpha.zebra.wrangle'], { FAKE_LOG: log }),
+      fakeServer('beta', ['beta.quokka.polish'], { FAKE_LOG: log }),
+      fakeServer('off', ['off.never.start'], { FAKE_LOG: disabledLog }, false),
       {
         id: 'stub',
         command: process.execPath,
@@ -181,26 +183,26 @@ describe('T-017 acceptance', () => {
     expect(existsSync(disabledLog)).toBe(false)
     // One capability from each server is retrievable (hash embedding: exact word overlap).
     const find = async (query: string) => (await index.searchTools(query, { limit: 1 }))[0]?.id
-    expect(await find('Fake capability alpha.zebra_wrangle')).toBe('alpha.zebra_wrangle')
-    expect(await find('Fake capability beta.quokka_polish')).toBe('beta.quokka_polish')
+    expect(await find('Fake capability alpha.zebra.wrangle')).toBe('alpha.zebra.wrangle')
+    expect(await find('Fake capability beta.quokka.polish')).toBe('beta.quokka.polish')
     const stubIds = launcher.capabilities().filter((c) => c.server === 'stub').map((c) => c.id)
     expect(stubIds.length).toBeGreaterThan(0)
-    expect(await find('Echo a string. Read-only stub.')).toBe('stub.echo')
+    expect(await find('Echo a string. Read-only stub.')).toBe('stub.text.echo')
     // A call reaches the real stub over MCP.
-    const result = await launcher.callTool('stub.echo', { text: 'hi' })
+    const result = await launcher.callTool('stub.text.echo', { text: 'hi' })
     expect(result.ok).toBe(true)
   }, 30_000)
 
   it('Duplicate capability id across two servers is refused at start with a clear error', async () => {
     const log = path.join(tempDir(), 'dup.log')
     const manifest = manifestOf([
-      fakeServer('first', ['shared.thing', 'first.only'], { FAKE_LOG: log }),
-      fakeServer('second', ['shared.thing'], { FAKE_LOG: log }),
+      fakeServer('first', ['shared.thing.use', 'first.only.use'], { FAKE_LOG: log }),
+      fakeServer('second', ['shared.thing.use'], { FAKE_LOG: log }),
     ])
     const error = await launch(manifest).catch((e: unknown) => e)
     expect(error).toBeInstanceOf(LauncherError)
     expect((error as LauncherError).code).toBe('E_DUPLICATE_CAPABILITY')
-    expect((error as LauncherError).message).toBe('capability shared.thing is offered by both first and second')
+    expect((error as LauncherError).message).toBe('capability shared.thing.use is offered by both first and second')
     // Nothing is left running.
     for (const entry of lines(log)) {
       await until(() => {
@@ -217,28 +219,27 @@ describe('T-017 acceptance', () => {
   it('A crashing server restarts with backoff and its capabilities report unavailable meanwhile', async () => {
     const log = path.join(tempDir(), 'crash.log')
     const { launcher } = await launch(
-      manifestOf([fakeServer('flaky', ['flaky.read'], { FAKE_LOG: log, FAKE_CRASH: 'first:3' })]),
-      { backoff: { baseMs: 150, maxMs: 2000 }, maxRestartsPerMinute: 10 },
+      manifestOf([fakeServer('flaky', ['flaky.state.read'], { FAKE_LOG: log, FAKE_CRASH: 'first:3' })]),
+      { backoff: { baseMs: 300, maxMs: 5000 }, maxRestartsPerMinute: 10 },
     )
-    await until(() => !launcher.isAvailable('flaky.read'))
-    expect(launcher.capabilities()).toEqual([{ id: 'flaky.read', server: 'flaky', available: false }])
-    const down = await launcher.callTool('flaky.read', {})
+    await until(() => !launcher.isAvailable('flaky.state.read'))
+    expect(launcher.capabilities()).toEqual([{ id: 'flaky.state.read', server: 'flaky', available: false }])
+    const down = await launcher.callTool('flaky.state.read', {})
     expect(down.ok).toBe(false)
     expect(down.error?.code).toBe('E_UNSUPPORTED')
-    await until(() => launcher.isAvailable('flaky.read') && lines(log).length === 4, 15_000)
+    await until(() => launcher.isAvailable('flaky.state.read') && lines(log).length === 4, 15_000)
     const starts = lines(log).map((entry) => entry.at as number)
     const gaps = starts.slice(1).map((at, i) => at - starts[i]!)
-    // Delays double (150, 300, 600 ms) on top of the 30 ms the fake lives after listing.
-    expect(gaps[1]!).toBeGreaterThan(gaps[0]!)
-    expect(gaps[2]!).toBeGreaterThan(gaps[1]!)
+    // Delays double (300, 600, 1200 ms); spawn jitter is far below the 900 ms difference.
+    expect(gaps[2]! - gaps[0]!).toBeGreaterThan(400)
     expect(launcher.status()[0]).toMatchObject({ state: 'up', restarts: 3 })
-    expect((await launcher.callTool('flaky.read', {})).ok).toBe(true)
+    expect((await launcher.callTool('flaky.state.read', {})).ok).toBe(true)
   }, 30_000)
 
   it('never auto-restarts a server more than N times per minute', async () => {
     const log = path.join(tempDir(), 'limit.log')
     const { launcher } = await launch(
-      manifestOf([fakeServer('doomed', ['doomed.read'], { FAKE_LOG: log, FAKE_CRASH: 'always' })]),
+      manifestOf([fakeServer('doomed', ['doomed.state.read'], { FAKE_LOG: log, FAKE_CRASH: 'always' })]),
       { maxRestartsPerMinute: 2, backoff: { baseMs: 10, maxMs: 20 } },
     )
     await until(() => launcher.status()[0]?.state === 'failed', 15_000)
@@ -246,7 +247,7 @@ describe('T-017 acceptance', () => {
     expect(lines(log)).toHaveLength(3) // the first start plus exactly 2 restarts
     expect(launcher.status()[0]).toMatchObject({ state: 'failed', restarts: 2 })
     expect(launcher.status()[0]?.reason).toMatch(/restart limit of 2 per minute/)
-    expect(launcher.isAvailable('doomed.read')).toBe(false)
+    expect(launcher.isAvailable('doomed.state.read')).toBe(false)
   }, 30_000)
 
   it('Watchdog and gui-automation receive the same per-user lock path', async () => {
@@ -257,7 +258,7 @@ describe('T-017 acceptance', () => {
     cleanups.push(() => vi.unstubAllEnvs())
     const { launcher } = await launch(
       manifestOf(
-        [fakeServer('gui', ['gui.fake_press'], { FAKE_LOG: log })],
+        [fakeServer('gui', ['gui.fake.press'], { FAKE_LOG: log })],
         { enabled: true, command: process.execPath, args: [scripts.watchdog], timeoutMs: 6000 },
       ),
     )
@@ -278,7 +279,7 @@ describe('T-017 acceptance', () => {
 
 describe('launcher behaviour', () => {
   it('writes a parseable heartbeat and removes it on a clean stop', async () => {
-    const { launcher } = await launch(manifestOf([fakeServer('a', ['a.one'])]), { heartbeatEveryMs: 20 })
+    const { launcher } = await launch(manifestOf([fakeServer('a', ['a.one.use'])]), { heartbeatEveryMs: 20 })
     const read = () => Number(readFileSync(launcher.runtime.heartbeatPath, 'utf8'))
     const first = read()
     expect(Number.isFinite(first)).toBe(true)
@@ -290,8 +291,8 @@ describe('launcher behaviour', () => {
   it('skips a server whose required environment is missing and says why', async () => {
     const log = path.join(tempDir(), 'skip.log')
     const manifest = manifestOf([
-      { ...fakeServer('needs-helper', ['n.one'], { FAKE_LOG: log }), requiredEnv: ['OMNIS_TEST_HELPER'] },
-      fakeServer('plain', ['p.one']),
+      { ...fakeServer('needs-helper', ['n.one.use'], { FAKE_LOG: log }), requiredEnv: ['OMNIS_TEST_HELPER'] },
+      fakeServer('plain', ['p.one.use']),
     ])
     const { launcher } = await launch(manifest, { env: { PATH: process.env.PATH } })
     expect(launcher.status()[0]).toMatchObject({ id: 'needs-helper', state: 'skipped' })
@@ -303,7 +304,7 @@ describe('launcher behaviour', () => {
   it('passes required env through and hides the rest of the parent environment', async () => {
     const log = path.join(tempDir(), 'env.log')
     const manifest = manifestOf([
-      { ...fakeServer('env', ['e.one'], { FAKE_LOG: log }), requiredEnv: ['OMNIS_TEST_HELPER'], grantedRoots: ['/data/a', '~/docs'] },
+      { ...fakeServer('env', ['e.one.use'], { FAKE_LOG: log }), requiredEnv: ['OMNIS_TEST_HELPER'], grantedRoots: ['/data/a', '~/docs'] },
     ])
     await launch(manifest, { env: { PATH: process.env.PATH, OMNIS_TEST_HELPER: '/h', OMNIS_TEST_SECRET: 'x' } })
     const [entry] = lines(log)
@@ -312,9 +313,9 @@ describe('launcher behaviour', () => {
   })
 
   it('refuses a server that advertises a capability without a valid contract', async () => {
-    const error = await launch(manifestOf([fakeServer('sloppy', ['sloppy.one'], { FAKE_NO_META: '1' })])).catch((e: unknown) => e)
+    const error = await launch(manifestOf([fakeServer('sloppy', ['sloppy.one.use'], { FAKE_NO_META: '1' })])).catch((e: unknown) => e)
     expect(error).toMatchObject({ code: 'E_BAD_CAPABILITY' })
-    expect((error as Error).message).toMatch(/sloppy advertises sloppy.one/)
+    expect((error as Error).message).toMatch(/sloppy advertises sloppy.one.use/)
   })
 
   it('fails start with a clear error when a command cannot be spawned', async () => {
@@ -323,5 +324,50 @@ describe('launcher behaviour', () => {
     ).catch((e: unknown) => e)
     expect(error).toMatchObject({ code: 'E_SERVER_START' })
     expect((error as Error).message).toMatch(/tool server ghost did not start: could not spawn .*ENOENT/)
+  })
+})
+
+describe('process group and availability', () => {
+  it('refuses to start unless omnisd is its own process group leader', async () => {
+    const log = path.join(tempDir(), 'leader.log')
+    const error = await launch(manifestOf([fakeServer('a', ['a.one.use'], { FAKE_LOG: log })]), {
+      processPid: 1234,
+      resolvePgid: async () => 99,
+    }).catch((e: unknown) => e)
+    expect(error).toMatchObject({ code: 'E_SERVER_START' })
+    expect((error as Error).message).toMatch(/must be started as a process group leader \(pid 1234, group 99\)/)
+    expect(existsSync(log)).toBe(false)
+  })
+
+  it('hides capabilities of a down server from the retriever and refuses to run them', async () => {
+    const { launcher, index } = await launch(
+      manifestOf([
+        fakeServer('steady', ['steady.state.read']),
+        fakeServer('dying', ['dying.state.read'], { FAKE_CRASH: 'always' }),
+      ]),
+      { backoff: { baseMs: 60_000, maxMs: 60_000 } },
+    )
+    await until(() => !launcher.isAvailable('dying.state.read'))
+    const view = withAvailability(index, launcher)
+    const hits = (await view.searchTools('Fake capability state read', { limit: 15 })).map((hit) => hit.id)
+    expect(hits).toContain('steady.state.read')
+    expect(hits).not.toContain('dying.state.read')
+    const turn = await view.retrieve('Fake capability state read')
+    const offered = turn.tools.filter((tool) => tool.kind === 'capability').map((tool) => tool.id)
+    expect(offered).not.toContain('dying.state.read')
+    // The unfiltered retriever still has it: the filter is the thing under test.
+    expect((await index.searchTools('Fake capability state read', { limit: 15 })).map((hit) => hit.id)).toContain('dying.state.read')
+
+    const inner = { calls: 0, async invoke() { inner.calls += 1; return launcher.callTool('steady.state.read', {}) } }
+    const invoker = createLauncherInvoker(launcher, inner)
+    const call = (capabilityId: string) => ({ nodeId: 'n', capabilityId, rung: 'T0' as const, args: {}, dryRun: false, idempotencyKey: null, signal: new AbortController().signal })
+    const refused = await invoker.invoke(call('dying.state.read'))
+    expect(refused.ok).toBe(false)
+    expect(refused.error).toEqual({ code: 'E_UNSUPPORTED', explanation: 'tool server dying is restarting' })
+    expect(inner.calls).toBe(0)
+    expect((await invoker.invoke(call('steady.state.read'))).ok).toBe(true)
+    expect(inner.calls).toBe(1)
+    // With no inner invoker the launcher's own MCP connection serves the call.
+    expect((await createLauncherInvoker(launcher).invoke(call('steady.state.read'))).ok).toBe(true)
   })
 })
