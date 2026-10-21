@@ -75,6 +75,19 @@
       ]
     },
     {
+      "id": "browser-bridge",
+      "command": "node",
+      "args": [
+        "--disable-warning=ExperimentalWarning",
+        "--experimental-transform-types",
+        "--import",
+        "./config/ts-register.mjs",
+        "packages/tools/browser/user-bridge/src/server.ts"
+      ],
+      "cwd": "..",
+      "enabled": false
+    },
+    {
       "id": "comms",
       "command": "node",
       "args": [

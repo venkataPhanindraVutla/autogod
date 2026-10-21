@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "Omnis Bridge",
+  "description": "Lets the local Omnis agent manage tabs, tab groups and incognito windows in this browser.",
+  "version": "0.1.0",
+  "minimum_chrome_version": "116",
+  "permissions": ["tabs", "tabGroups", "nativeMessaging"],
+  "optional_permissions": ["sessions"],
+  "background": {
+    "service_worker": "dist/service-worker.js",
+    "type": "module"
+  },
+  "incognito": "spanning"
+}
