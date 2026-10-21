@@ -10,9 +10,9 @@
 
 | id | does |
 |---|---|
-| `docs.docx_create` | Build a DOCX from blocks: headings, paragraphs (runs with bold/italic/underline), bulleted and ordered lists, tables, images, page breaks. |
-| `docs.docx_edit` | Ordered operations: `find_replace` (optionally tracked), `add_comment`, `tracked_insert`, `tracked_delete`, `accept_changes`, `reject_changes` (filter by author or ids). |
-| `docs.docx_undo` | Reverse one create or edit from its `undo_handle`. |
+| `docs.docx.create` | Build a DOCX from blocks: headings, paragraphs (runs with bold/italic/underline), bulleted and ordered lists, tables, images, page breaks. |
+| `docs.docx.edit` | Ordered operations: `find_replace` (optionally tracked), `add_comment`, `tracked_insert`, `tracked_delete`, `accept_changes`, `reject_changes` (filter by author or ids). |
+| `docs.docx.undo` | Reverse one create or edit from its `undo_handle`. |
 
 ## Safety
 

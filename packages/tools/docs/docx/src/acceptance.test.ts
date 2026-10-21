@@ -94,8 +94,8 @@ describe('T-220 docx engine', () => {
       expect(capability.idempotency_key).toBe(`${capability.id}:declared`)
       expect(capability.tier_escalation).toEqual([{ trigger: 'path_outside_root', raise_to: 3 }])
     }
-    expect(docsDocxCreate.id).toBe('docs.docx_create')
-    expect(docsDocxEdit.id).toBe('docs.docx_edit')
+    expect(docsDocxCreate.id).toBe('docs.docx.create')
+    expect(docsDocxEdit.id).toBe('docs.docx.edit')
   })
 
   describe('Generated file opens cleanly in a validator', () => {
