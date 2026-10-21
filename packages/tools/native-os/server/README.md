@@ -14,6 +14,8 @@ T-101 audio lives in `src/groups/audio.ts`.
 
 T-102 display lives in `src/groups/display.ts`. `register` adds the three tier-1 capabilities: `native.display.set_brightness` (T0, T4), `native.display.night_shift` (T0, T4), and `native.display.set_mode` (T0). Brightness is read before it is written. An external monitor the bridge reports as DDC returns `E_UNSUPPORTED`. An unconfirmed mode change reverts after 15 seconds. `spaces: true` returns `E_UNSUPPORTED` with the ADR-0001 virtual-desktop explanation. Tests fake the bridge and do not change the real display, Spaces, or brightness.
 
+T-105 fills `groups/apps.ts` (launch, SIGTERM, SIGKILL, tile, focus, and the virtual-desktop limitation). `bindAppsBridge` attaches a helper session; until that helper implements the app methods, those calls return `E_UNSUPPORTED`. Virtual desktops do not call the helper.
+
 `spawnHelper` (`src/bridge.ts`) speaks the macOS helper's newline JSON protocol. Stderr is discarded. The parent environment is not passed through; tests set `OMNIS_PERMISSION_FIXTURE`.
 
 ## Audio (T-101)
@@ -47,3 +49,11 @@ case "audio.write_input_gain":
 ```
 
 `audio.read_output` `after` is `{volume, muted}`. `audio.list_devices` `after` is `{inputs, outputs, input_id, output_id}`. `audio.read_input_gain` `after` is `{gain, device_id}`. A failed write must leave the device unchanged.
+
+## Connectivity (T-103)
+
+`register` adds `native.net.wifi` (T0), `native.net.bluetooth` (T0, T4), `native.net.hotspot` (T4), `native.net.airplane` (T0), `native.input.tune` (T0, T4), and `native.storage.eject` (T0). Each is tier 1 with `dry_run` and an idempotency key. No closed-set escalation trigger applies, and an argument cannot lower the tier.
+
+Wi-Fi connect accepts only `{{cred:name}}`. The broker resolves it into the helper request. A raw password is `E_DENIED` and is not copied into the result, the error, or the log. Airplane mode turns Wi-Fi and Bluetooth off and restores the radios captured before the first on. A second on does not replace that snapshot. Cellular is `absent`. Eject lists blocking processes as pid and name and does not eject while any remain. Keyboard backlight without a public API returns `E_UNSUPPORTED` and does not write the other input settings. Hotspot always returns `E_UNSUPPORTED`: `Hotspot setup (UC-SYS-010): System Settings via GUI, grade C.`
+
+The default session does not spawn. Tests inject a fake session. This package still has no npm dependency on `@omnis/capability-spec` or `@omnis/shared`.
