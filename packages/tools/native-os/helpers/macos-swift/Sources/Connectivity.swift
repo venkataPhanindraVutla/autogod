@@ -7,16 +7,22 @@ import Darwin
 ///
 /// `connectivityDispatch` returns nil for any method this lane does not own, so the switch is untouched.
 ///
-/// Toolchain note: CoreWLAN, IOBluetooth and DiskArbitration are Objective-C or Foundation based. With
-/// the Command Line Tools toolchain that `bridge.test.ts` uses (`/usr/bin/swiftc -parse-as-library`, no
-/// Foundation overlay) any such import fails to compile with "redefinition of module 'SwiftBridging'".
-/// So this file links no framework beyond Darwin and drives the system command-line tools instead:
-/// networksetup, system_profiler, defaults, diskutil, lsof, and the optional third-party blueutil.
+/// Toolchain note: with the Command Line Tools toolchain that `bridge.test.ts` uses
+/// (`/usr/bin/swiftc -parse-as-library`, no Foundation overlay) a framework `import` fails to compile
+/// with "redefinition of module 'SwiftBridging'". So this file links no framework beyond Darwin.
+/// Joining a Wi-Fi network goes through CoreWLAN, loaded and driven by Runtime.swift's Objective-C
+/// runtime. Everything else drives the system command-line tools: networksetup (status, power),
+/// system_profiler, defaults, diskutil, lsof, and the optional third-party blueutil.
 /// Each live mechanism is isolated in one function below with the risk named in its comment.
 ///
-/// A Wi-Fi password is a request parameter only. It is never stored, logged, echoed, or put in an error.
+/// A Wi-Fi password is a request parameter only. It is held in memory, handed to CoreWLAN, and never
+/// stored, logged, echoed, put in an error, or put on any spawned command line.
 /// `OMNIS_CONNECTIVITY_FIXTURE` names a JSON file. When it is set the helper reads and writes that file
-/// and never touches a radio, a network, a disk, or the user's defaults.
+/// and never touches a radio, a network, a disk, or the user's defaults. If the file also has a
+/// `spawn_log` path, the helper instead runs the live code with two substitutions: every command is
+/// appended to that file as a JSON argv array and answered from the file's `commands` map (argv joined
+/// by single spaces, to stdout text) instead of being run, and the CoreWLAN join is simulated against
+/// the file's `wifi.networks`. Tests use it to assert that no spawned argv carries a secret.
 
 private let connMethods: Set<String> = [
   "net.wifi.status", "net.wifi.scan", "net.wifi.set_power", "net.wifi.connect", "net.wifi.disconnect",
@@ -55,9 +61,15 @@ func connectivityDispatch(method: String, params: [(String, JSON)], dryRun: Bool
     guard let fixture = FixtureBackend(path: String(cString: pointer)) else {
       return connError(dryRun: dryRun, code: "E_UNSUPPORTED", explanation: "connectivity fixture could not be read")
     }
-    backend = fixture
+    if let log = connText(fixture.state, "spawn_log") {
+      backend = LiveBackend(runner: connRecordingRunner(log: log, commands: fixture.state.field("commands")), join: { ssid, password in
+        fixture.wifiConnect(ssid: ssid, password: password)
+      })
+    } else {
+      backend = fixture
+    }
   } else {
-    backend = LiveBackend()
+    backend = LiveBackend(runner: connRun, join: coreWLANJoin)
   }
   return connHandle(backend, method: method, params: params, dryRun: dryRun)
 }
@@ -455,10 +467,20 @@ private final class FixtureBackend: ConnBackend {
 /// Set by `btDevices` as a side channel for the controller state; the helper handles one call at a time.
 private var btProfilerPower: Bool?
 
+private typealias ConnRunner = ([String], Int, Int32) -> ConnCommandResult
+private typealias WifiJoin = (String, String) -> ConnResult
+
 private struct LiveBackend: ConnBackend {
-  // Wi-Fi. Mechanism: networksetup (public, ships with macOS). CoreWLAN would be the API route but it
-  // cannot be compiled by the helper toolchain (see the file header). Risk: networksetup output text is
-  // not a stable interface, so every parse below fails closed to E_UNSUPPORTED.
+  let runner: ConnRunner
+  let join: WifiJoin
+
+  private func connRun(_ argv: [String], maxBytes: Int = 200_000, timeoutMs: Int32 = 10_000) -> ConnCommandResult {
+    runner(argv, maxBytes, timeoutMs)
+  }
+
+  // Wi-Fi status and power. Mechanism: networksetup (public, ships with macOS). Risk: networksetup output
+  // text is not a stable interface, so every parse below fails closed to E_UNSUPPORTED. No command here
+  // ever receives a password.
   private func wifiDevice() -> String? {
     let ports = connRun(["/usr/sbin/networksetup", "-listallhardwareports"])
     guard ports.status == 0 else { return nil }
@@ -558,16 +580,12 @@ private struct LiveBackend: ConnBackend {
     return out.status == 0 ? .ok(.null) : .fail("E_DENIED", "the Wi-Fi power change was refused")
   }
 
-  // Join. Mechanism: `networksetup -setairportnetwork`. Risk: the only CLI route takes the password as an
-  // argument, so it is visible to same-user `ps` for the duration of the call. The helper never logs it,
-  // never reads command output into a response (the tool prints the failure text itself), and the caller
-  // verifies by reading the SSID back. Replace with CoreWLAN associate once the toolchain allows it.
+  // Join. Mechanism: CoreWLAN `associateToNetwork:password:error:` (see `coreWLANJoin`). The password stays
+  // in this process's memory; no command line carries it. The caller reads the status back after the join.
   func wifiConnect(ssid: String, password: String) -> ConnResult {
     guard let device = wifiDevice(), let on = wifiPowerOn(device) else { return .fail("E_UNSUPPORTED", "Wi-Fi power could not be read") }
     guard on else { return .fail("E_DENIED", "Wi-Fi radio is off") }
-    _ = connRun(["/usr/sbin/networksetup", "-setairportnetwork", device, ssid, password], timeoutMs: 30_000)
-    if wifiSsid(device) == ssid { return .ok(.null) }
-    return .fail("E_DENIED", "the network was not joined")
+    return join(ssid, password)
   }
 
   // Leave. Mechanism: power-cycle the interface. No public CLI disassociates without removing the
@@ -983,6 +1001,52 @@ private func connError(dryRun: Bool, code: String, explanation: String, before: 
 
 private func connSchema(_ dryRun: Bool) -> JSON {
   connError(dryRun: dryRun, code: "E_UNSUPPORTED", explanation: "arguments do not match the schema")
+}
+
+// MARK: - CoreWLAN join
+
+/// The only live Wi-Fi association. CWWiFiClient.sharedWiFiClient -> interface -> find the network with
+/// scanForNetworksWithName:error: -> associateToNetwork:password:error:. Public API, no private symbol.
+/// RISK: macOS 14+ hides SSIDs and can refuse a scan or an association from a process without Location
+/// Services access (the helper is not an app bundle). Then the scan finds nothing and this returns
+/// E_UNSUPPORTED ("network not found"); a refused association is E_DENIED. Neither echoes an NSError
+/// description, which can carry the network name. The password lives only in the autoreleased NSString
+/// handed to CoreWLAN and in the caller's Swift String; it is never copied anywhere else.
+private func coreWLANJoin(ssid: String, password: String) -> ConnResult {
+  guard let oc = ObjCBridge.shared, Runtime.framework("CoreWLAN", lazy: true) != nil,
+        let clientClass = oc.cls("CWWiFiClient")
+  else { return .fail("E_UNSUPPORTED", "CoreWLAN is not available") }
+  let pool = oc.poolPush()
+  defer { oc.poolPop(pool) }
+  guard let client = oc.id(clientClass, "sharedWiFiClient"), let iface = oc.id(client, "interface") else {
+    return .fail("E_UNSUPPORTED", "this Mac has no Wi-Fi interface")
+  }
+  guard oc.bool(iface, "powerOn") else { return .fail("E_DENIED", "Wi-Fi radio is off") }
+  var scanError: RawPtr?
+  let found = withUnsafeMutablePointer(to: &scanError) { oc.id(iface, "scanForNetworksWithName:error:", oc.string(ssid), UnsafeMutableRawPointer($0)) }
+  guard let network = oc.id(found, "anyObject") else { return .fail("E_UNSUPPORTED", "the network was not found") }
+  var joinError: RawPtr?
+  let joined = withUnsafeMutablePointer(to: &joinError) {
+    oc.bool(iface, "associateToNetwork:password:error:", network, oc.string(password), UnsafeMutableRawPointer($0))
+  }
+  return joined ? .ok(.null) : .fail("E_DENIED", "the network refused the credential")
+}
+
+/// Test runner: appends each argv to `log` as one JSON array per line and answers from `commands`
+/// without running anything. An unlisted command answers status 127 with no output.
+private func connRecordingRunner(log: String, commands: JSON?) -> ConnRunner {
+  return { argv, _, _ in
+    let line = encodeJSON(.array(argv.map { JSON.string($0) })) + "\n"
+    let fd = log.withCString { open($0, O_WRONLY | O_CREAT | O_APPEND, 0o600) }
+    if fd >= 0 {
+      _ = Array(line.utf8).withUnsafeBytes { write(fd, $0.baseAddress!, $0.count) }
+      close(fd)
+    }
+    if let commands, let canned = connText(commands, argv.joined(separator: " ")) {
+      return ConnCommandResult(status: 0, stdout: canned)
+    }
+    return ConnCommandResult(status: 127, stdout: "")
+  }
 }
 
 // MARK: - Files and processes

@@ -141,62 +141,26 @@ private struct LiveAPIs {
   let automation: (String) -> ReadResult
 
   static func load() -> LiveAPIs? {
-    guard let objc = dlopen("/usr/lib/libobjc.A.dylib", RTLD_LAZY),
-      let applicationServices = dlopen(
-        "/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices",
-        RTLD_LAZY
-      ),
-      let coreGraphics = dlopen(
-        "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics",
-        RTLD_LAZY
-      ),
-      let avFoundation = dlopen(
-        "/System/Library/Frameworks/AVFoundation.framework/AVFoundation",
-        RTLD_LAZY
-      ),
-      let appleEvents = dlopen(
-        "/System/Library/Frameworks/CoreServices.framework/Frameworks/AE.framework/AE",
-        RTLD_LAZY
-      )
+    guard let oc = ObjCBridge.shared,
+      let applicationServices = Runtime.applicationServices,
+      let coreGraphics = Runtime.coreGraphics,
+      let avFoundation = Runtime.framework("AVFoundation", lazy: true),
+      let appleEvents = Runtime.open("/System/Library/Frameworks/CoreServices.framework/Frameworks/AE.framework/AE", lazy: true)
     else { return nil }
 
-    guard let trustedSym = dlsym(applicationServices, "AXIsProcessTrusted"),
-      let screenSym = dlsym(coreGraphics, "CGPreflightScreenCaptureAccess"),
-      let getClassSym = dlsym(objc, "objc_getClass"),
-      let selSym = dlsym(objc, "sel_registerName"),
-      let msgSym = dlsym(objc, "objc_msgSend"),
-      let mediaSym = dlsym(avFoundation, "AVMediaTypeAudio"),
-      let createSym = dlsym(appleEvents, "AECreateDesc"),
-      let determineSym = dlsym(appleEvents, "AEDeterminePermissionToAutomateTarget"),
-      let disposeSym = dlsym(appleEvents, "AEDisposeDesc")
+    guard let trustedFn = Runtime.symbol(applicationServices, "AXIsProcessTrusted", as: (@convention(c) () -> Bool).self),
+      let screenFn = Runtime.symbol(coreGraphics, "CGPreflightScreenCaptureAccess", as: (@convention(c) () -> Bool).self),
+      let media = Runtime.data(avFoundation, "AVMediaTypeAudio", as: RawPtr?.self) ?? nil,
+      let create = Runtime.symbol(appleEvents, "AECreateDesc", as: (@convention(c) (UInt32, UnsafeRawPointer?, Int, UnsafeMutableRawPointer) -> Int32).self),
+      let determine = Runtime.symbol(appleEvents, "AEDeterminePermissionToAutomateTarget", as: (@convention(c) (UnsafeRawPointer, UInt32, UInt32, UInt8) -> Int32).self),
+      let dispose = Runtime.symbol(appleEvents, "AEDisposeDesc", as: (@convention(c) (UnsafeMutableRawPointer) -> Int32).self),
+      let device = oc.cls("AVCaptureDevice")
     else { return nil }
-
-    let trustedFn = unsafeBitCast(trustedSym, to: (@convention(c) () -> Bool).self)
-    let screenFn = unsafeBitCast(screenSym, to: (@convention(c) () -> Bool).self)
-    let getClass = unsafeBitCast(getClassSym, to: (@convention(c) (UnsafePointer<CChar>) -> UnsafeMutableRawPointer?).self)
-    let register = unsafeBitCast(selSym, to: (@convention(c) (UnsafePointer<CChar>) -> UnsafeMutableRawPointer).self)
-    let send = unsafeBitCast(
-      msgSym,
-      to: (@convention(c) (UnsafeMutableRawPointer, UnsafeMutableRawPointer, UnsafeMutableRawPointer) -> Int).self
-    )
-    let create = unsafeBitCast(
-      createSym,
-      to: (@convention(c) (UInt32, UnsafeRawPointer?, Int, UnsafeMutableRawPointer) -> Int32).self
-    )
-    let determine = unsafeBitCast(
-      determineSym,
-      to: (@convention(c) (UnsafeRawPointer, UInt32, UInt32, UInt8) -> Int32).self
-    )
-    let dispose = unsafeBitCast(disposeSym, to: (@convention(c) (UnsafeMutableRawPointer) -> Int32).self)
-
-    guard let device = getClass("AVCaptureDevice") else { return nil }
-    let selector = register("authorizationStatusForMediaType:")
-    let media = mediaSym.load(as: UnsafeMutableRawPointer.self)
 
     return LiveAPIs(
       trusted: trustedFn,
       screen: screenFn,
-      microphoneStatus: { send(device, selector, media) },
+      microphoneStatus: { oc.intId(device, "authorizationStatusForMediaType:", media) },
       automation: { bundleId in
         automate(bundleId, create: create, determine: determine, dispose: dispose)
       }

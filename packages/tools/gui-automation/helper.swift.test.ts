@@ -32,7 +32,7 @@ beforeAll(async () => {
 /**
  * Compiles every file in Sources/ (Bridge.swift hook included), cached per source hash in the OS
  * temp dir. Reading by path is allowed; importing another tool is not, so this mirrors the
- * native-os test helper instead of importing it. No `-D GUI_LIVE`: frameworks do not build here.
+ * native-os test helper instead of importing it. The live backend is compiled in with no flag; tests only ever run it behind a fixture.
  */
 async function buildRealHelper(): Promise<string> {
   const files = readdirSync(sources).filter((n) => n.endsWith('.swift')).sort().map((n) => path.join(sources, n))
@@ -123,9 +123,13 @@ describe('T-230 GUI.swift fixture dispatch', () => {
     expect(result.error?.code).toBe('E_DENIED')
   })
 
-  it('failure path: without a fixture the non-framework build says E_UNSUPPORTED, not success', () => {
-    const result = ask('gui.vision.click', { x: '1', y: '1' }, false, {})
+  it('failure path: with no GUI fixture the live path runs its permission gate first (permission fixture denies, nothing is posted)', () => {
+    writeFileSync(
+      path.join(work, 'perm-denied.json'),
+      JSON.stringify({ accessibility: 'denied', screen_recording: 'denied', microphone: 'denied', automation: 'denied' }),
+    )
+    const result = ask('gui.vision.click', { x: '1', y: '1' }, false, { OMNIS_PERMISSION_FIXTURE: path.join(work, 'perm-denied.json') })
     expect(result.ok).toBe(false)
-    expect(result.error).toEqual({ code: 'E_UNSUPPORTED', explanation: 'requires the framework build (follow-up task)' })
+    expect(result.error).toEqual({ code: 'E_DENIED', explanation: 'Accessibility permission is not granted' })
   })
 })

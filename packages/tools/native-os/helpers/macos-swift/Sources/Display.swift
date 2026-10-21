@@ -6,8 +6,8 @@ import Darwin
 ///   if let result = displayDispatch(method: method, params: params, dryRun: dryRun) { return result }
 ///
 /// Links nothing. CoreGraphics, CoreFoundation, IOKit, DisplayServices and CoreBrightness are
-/// opened with dlopen and called through dlsym, like the other helper files (a plain `import`
-/// of a system framework does not compile with some Command Line Tools installs).
+/// opened through Runtime.swift, like the other helper files (a plain `import` of a system
+/// framework does not compile with some Command Line Tools installs).
 ///
 /// Mechanisms:
 /// - Built-in brightness: DisplayServices (private, see `displayServicesBrightness`).
@@ -389,21 +389,15 @@ private final class FixtureDisplay: DisplayBackend {
   }
 }
 
-// MARK: Live backend (dlopen)
+// MARK: Live backend (Runtime.swift)
 
 private typealias Raw = UnsafeRawPointer
 
-private func symbol<T>(_ handle: UnsafeMutableRawPointer?, _ name: String, as type: T.Type) -> T? {
-  guard let handle, let found = dlsym(handle, name) else { return nil }
-  return unsafeBitCast(found, to: type)
-}
-
-private let coreGraphics = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_NOW)
-private let coreFoundation = dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", RTLD_NOW)
-private let ioKit = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW)
+private let coreGraphics = Runtime.coreGraphics
+private let ioKit = Runtime.ioKit
 
 private func onlineDisplays() -> [UInt32] {
-  guard let list = symbol(coreGraphics, "CGGetOnlineDisplayList", as: (@convention(c) (UInt32, UnsafeMutablePointer<UInt32>?, UnsafeMutablePointer<UInt32>) -> Int32).self)
+  guard let list = Runtime.symbol(coreGraphics, "CGGetOnlineDisplayList", as: (@convention(c) (UInt32, UnsafeMutablePointer<UInt32>?, UnsafeMutablePointer<UInt32>) -> Int32).self)
   else { return [] }
   var ids = [UInt32](repeating: 0, count: 16)
   var count: UInt32 = 0
@@ -412,7 +406,7 @@ private func onlineDisplays() -> [UInt32] {
 }
 
 private func isBuiltin(_ display: UInt32) -> Bool {
-  guard let builtin = symbol(coreGraphics, "CGDisplayIsBuiltin", as: (@convention(c) (UInt32) -> UInt32).self) else { return false }
+  guard let builtin = Runtime.symbol(coreGraphics, "CGDisplayIsBuiltin", as: (@convention(c) (UInt32) -> UInt32).self) else { return false }
   return builtin(display) != 0
 }
 
@@ -433,12 +427,12 @@ private final class LiveDisplay: DisplayBackend {
   /// release. Every symbol is resolved at runtime, so a missing one degrades to E_UNSUPPORTED
   /// instead of a launch failure.
   private func displayServicesBrightness(_ display: UInt32, set: Float?) -> Float? {
-    let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_NOW)
+    let handle = Runtime.privateFramework("DisplayServices")
     if let set {
-      guard let writer = symbol(handle, "DisplayServicesSetBrightness", as: (@convention(c) (UInt32, Float) -> Int32).self),
+      guard let writer = Runtime.symbol(handle, "DisplayServicesSetBrightness", as: (@convention(c) (UInt32, Float) -> Int32).self),
             writer(display, set) == 0 else { return nil }
     }
-    guard let reader = symbol(handle, "DisplayServicesGetBrightness", as: (@convention(c) (UInt32, UnsafeMutablePointer<Float>) -> Int32).self)
+    guard let reader = Runtime.symbol(handle, "DisplayServicesGetBrightness", as: (@convention(c) (UInt32, UnsafeMutablePointer<Float>) -> Int32).self)
     else { return nil }
     var value: Float = 0
     return reader(display, &value) == 0 ? value : nil
@@ -479,20 +473,18 @@ private final class LiveDisplay: DisplayBackend {
   /// docks that drop DDC return nil, which the caller reports as the DDC limitation.
   /// VCP 0x10 is luminance. A set scales the percent by the monitor's reported maximum.
   private func ddcBrightness(_ display: UInt32, set: Int?) -> Int? {
-    guard let matching = symbol(ioKit, "IOServiceMatching", as: (@convention(c) (UnsafePointer<CChar>) -> UnsafeMutableRawPointer?).self),
-          let services = symbol(ioKit, "IOServiceGetMatchingServices", as: (@convention(c) (UInt32, UnsafeMutableRawPointer?, UnsafeMutablePointer<UInt32>) -> Int32).self),
-          let next = symbol(ioKit, "IOIteratorNext", as: (@convention(c) (UInt32) -> UInt32).self),
-          let release = symbol(ioKit, "IOObjectRelease", as: (@convention(c) (UInt32) -> Int32).self),
-          let property = symbol(ioKit, "IORegistryEntryCreateCFProperty", as: (@convention(c) (UInt32, Raw, Raw?, UInt32) -> Raw?).self),
-          let createAV = symbol(ioKit, "IOAVServiceCreateWithService", as: (@convention(c) (Raw?, UInt32) -> Raw?).self),
-          let readI2C = symbol(ioKit, "IOAVServiceReadI2C", as: (@convention(c) (Raw, UInt32, UInt32, UnsafeMutableRawPointer, UInt32) -> Int32).self),
-          let writeI2C = symbol(ioKit, "IOAVServiceWriteI2C", as: (@convention(c) (Raw, UInt32, UInt32, UnsafeRawPointer, UInt32) -> Int32).self),
-          let makeString = symbol(coreFoundation, "CFStringCreateWithCString", as: (@convention(c) (Raw?, UnsafePointer<CChar>, UInt32) -> Raw?).self),
-          let cString = symbol(coreFoundation, "CFStringGetCString", as: (@convention(c) (Raw, UnsafeMutablePointer<CChar>, Int, UInt32) -> UInt8).self),
-          let cfRelease = symbol(coreFoundation, "CFRelease", as: (@convention(c) (Raw) -> Void).self),
-          let dict = matching("DCPAVServiceProxy"), let key = makeString(nil, "Location", 0x0800_0100)
+    guard let matching = Runtime.symbol(ioKit, "IOServiceMatching", as: (@convention(c) (UnsafePointer<CChar>) -> UnsafeMutableRawPointer?).self),
+          let services = Runtime.symbol(ioKit, "IOServiceGetMatchingServices", as: (@convention(c) (UInt32, UnsafeMutableRawPointer?, UnsafeMutablePointer<UInt32>) -> Int32).self),
+          let next = Runtime.symbol(ioKit, "IOIteratorNext", as: (@convention(c) (UInt32) -> UInt32).self),
+          let release = Runtime.symbol(ioKit, "IOObjectRelease", as: (@convention(c) (UInt32) -> Int32).self),
+          let property = Runtime.symbol(ioKit, "IORegistryEntryCreateCFProperty", as: (@convention(c) (UInt32, Raw, Raw?, UInt32) -> Raw?).self),
+          let createAV = Runtime.symbol(ioKit, "IOAVServiceCreateWithService", as: (@convention(c) (Raw?, UInt32) -> Raw?).self),
+          let readI2C = Runtime.symbol(ioKit, "IOAVServiceReadI2C", as: (@convention(c) (Raw, UInt32, UInt32, UnsafeMutableRawPointer, UInt32) -> Int32).self),
+          let writeI2C = Runtime.symbol(ioKit, "IOAVServiceWriteI2C", as: (@convention(c) (Raw, UInt32, UInt32, UnsafeRawPointer, UInt32) -> Int32).self),
+          let cf = CF.shared,
+          let dict = matching("DCPAVServiceProxy"), let key = cf.string("Location")
     else { return nil }
-    defer { cfRelease(key) }
+    defer { cf.release(key) }
     let externals = onlineDisplays().filter { !isBuiltin($0) }
     guard let ordinal = externals.firstIndex(of: display) else { return nil }
     var iterator: UInt32 = 0
@@ -502,9 +494,9 @@ private final class LiveDisplay: DisplayBackend {
     while case let entry = next(iterator), entry != 0 {
       defer { _ = release(entry) }
       guard let location = property(entry, key, nil, 0) else { continue }
-      var buffer = [CChar](repeating: 0, count: 32)
-      let isExternal = cString(location, &buffer, 32, 0x0800_0100) != 0 && String(cString: buffer) == "External"
-      cfRelease(location)
+      let owned = UnsafeMutableRawPointer(mutating: location)
+      let isExternal = cf.text(owned) == "External"
+      cf.release(owned)
       if isExternal, let service = createAV(nil, entry) { found.append(service) }
     }
     guard ordinal < found.count else { return nil }
@@ -543,18 +535,12 @@ private final class LiveDisplay: DisplayBackend {
   /// piece returns nil and surfaces as E_UNSUPPORTED rather than a crash.
   /// Layout used: BOOL active@0, BOOL enabled@1, BOOL sunSchedulePermitted@2, int mode@4
   /// (0 off, 1 sunset, 2 custom), from {hour@8,minute@12}, to {hour@16,minute@20}.
-  private func nightShiftClient() -> (client: Raw, send: Raw, select: (String) -> Raw)? {
-    guard dlopen("/System/Library/PrivateFrameworks/CoreBrightness.framework/CoreBrightness", RTLD_NOW) != nil,
-          let getClass = symbol(UnsafeMutableRawPointer(bitPattern: -2), "objc_getClass", as: (@convention(c) (UnsafePointer<CChar>) -> Raw?).self),
-          let register = symbol(UnsafeMutableRawPointer(bitPattern: -2), "sel_registerName", as: (@convention(c) (UnsafePointer<CChar>) -> Raw).self),
-          let sendRaw = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "objc_msgSend"),
-          let cls = getClass("CBBlueLightClient")
+  private func nightShiftClient() -> (client: RawPtr, oc: ObjCBridge)? {
+    guard Runtime.privateFramework("CoreBrightness") != nil, let oc = ObjCBridge.shared,
+          let cls = oc.cls("CBBlueLightClient"),
+          let client = oc.id(oc.id(cls, "alloc"), "init")
     else { return nil }
-    let send = UnsafeRawPointer(sendRaw)
-    typealias Make = @convention(c) (Raw, Raw) -> Raw?
-    let make = unsafeBitCast(send, to: Make.self)
-    guard let allocated = make(cls, register("alloc")), let client = make(allocated, register("init")) else { return nil }
-    return (client, send, { name in register(name) })
+    return (client, oc)
   }
 
   func readNight() -> DV<Night> {
@@ -563,7 +549,7 @@ private final class LiveDisplay: DisplayBackend {
     let status = UnsafeMutableRawPointer.allocate(byteCount: 64, alignment: 8)
     defer { status.deallocate() }
     memset(status, 0, 64)
-    guard unsafeBitCast(api.send, to: GetStatus.self)(api.client, api.select("getBlueLightStatus:"), status) != 0 else {
+    guard api.oc.raw(GetStatus.self)(api.client, api.oc.sel("getBlueLightStatus:"), status) != 0 else {
       return .fail("E_UNSUPPORTED", "Night Shift is not available on this Mac")
     }
     let enabled = status.load(fromByteOffset: 1, as: UInt8.self) != 0
@@ -585,13 +571,13 @@ private final class LiveDisplay: DisplayBackend {
     typealias SetSchedule = @convention(c) (Raw, Raw, UnsafeRawPointer) -> UInt8
     if plan.schedule == "custom", let start = plan.start, let end = plan.end {
       var times: [Int32] = [Int32(start.prefix(2)) ?? 0, Int32(start.suffix(2)) ?? 0, Int32(end.prefix(2)) ?? 0, Int32(end.suffix(2)) ?? 0]
-      guard unsafeBitCast(api.send, to: SetSchedule.self)(api.client, api.select("setSchedule:"), &times) != 0 else {
+      guard api.oc.raw(SetSchedule.self)(api.client, api.oc.sel("setSchedule:"), &times) != 0 else {
         return .fail("E_DENIED", "Night Shift change was denied")
       }
     }
     let mode: Int32 = plan.schedule == "sunset" ? 1 : plan.schedule == "custom" ? 2 : 0
-    guard unsafeBitCast(api.send, to: SetMode.self)(api.client, api.select("setMode:"), mode) != 0,
-          unsafeBitCast(api.send, to: SetBool.self)(api.client, api.select("setEnabled:"), plan.enabled) != 0
+    guard api.oc.raw(SetMode.self)(api.client, api.oc.sel("setMode:"), mode) != 0,
+          api.oc.raw(SetBool.self)(api.client, api.oc.sel("setEnabled:"), plan.enabled) != 0
     else { return .fail("E_DENIED", "Night Shift change was denied") }
     return readNight()
   }
@@ -599,39 +585,39 @@ private final class LiveDisplay: DisplayBackend {
   // MARK: modes
 
   private func currentMode(_ display: UInt32) -> Raw? {
-    symbol(coreGraphics, "CGDisplayCopyDisplayMode", as: (@convention(c) (UInt32) -> Raw?).self)?(display)
+    Runtime.symbol(coreGraphics, "CGDisplayCopyDisplayMode", as: (@convention(c) (UInt32) -> Raw?).self)?(display)
   }
 
   private func geometry(of mode: Raw) -> (width: Int, height: Int, hz: Int)? {
-    guard let width = symbol(coreGraphics, "CGDisplayModeGetWidth", as: (@convention(c) (Raw) -> Int).self),
-          let height = symbol(coreGraphics, "CGDisplayModeGetHeight", as: (@convention(c) (Raw) -> Int).self),
-          let rate = symbol(coreGraphics, "CGDisplayModeGetRefreshRate", as: (@convention(c) (Raw) -> Double).self)
+    guard let width = Runtime.symbol(coreGraphics, "CGDisplayModeGetWidth", as: (@convention(c) (Raw) -> Int).self),
+          let height = Runtime.symbol(coreGraphics, "CGDisplayModeGetHeight", as: (@convention(c) (Raw) -> Int).self),
+          let rate = Runtime.symbol(coreGraphics, "CGDisplayModeGetRefreshRate", as: (@convention(c) (Raw) -> Double).self)
     else { return nil }
     let hz = Int(rate(mode).rounded())
     return (width(mode), height(mode), hz == 0 ? 60 : hz)
   }
 
   private func allModes(_ display: UInt32) -> [Raw] {
-    guard let copy = symbol(coreGraphics, "CGDisplayCopyAllDisplayModes", as: (@convention(c) (UInt32, Raw?) -> Raw?).self),
-          let count = symbol(coreFoundation, "CFArrayGetCount", as: (@convention(c) (Raw) -> Int).self),
-          let at = symbol(coreFoundation, "CFArrayGetValueAtIndex", as: (@convention(c) (Raw, Int) -> Raw?).self),
-          let usable = symbol(coreGraphics, "CGDisplayModeIsUsableForDesktopGUI", as: (@convention(c) (Raw) -> Bool).self),
+    guard let copy = Runtime.symbol(coreGraphics, "CGDisplayCopyAllDisplayModes", as: (@convention(c) (UInt32, Raw?) -> Raw?).self),
+          let cf = CF.shared,
+          let usable = Runtime.symbol(coreGraphics, "CGDisplayModeIsUsableForDesktopGUI", as: (@convention(c) (Raw) -> Bool).self),
           let array = copy(display, nil)
     else { return [] }
     var out: [Raw] = []
-    for index in 0..<count(array) {
-      if let mode = at(array, index), usable(mode) { out.append(mode) }
+    let list = UnsafeMutableRawPointer(mutating: array)
+    for index in 0..<cf.arrayCount(list) {
+      if let mode = cf.arrayAt(list, index), usable(mode) { out.append(mode) }
     }
     return out
   }
 
   private func arrangement(_ display: UInt32) -> String {
-    guard let mirrored = symbol(coreGraphics, "CGDisplayIsInMirrorSet", as: (@convention(c) (UInt32) -> UInt32).self) else { return "extend" }
+    guard let mirrored = Runtime.symbol(coreGraphics, "CGDisplayIsInMirrorSet", as: (@convention(c) (UInt32) -> UInt32).self) else { return "extend" }
     return onlineDisplays().contains { mirrored($0) != 0 } ? "mirror" : "extend"
   }
 
   private func rotation(_ display: UInt32) -> Int {
-    guard let rotate = symbol(coreGraphics, "CGDisplayRotation", as: (@convention(c) (UInt32) -> Double).self) else { return 0 }
+    guard let rotate = Runtime.symbol(coreGraphics, "CGDisplayRotation", as: (@convention(c) (UInt32) -> Double).self) else { return 0 }
     let degrees = Int(rotate(display).rounded())
     return [0, 90, 180, 270].contains(degrees) ? degrees : 0
   }
@@ -658,11 +644,11 @@ private final class LiveDisplay: DisplayBackend {
     if want.rotation != before.geometry.rotation || want.arrangement == "secondary_only" {
       return .fail("E_UNSUPPORTED", modeExplanation)
     }
-    guard let begin = symbol(coreGraphics, "CGBeginDisplayConfiguration", as: (@convention(c) (UnsafeMutablePointer<UnsafeMutableRawPointer?>) -> Int32).self),
-          let configure = symbol(coreGraphics, "CGConfigureDisplayWithDisplayMode", as: (@convention(c) (UnsafeMutableRawPointer?, UInt32, Raw, Raw?) -> Int32).self),
-          let mirror = symbol(coreGraphics, "CGConfigureDisplayMirrorOfDisplay", as: (@convention(c) (UnsafeMutableRawPointer?, UInt32, UInt32) -> Int32).self),
-          let complete = symbol(coreGraphics, "CGCompleteDisplayConfiguration", as: (@convention(c) (UnsafeMutableRawPointer?, UInt32) -> Int32).self),
-          let cancel = symbol(coreGraphics, "CGCancelDisplayConfiguration", as: (@convention(c) (UnsafeMutableRawPointer?) -> Int32).self)
+    guard let begin = Runtime.symbol(coreGraphics, "CGBeginDisplayConfiguration", as: (@convention(c) (UnsafeMutablePointer<UnsafeMutableRawPointer?>) -> Int32).self),
+          let configure = Runtime.symbol(coreGraphics, "CGConfigureDisplayWithDisplayMode", as: (@convention(c) (UnsafeMutableRawPointer?, UInt32, Raw, Raw?) -> Int32).self),
+          let mirror = Runtime.symbol(coreGraphics, "CGConfigureDisplayMirrorOfDisplay", as: (@convention(c) (UnsafeMutableRawPointer?, UInt32, UInt32) -> Int32).self),
+          let complete = Runtime.symbol(coreGraphics, "CGCompleteDisplayConfiguration", as: (@convention(c) (UnsafeMutableRawPointer?, UInt32) -> Int32).self),
+          let cancel = Runtime.symbol(coreGraphics, "CGCancelDisplayConfiguration", as: (@convention(c) (UnsafeMutableRawPointer?) -> Int32).self)
     else { return .fail("E_UNSUPPORTED", modeExplanation) }
     var chosen: Raw?
     for mode in allModes(display) {

@@ -8,7 +8,7 @@
 
 The helper is a separate process. The tool server talks to it over stdin/stdout, one JSON object per line. This is not MCP; MCP stops at the tool server (`@omnis/shared`). The helper binary is `omnis-macos-helper`.
 
-It links only libSystem. Permission reads go through the C entry points so the build does not need the Foundation Swift overlay, and so the probe cannot prompt:
+It links only libSystem. Every framework is opened and every symbol resolved in one file, `Sources/Runtime.swift` (see "Runtime layer" below). Permission reads go through the C entry points so the build does not need the Foundation Swift overlay, and so the probe cannot prompt:
 
 | Permission | Read | Not called |
 |---|---|---|
@@ -40,6 +40,34 @@ Live mappings, when `OMNIS_PERMISSION_FIXTURE` is unset:
 
 A bad line, an unknown method, or a value that is not one of the four states is `E_UNSUPPORTED`. The explanation does not include the request body. Stdout is only response lines. The process does not log.
 
+## Runtime layer (`Sources/Runtime.swift`)
+
+The Command Line Tools on this machine cannot compile any file that does `import Foundation` ("redefinition of module 'SwiftBridging'"), so no group imports a framework. `Runtime.swift` is the only file that calls `dlopen`, `dlsym` or `objc_msgSend` (a static test, `helper-runtime.test.ts`, enforces it):
+
+| Piece | What it gives the groups |
+|---|---|
+| `Runtime` | `open`, `framework`, `privateFramework`, typed `symbol` and `data` lookups; shared handles for CoreFoundation, CoreGraphics, IOKit, ApplicationServices |
+| `ObjCBridge` | libobjc class, selector and typed `objc_msgSend` calls, autorelease pools (Apps, Utilities, Display night shift, Permissions microphone, Connectivity CoreWLAN, GUI) |
+| `CF` | CFString, CFArray, CFBoolean, CFNumber, CFData, CFRelease, run loop pumping |
+| `AXRuntime` | public AXUIElement calls (Apps windows, GUI element tree) |
+| `CGRuntime` | CGEvent posting, HID input counters, main display size, `CGWindowListCreateImage` plus ImageIO PNG encode (arm64 only) |
+
+Frameworks loaded: CoreFoundation, CoreGraphics, IOKit, ApplicationServices, AppKit (lazy), EventKit (lazy), CoreAudio, CoreWLAN (lazy, Wi-Fi join only), ImageIO (lazy), AVFoundation (lazy), the AE framework under CoreServices (lazy), and the private DisplayServices and CoreBrightness.
+
+Private APIs, each in one function with a `RISK` comment: `_AXUIElementGetWindow` (`axWindowNumber`, Runtime.swift), DisplayServices brightness (`displayServicesBrightness`), IOAVService DDC (`ddcBrightness`), CBBlueLightClient (`nightShiftClient`), all in Display.swift except the first. A missing symbol returns `E_UNSUPPORTED`.
+
+### Wi-Fi join and the password
+
+`net.wifi.connect` associates through CoreWLAN: `CWWiFiClient.sharedWiFiClient` -> `interface` -> `scanForNetworksWithName:error:` -> `associateToNetwork:password:error:` (`coreWLANJoin` in Connectivity.swift). The password arrives as a JSON param on the helper's stdin, is held in memory, and goes to CoreWLAN. It is on no command line: `networksetup -setairportnetwork` is gone. Status and power still use `networksetup` with no secret. Risk: macOS 14+ can hide SSIDs from a process without Location Services access, which makes the scan find nothing (`E_UNSUPPORTED`, "the network was not found").
+
+Test seam: a connectivity fixture with `spawn_log` and `commands` makes the live Wi-Fi code record every would-be command (argv, one JSON array per line) and answer from canned text instead of running it; the join is simulated against `wifi.networks`. `helper-wifi-join.test.ts` uses it to prove no argv holds the password.
+
+Manual live check for join (changes the real network): `printf '%s\n' '{"id":"1","method":"net.wifi.connect","params":{"ssid":"<ssid>","password":"<psk>"}}' | omnis-macos-helper`, while a second shell runs `while true; do ps -axww -o args= | grep -F -- '<psk>' | grep -v grep; done` (nothing should print), then confirm `net.wifi.status` reports the SSID.
+
+## Build state: no Package.swift
+
+A `Package.swift` is not possible on this toolchain: `swift build` and `swift test` need `import Foundation`/XCTest, which the installed Command Line Tools cannot compile. The state is documented here instead of adding a manifest that cannot build. To enable it, the user must repair the Command Line Tools (`sudo rm -rf /Library/Developer/CommandLineTools && xcode-select --install`) or install Xcode, then add a `Package.swift` so `swift test` runs `Tests/`. Until then every build and test uses `/usr/bin/swiftc -parse-as-library`, as `test-helper-binary.ts` does.
+
 ## Tests
 
 In-process checks (no TCC calls). The fixture file is what `OMNIS_PERMISSION_FIXTURE` points at; tests pass the parsed states in directly as well.
@@ -47,7 +75,7 @@ In-process checks (no TCC calls). The fixture file is what `OMNIS_PERMISSION_FIX
 ```sh
 cd packages/tools/native-os/helpers/macos-swift
 /usr/bin/swiftc -parse-as-library -o "$TMPDIR/omnis-bridge-tests" \
-  Sources/JSON.swift Sources/Permissions.swift Sources/Bridge.swift Tests/BridgeTests.swift
+  $(ls Sources/*.swift | grep -v Main.swift) Tests/BridgeTests.swift
 "$TMPDIR/omnis-bridge-tests"
 ```
 
@@ -59,8 +87,7 @@ Unset `OMNIS_PERMISSION_FIXTURE`. This reads the real grants and does not prompt
 
 ```sh
 cd packages/tools/native-os/helpers/macos-swift
-/usr/bin/swiftc -parse-as-library -o "$TMPDIR/omnis-macos-helper" \
-  Sources/JSON.swift Sources/Permissions.swift Sources/Bridge.swift Sources/Main.swift
+/usr/bin/swiftc -parse-as-library -o "$TMPDIR/omnis-macos-helper" Sources/*.swift
 printf '%s\n' '{"id":"1","method":"permissions.probe"}' | "$TMPDIR/omnis-macos-helper"
 printf '%s\n' '{"id":"2","method":"permissions.probe","params":{"target_bundle_id":"com.apple.finder"}}' | "$TMPDIR/omnis-macos-helper"
 ```

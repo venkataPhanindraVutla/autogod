@@ -3,8 +3,8 @@ import Darwin
 /// Bridge.swift owns the dispatch switch. The integrator adds, in its `default:` branch:
 ///   if let owned = utilitiesDispatch(method: method, params: params, dryRun: dryRun) { return owned }
 /// Methods: utilities.calendar.{query,create,update,remove}, utilities.clipboard.{read,write},
-/// utilities.notify.{post,list,focus}. Depends on Apps.swift (ObjCBridge, helperRunCommand,
-/// readFileBytes). Frameworks (EventKit, AppKit) are loaded with dlopen, never linked.
+/// utilities.notify.{post,list,focus}. Depends on Runtime.swift (ObjCBridge) and Apps.swift (helperRunCommand,
+/// readFileBytes). Frameworks (EventKit, AppKit) are loaded through Runtime.swift, never linked.
 ///
 /// Mechanisms and risks:
 /// - Calendar and Reminders: EventKit through the Objective-C runtime. Access is read with
@@ -636,7 +636,8 @@ final class LiveUtilities: UtilBackend {
 
   private static func load() -> LiveUtilities? {
     guard let oc = ObjCBridge.shared,
-      dlopen("/System/Library/Frameworks/EventKit.framework/EventKit", RTLD_LAZY) != nil,
+      Runtime.framework("EventKit", lazy: true) != nil,
+      Runtime.framework("AppKit", lazy: true) != nil,
       oc.cls("EKEventStore") != nil, oc.cls("NSPasteboard") != nil
     else { return nil }
     return LiveUtilities(oc: oc)
