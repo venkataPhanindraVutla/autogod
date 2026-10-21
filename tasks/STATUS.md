@@ -20,7 +20,7 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-013 | [Stub tools and end-to-end demo](phase-0-foundations/T-013-stub-tools-and-end-to-end-demo.md) | Phase 0 — Foundations | T-002, T-003, T-004, T-005, T-006, T-007, T-008 | Done |
 | T-014 | [Shell UI skeleton on mocks](phase-0-foundations/T-014-shell-ui-skeleton-on-mocks.md) | Phase 0 — Foundations | T-000 | Done |
 | T-015 | [Evals skeleton](phase-0-foundations/T-015-evals-skeleton.md) | Phase 0 — Foundations | T-008 | Done |
-| T-016 | [Taint in the execution path](phase-2-web-comms-docs/T-016-taint-in-the-execution-path.md) | Phase 2 — Web, comms, docs, GUI fallback | T-007, T-010, T-013 | Ready |
+| T-016 | [Taint in the execution path](phase-2-web-comms-docs/T-016-taint-in-the-execution-path.md) | Phase 2 — Web, comms, docs, GUI fallback | T-007, T-010, T-013 | Done |
 | T-017 | [Tool server manifest and launcher](phase-2-web-comms-docs/T-017-tool-server-manifest-and-launcher.md) | Phase 2 — Web, comms, docs, GUI fallback | T-002, T-003, T-009, T-012 | Ready |
 | T-018 | [Capability id conformance](phase-2-web-comms-docs/T-018-capability-id-conformance.md) | Phase 2 — Web, comms, docs, GUI fallback | ADR-0005 amendment 1 | Done |
 | T-100 | [Swift helper scaffold and bridge](phase-1-macos-core/T-100-swift-helper-scaffold-and-bridge.md) | Phase 1 — macOS core | T-002 | Done |
@@ -30,8 +30,8 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-104 | [Native power and diagnostics](phase-1-macos-core/T-104-native-power-and-diagnostics.md) | Phase 1 — macOS core | T-100 | Done |
 | T-105 | [Native apps and windows](phase-1-macos-core/T-105-native-apps-and-windows.md) | Phase 1 — macOS core | T-100 | Done |
 | T-106 | [Live native helper wiring](phase-1-macos-core/T-106-live-native-helper-wiring.md) | Phase 1 — macOS core | T-100, T-101, T-102, T-103, T-104, T-105, T-130 | Done |
-| T-107 | [Swift runtime consolidation and secure Wi-Fi join](phase-1-macos-core/T-107-swift-runtime-consolidation.md) | Phase 1 — macOS core | T-106, T-230 | Ready |
-| T-108 | [Keychain backend](phase-1-macos-core/T-108-keychain-backend.md) | Phase 1 — macOS core | T-011, T-107, T-210 | Ready (wave 2) |
+| T-107 | [Swift runtime consolidation and secure Wi-Fi join](phase-1-macos-core/T-107-swift-runtime-consolidation.md) | Phase 1 — macOS core | T-106, T-230 | Done |
+| T-108 | [Keychain backend](phase-1-macos-core/T-108-keychain-backend.md) | Phase 1 — macOS core | T-011, T-107, T-210 | In progress (B10 wave 2) |
 | T-110 | [Files search](phase-1-macos-core/T-110-files-search.md) | Phase 1 — macOS core | T-002 | Done |
 | T-111 | [Files CRUD and rename](phase-1-macos-core/T-111-files-crud-and-rename.md) | Phase 1 — macOS core | T-002 | Done |
 | T-112 | [Archive and conversion](phase-1-macos-core/T-112-archive-and-conversion.md) | Phase 1 — macOS core | T-002 | Done |
@@ -47,17 +47,17 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-131 | [Specialist agents: System, Files, Dev](phase-1-macos-core/T-131-specialist-agents-system-files-dev.md) | Phase 1 — macOS core | T-008, T-009 | Done |
 | T-132 | [Phase-1 golden suites and traceability](phase-1-macos-core/T-132-phase-1-golden-suites-and-traceability.md) | Phase 1 — macOS core | T-015 | Done |
 | T-200 | [Agent browser](phase-2-web-comms-docs/T-200-agent-browser.md) | Phase 2 — Web, comms, docs, GUI fallback | T-002 | Done |
-| T-201 | [Browser extension and native messaging](phase-2-web-comms-docs/T-201-browser-extension-and-native-messaging.md) | Phase 2 — Web, comms, docs, GUI fallback | T-200 | Ready (after T-018) |
-| T-202 | [Extraction and human takeover](phase-2-web-comms-docs/T-202-extraction-and-human-takeover.md) | Phase 2 — Web, comms, docs, GUI fallback | T-200, T-014 | Ready (after T-018) |
+| T-201 | [Browser extension and native messaging](phase-2-web-comms-docs/T-201-browser-extension-and-native-messaging.md) | Phase 2 — Web, comms, docs, GUI fallback | T-200 | In progress (B10 wave 2) |
+| T-202 | [Extraction and human takeover](phase-2-web-comms-docs/T-202-extraction-and-human-takeover.md) | Phase 2 — Web, comms, docs, GUI fallback | T-200, T-014 | In progress (B10 wave 2) |
 | T-210 | [Connector gateway and OAuth](phase-2-web-comms-docs/T-210-connector-gateway-and-oauth.md) | Phase 2 — Web, comms, docs, GUI fallback | T-011 | Done |
-| T-211 | [Email connectors](phase-2-web-comms-docs/T-211-email-connectors.md) | Phase 2 — Web, comms, docs, GUI fallback | T-210 | Ready (after T-018) |
-| T-212 | [Slack and Teams](phase-2-web-comms-docs/T-212-slack-and-teams.md) | Phase 2 — Web, comms, docs, GUI fallback | T-210 | Ready (after T-018) |
-| T-213 | [Meetings](phase-2-web-comms-docs/T-213-meetings.md) | Phase 2 — Web, comms, docs, GUI fallback | T-230 | Ready (after T-018) |
+| T-211 | [Email connectors](phase-2-web-comms-docs/T-211-email-connectors.md) | Phase 2 — Web, comms, docs, GUI fallback | T-210 | In progress (B10 wave 2) |
+| T-212 | [Slack and Teams](phase-2-web-comms-docs/T-212-slack-and-teams.md) | Phase 2 — Web, comms, docs, GUI fallback | T-210 | In progress (B10 wave 2) |
+| T-213 | [Meetings](phase-2-web-comms-docs/T-213-meetings.md) | Phase 2 — Web, comms, docs, GUI fallback | T-230 | In progress (B10 wave 2) |
 | T-220 | [DOCX engine](phase-2-web-comms-docs/T-220-docx-engine.md) | Phase 2 — Web, comms, docs, GUI fallback | T-002 | Done |
 | T-221 | [XLSX engine](phase-2-web-comms-docs/T-221-xlsx-engine.md) | Phase 2 — Web, comms, docs, GUI fallback | T-002 | Done |
 | T-222 | [PDF engine](phase-2-web-comms-docs/T-222-pdf-engine.md) | Phase 2 — Web, comms, docs, GUI fallback | T-002 | Done |
 | T-230 | [GUI automation](phase-2-web-comms-docs/T-230-gui-automation.md) | Phase 2 — Web, comms, docs, GUI fallback | T-100, T-004 | Done |
-| T-231 | [Specialist agents: Browser, Comms, Docs](phase-2-web-comms-docs/T-231-specialist-agents-browser-comms-docs.md) | Phase 2 — Web, comms, docs, GUI fallback | T-131 | Ready (after T-018) |
+| T-231 | [Specialist agents: Browser, Comms, Docs](phase-2-web-comms-docs/T-231-specialist-agents-browser-comms-docs.md) | Phase 2 — Web, comms, docs, GUI fallback | T-131 | In progress (B10 wave 2) |
 | T-232 | [Phase-2 evals and injection set](phase-2-web-comms-docs/T-232-phase-2-evals-and-injection-set.md) | Phase 2 — Web, comms, docs, GUI fallback | T-015 | Done |
 | T-300 | [Media tools](phase-3-voice-recipes/T-300-media-tools.md) | Phase 3 — Voice, personas, media, recipes | T-100 | Blocked |
 | T-301 | [Voice front-of-house](phase-3-voice-recipes/T-301-voice-front-of-house.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-014 | Blocked |
