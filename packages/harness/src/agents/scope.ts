@@ -10,7 +10,7 @@ import { z } from 'zod'
 import { CORE_TOOL_IDS, CORE_TOOLS, SEARCH_TOOLS, type SearchToolsMeta } from '../retriever/core.js'
 import type { RetrievedCapability, TurnRetrieval } from '../retriever/retriever.js'
 import { AgentError } from './errors.js'
-import { type SpecialistId, SpecialistIdSchema, specialistOwns } from './specialists.js'
+import { SPECIALIST_LIST, type SpecialistId, SpecialistIdSchema, specialistOwns } from './specialists.js'
 
 export interface SpecialistCoreTool {
   kind: 'core'
@@ -30,6 +30,8 @@ export interface SpecialistView {
   specialist: SpecialistId
   tools: SpecialistTool[]
   searchTools: SearchToolsMeta
+  /** Prompt hints for the specialist. Never read by policy or taint. Absent when empty. */
+  instructions?: string
 }
 
 export interface ScopedTools {
@@ -129,7 +131,7 @@ export function catalogForSpecialist(
   entries: unknown,
 ): Array<{ capability: Capability; description: string }> {
   const id = SpecialistIdSchema.safeParse(specialist)
-  if (!id.success) throw new AgentError('E_UNSUPPORTED', 'specialist is not one of system, files, dev')
+  if (!id.success) throw new AgentError('E_UNSUPPORTED', `specialist is not one of ${SPECIALIST_LIST}`)
   if (!Array.isArray(entries)) throw new AgentError('E_UNSUPPORTED', 'the catalog batch is not a list')
   const kept: Array<{ capability: Capability; description: string }> = []
   const seen = new Set<string>()
