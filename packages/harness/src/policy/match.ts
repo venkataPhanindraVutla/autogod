@@ -84,6 +84,84 @@ function isProd(value: string): boolean {
   return PROD_PROFILE.test(value)
 }
 
+const PAGE_URL_KEYS = new Set(['url', 'page_url'])
+
+/**
+ * Payment markers, matched on whole path tokens and host labels only (tokens
+ * split on / - _ .), case-insensitive. The query string and fragment are
+ * ignored, so "?ref=paypal-docs" never fires. We err toward escalation: a
+ * "/settings/payments" page or "/docs/pay-with-card" still counts, because
+ * a false confirm costs a click and a missed payment page costs money.
+ * Hyphenated "order-confirm" and "confirm-order" are the token pairs
+ * order+confirm / confirm+order.
+ */
+const PAYMENT_TOKENS = new Set([
+  'checkout',
+  'cart',
+  'basket',
+  'payment',
+  'payments',
+  'pay',
+  'purchase',
+  'purchases',
+  'billing',
+  'subscribe',
+  'donate',
+])
+
+/** HTML autocomplete payment tokens. A section prefix before them is allowed. */
+const PAYMENT_AUTOCOMPLETE = new Set([
+  'cc-name',
+  'cc-number',
+  'cc-exp',
+  'cc-exp-month',
+  'cc-exp-year',
+  'cc-csc',
+  'cc-type',
+  'transaction-amount',
+  'transaction-currency',
+])
+
+const PAYMENT_LABEL =
+  /\b(?:buy|pay|purchase|place\s+order|complete\s+order|subscribe|checkout|check\s+out|confirm\s+payment)\b/i
+
+function hasPaymentTokens(tokens: string[]): boolean {
+  if (tokens.some((token) => PAYMENT_TOKENS.has(token))) return true
+  for (let i = 0; i + 1 < tokens.length; i += 1) {
+    const pair = `${tokens[i]}+${tokens[i + 1]}`
+    if (pair === 'order+confirm' || pair === 'confirm+order') return true
+  }
+  return false
+}
+
+function tokensOf(text: string): string[] {
+  return text.toLowerCase().split(/[^a-z0-9]+/).filter((token) => token.length > 0)
+}
+
+function urlIsPayment(value: string): boolean {
+  let parsed: URL
+  try {
+    parsed = new URL(value, 'http://relative.invalid')
+  } catch {
+    return hasPaymentTokens(tokensOf(value.split(/[?#]/)[0] ?? ''))
+  }
+  const host = parsed.hostname === 'relative.invalid' ? '' : parsed.hostname
+  let path = parsed.pathname
+  try {
+    path = decodeURIComponent(path)
+  } catch {
+    // keep the raw path: a malformed escape must not hide a marker
+  }
+  return hasPaymentTokens(tokensOf(host)) || hasPaymentTokens(tokensOf(path))
+}
+
+function purposeIsPayment(value: string): boolean {
+  return value
+    .toLowerCase()
+    .split(/\s+/)
+    .some((token) => PAYMENT_AUTOCOMPLETE.has(token))
+}
+
 /**
  * Argument patterns from ARCHITECTURE §6. A trigger fires only when the
  * capability lists it; this function decides whether the arguments match.
@@ -123,10 +201,18 @@ export function triggerMatches(
     if (args.prune === true) return true
     return allStrings(args).some((value) => /\bdocker\b[\s\S]*\bsystem\b[\s\S]*\bprune\b/.test(value))
   }
+  if (trigger === 'payment_or_purchase') {
+    // Page-derived values may raise a tier here, never lower it: a clean
+    // value proves nothing, and the tool re-checks the live page against
+    // what was declared.
+    if (valuesFor(args, PAGE_URL_KEYS).some((value) => urlIsPayment(value))) return true
+    if (valuesFor(args, new Set(['field_purpose'])).some((value) => purposeIsPayment(value))) return true
+    return valuesFor(args, new Set(['action_label'])).some((value) => PAYMENT_LABEL.test(value))
+  }
   return false
 }
 
-const TARGET_KEYS = new Set([...PATH_KEYS, ...PROFILE_KEYS, ...RECIPIENT_KEYS, 'command', 'branch', 'resource'])
+const TARGET_KEYS = new Set([...PATH_KEYS, ...PAGE_URL_KEYS, ...PROFILE_KEYS, ...RECIPIENT_KEYS, 'command', 'branch', 'resource'])
 
 /** Exact argument strings for the confirm sheet. Counts are not a substitute. */
 export function exactTargets(args: Record<string, unknown>): string[] {
