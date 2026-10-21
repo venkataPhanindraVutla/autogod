@@ -20,6 +20,13 @@ export const COMMIT_REJECTED = 'git rejected the commit'
 export const NO_IDENTITY =
   'git user.name and user.email are not set for this repository; set your git identity (git config user.name and git config user.email) and try again'
 export const GH_MISSING = 'gh is not available'
+export const GH_NEEDED = 'gh is not available; install the GitHub CLI (https://cli.github.com) and run gh auth login'
+export const GH_UNAUTHENTICATED = 'gh is not authenticated for this host; run gh auth login and try again'
+export const NO_REMOTE = 'the remote is not configured in this repository'
+export const REMOTE_UNPARSED = 'the remote url is not a recognized git host url'
+export const HOST_MISMATCH = 'the requested host does not match the repository remote'
+export const PR_UNDO = 'a pull request is not closed by this tool; close it on the host after review'
+export const GH_OUTPUT = 'gh returned output that could not be read'
 export const NOT_REPO = 'the path is not a git repository'
 export const MARKERS = 'conflict markers could not be parsed'
 export const NO_MARKERS = 'no conflict markers to resolve'
@@ -47,6 +54,11 @@ export interface PublicBefore {
   branch?: string
   force?: boolean
   paths?: string[]
+  repository?: string
+  host?: string
+  base?: string
+  head?: string
+  draft?: boolean
 }
 
 /** redact is the backstop: a token that matches the log rules cannot sit in a result. */
