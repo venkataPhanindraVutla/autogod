@@ -1,29 +1,36 @@
 import Darwin
 
-#if GUI_LIVE
-import AppKit
-import ApplicationServices
-import CoreGraphics
-import Foundation
-#endif
-
 /// T-230 lane. Bridge.swift owns the dispatch switch. The integrator adds, before its `default:`:
 ///   if let result = guiDispatch(method: method, params: params, dryRun: dryRun) { return result }
 /// guiDispatch returns nil for every method this file does not own.
 ///
-/// The framework code sits behind `#if GUI_LIVE`. The production helper build passes
-/// `-D GUI_LIVE`; the bridge tests do not, so they compile with the Darwin module alone.
-/// Without the flag a live call returns E_UNSUPPORTED, never a faked success.
+/// The live backend is compiled into every build. Like the rest of the helper it links nothing and
+/// reaches ApplicationServices (AXUIElement), CoreGraphics (CGEvent, CGWindowList) and ImageIO
+/// through Runtime.swift, so it builds with `/usr/bin/swiftc -parse-as-library` and no flags.
+/// A framework or symbol that cannot be loaded makes a live call E_UNSUPPORTED, never a faked success.
 /// With OMNIS_GUI_FIXTURE set the helper reads canned state and never touches the
 /// accessibility tree, the screen, the mouse or the keyboard. Tests always set it.
 /// Synthetic events use a private event source and the session tap, so they do not
 /// move the HID counters that `gui.input.count` reads. A rising count is physical input.
+/// No private API is used here.
+/// Live input is opt-in. With no fixture, the mutating methods (press, set_value, click, type, key,
+/// scroll) act on the real OS only when OMNIS_GUI_LIVE is "1"; the launcher sets it for production.
+/// Otherwise a non-dry-run call is E_UNSUPPORTED and posts nothing. Reads are unaffected.
 
 private let guiMethods: Set<String> = [
   "gui.ax.find", "gui.ax.press", "gui.ax.set_value", "gui.ax.read_value",
   "gui.vision.screenshot", "gui.vision.click", "gui.vision.type", "gui.vision.key", "gui.vision.scroll",
   "gui.input.count",
 ]
+
+private let guiMutating: Set<String> = [
+  "gui.ax.press", "gui.ax.set_value", "gui.vision.click", "gui.vision.type", "gui.vision.key", "gui.vision.scroll",
+]
+
+private func guiLiveInputEnabled() -> Bool {
+  guard let pointer = getenv("OMNIS_GUI_LIVE") else { return false }
+  return String(cString: pointer) == "1"
+}
 
 func guiDispatch(method: String, params: [(String, JSON)], dryRun: Bool) -> JSON? {
   guard guiMethods.contains(method) else { return nil }
@@ -35,9 +42,12 @@ func guiDispatch(method: String, params: [(String, JSON)], dryRun: Bool) -> JSON
     fixture = loaded
   } else {
     fixture = nil
-    if !guiLiveAvailable {
-      return guiError(dryRun: dryRun, code: "E_UNSUPPORTED", explanation: "requires the framework build (follow-up task)")
+    if GUILive.shared == nil {
+      return guiError(dryRun: dryRun, code: "E_UNSUPPORTED", explanation: "the macOS frameworks could not be loaded")
     }
+  }
+  if fixture == nil && !dryRun && guiMutating.contains(method) && !guiLiveInputEnabled() {
+    return guiError(dryRun: dryRun, code: "E_UNSUPPORTED", explanation: "live GUI input is disabled (OMNIS_GUI_LIVE not set)")
   }
   let args: JSON = .object(params)
   switch method {
@@ -356,194 +366,202 @@ private func guiInputCount(_ dryRun: Bool, _ fixture: JSON?) -> JSON {
   return guiOk(dryRun: dryRun, before: .null, after: after, reason: "reading the input counter changes nothing")
 }
 
-#if GUI_LIVE
+// MARK: live backend (never reached in fixture mode)
 
-// MARK: live backend (never reached in fixture mode, and never compiled by the bridge tests)
+/// The frameworks the live calls need, loaded once. nil means one could not be loaded.
+private struct GUILive {
+  static let shared: GUILive? = GUILive.load()
+  let ax: AXRuntime
+  let cf: CF
+  let cg: CGRuntime
+  let oc: ObjCBridge
 
-private let guiLiveAvailable = true
-
-private func guiLiveDisplaySize() -> (Double, Double) {
-  let bounds = CGDisplayBounds(CGMainDisplayID())
-  return (Double(bounds.width), Double(bounds.height))
+  private static func load() -> GUILive? {
+    guard let ax = AXRuntime.shared, let cf = CF.shared, let cg = CGRuntime.shared, let oc = ObjCBridge.shared,
+      Runtime.framework("AppKit", lazy: true) != nil
+    else { return nil }
+    return GUILive(ax: ax, cf: cf, cg: cg, oc: oc)
+  }
 }
 
+private func guiLiveDisplaySize() -> (Double, Double) { GUILive.shared?.cg.mainDisplaySize() ?? (0, 0) }
+
+/// The permission probe in Permissions.swift (never prompts).
 private func guiLivePermission(_ name: String) -> Bool {
-  name == "accessibility" ? AXIsProcessTrusted() : CGPreflightScreenCaptureAccess()
+  let permission: PermissionName = name == "accessibility" ? .accessibility : .screenRecording
+  if case .state(let state) = readPermission(sourceFromProcess(), permission, target: nil) { return state == .granted }
+  return false
 }
 
-private func guiSource() -> CGEventSource? { CGEventSource(stateID: .privateState) }
+private func guiLiveClick(_ x: Double, _ y: Double) { GUILive.shared?.cg.click(x: x, y: y) }
 
-private func guiLiveClick(_ x: Double, _ y: Double) {
-  let point = CGPoint(x: x, y: y)
-  for type in [CGEventType.mouseMoved, .leftMouseDown, .leftMouseUp] {
-    CGEvent(mouseEventSource: guiSource(), mouseType: type, mouseCursorPosition: point, mouseButton: .left)?
-      .post(tap: .cgSessionEventTap)
-  }
-}
-
-private func guiLiveType(_ text: String) {
-  for unit in text.utf16 {
-    for down in [true, false] {
-      let event = CGEvent(keyboardEventSource: guiSource(), virtualKey: 0, keyDown: down)
-      var character = unit
-      event?.keyboardSetUnicodeString(stringLength: 1, unicodeString: &character)
-      event?.post(tap: .cgSessionEventTap)
-    }
-  }
-}
+private func guiLiveType(_ text: String) { GUILive.shared?.cg.type(text) }
 
 private func guiLiveKey(_ code: UInt16, _ modifiers: [String]) {
-  var flags: CGEventFlags = []
+  var flags: UInt64 = 0
   for name in modifiers {
     switch name {
-    case "cmd", "command": flags.insert(.maskCommand)
-    case "shift": flags.insert(.maskShift)
-    case "opt", "option", "alt": flags.insert(.maskAlternate)
-    default: flags.insert(.maskControl)
+    case "cmd", "command": flags |= 0x10_0000
+    case "shift": flags |= 0x2_0000
+    case "opt", "option", "alt": flags |= 0x8_0000
+    default: flags |= 0x4_0000
     }
   }
-  for down in [true, false] {
-    let event = CGEvent(keyboardEventSource: guiSource(), virtualKey: CGKeyCode(code), keyDown: down)
-    event?.flags = flags
-    event?.post(tap: .cgSessionEventTap)
-  }
+  GUILive.shared?.cg.key(code, flags: flags)
 }
 
-private func guiLiveScroll(_ dx: Int, _ dy: Int) {
-  CGEvent(scrollWheelEvent2Source: guiSource(), units: .pixel, wheelCount: 2, wheel1: Int32(dy), wheel2: Int32(dx), wheel3: 0)?
-    .post(tap: .cgSessionEventTap)
-}
+private func guiLiveScroll(_ dx: Int, _ dy: Int) { GUILive.shared?.cg.scroll(dx: dx, dy: dy) }
 
-private func guiLiveInputCount() -> Double {
-  let types: [CGEventType] = [.keyDown, .leftMouseDown, .rightMouseDown, .mouseMoved, .scrollWheel, .leftMouseDragged]
-  var total: Double = 0
-  for type in types { total += Double(CGEventSource.counterForEventType(.hidSystemState, eventType: type)) }
-  return total
-}
+private func guiLiveInputCount() -> Double { GUILive.shared?.cg.inputCount() ?? 0 }
 
-/// Returns nil on success, otherwise a short reason.
+/// Returns nil on success, otherwise a short reason. The file is created with mode 0600.
 private func guiLiveCapture(_ path: String) -> String? {
-  guard let image = CGWindowListCreateImage(CGRect.infinite, .optionOnScreenOnly, kCGNullWindowID, [.bestResolution]) else {
-    return "the screen could not be captured"
+  guard let live = GUILive.shared, let png = live.cg.capturePNG() else { return "the screen could not be captured" }
+  let fd = path.withCString { open($0, O_WRONLY | O_CREAT | O_TRUNC, 0o600) }
+  if fd < 0 { return "the capture could not be saved" }
+  defer { close(fd) }
+  _ = fchmod(fd, 0o600)
+  var offset = 0
+  while offset < png.count {
+    let count = png.withUnsafeBytes { raw -> Int in write(fd, raw.baseAddress!.advanced(by: offset), png.count - offset) }
+    if count < 0 {
+      if errno == EINTR { continue }
+      return "the capture could not be saved"
+    }
+    offset += count
   }
-  guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
-    return "the capture could not be encoded"
-  }
-  let saved = FileManager.default.createFile(atPath: path, contents: png, attributes: [.posixPermissions: 0o600])
-  return saved ? nil : "the capture could not be saved"
-}
-
-private func guiLiveChildren(_ element: AXUIElement) -> [AXUIElement] {
-  var value: CFTypeRef?
-  guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &value) == .success,
-        let children = value as? [AXUIElement]
-  else { return [] }
-  return children
-}
-
-private func guiLiveString(_ element: AXUIElement, _ attribute: String) -> String? {
-  var value: CFTypeRef?
-  guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
-  if let text = value as? String { return text }
-  if let number = value as? NSNumber { return number.stringValue }
   return nil
 }
 
-/// A ref is `pid:i.j.k`, the child index path from the app root. It is only valid
-/// while the tree is unchanged, so every action re-resolves it and fails if it moved.
-private func guiLiveResolve(_ ref: String) -> AXUIElement? {
-  let halves = ref.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
-  guard halves.count == 2, let pid = pid_t(halves[0]) else { return nil }
-  var element = AXUIElementCreateApplication(pid)
-  AXUIElementSetMessagingTimeout(element, 2)
-  for part in halves[1].split(separator: ".") {
-    guard let index = Int(part) else { return nil }
-    let children = guiLiveChildren(element)
-    if index < 0 || index >= children.count { return nil }
-    element = children[index]
-  }
-  return element
+// MARK: AX elements
+
+/// Copies an attribute. The caller owns (and must release) a non-nil result.
+private func guiLiveCopy(_ live: GUILive, _ element: RawPtr, _ attribute: String) -> RawPtr? {
+  guard let key = live.cf.string(attribute) else { return nil }
+  defer { live.cf.release(key) }
+  var value: RawPtr?
+  return live.ax.copyAttribute(element, key, &value) == 0 ? value : nil
 }
 
-private func guiLiveDescribe(_ element: AXUIElement, _ ref: String) -> JSON {
-  let title = guiLiveString(element, kAXTitleAttribute) ?? guiLiveString(element, kAXDescriptionAttribute) ?? ""
+/// The children of an element, each retained. The caller releases every element.
+private func guiLiveChildren(_ live: GUILive, _ element: RawPtr) -> [RawPtr] {
+  guard let list = guiLiveCopy(live, element, "AXChildren") else { return [] }
+  defer { live.cf.release(list) }
+  var children: [RawPtr] = []
+  for index in 0..<live.cf.arrayCount(list) {
+    if let child = live.cf.arrayAt(list, index), let kept = live.cf.retain(child) { children.append(kept) }
+  }
+  return children
+}
+
+private func guiLiveString(_ live: GUILive, _ element: RawPtr, _ attribute: String) -> String? {
+  guard let value = guiLiveCopy(live, element, attribute) else { return nil }
+  defer { live.cf.release(value) }
+  return live.cf.scalarText(value)
+}
+
+/// Runs `body` over the element a ref names. A ref is `pid:i.j.k`, the child index path from the app
+/// root. It is only valid while the tree is unchanged, so every action re-resolves it and fails if it
+/// moved. The element is released when `body` returns; nil means the ref no longer resolves.
+private func guiLiveWith<T>(_ ref: String, _ body: (GUILive, RawPtr) -> T) -> T? {
+  guard let live = GUILive.shared else { return nil }
+  let halves = ref.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+  guard halves.count == 2, let pid = Int32(halves[0]), let root = live.ax.createApplication(pid) else { return nil }
+  _ = live.ax.setTimeout(root, 2)
+  var element = root
+  for part in halves[1].split(separator: ".") {
+    guard let index = Int(part) else {
+      live.cf.release(element)
+      return nil
+    }
+    let children = guiLiveChildren(live, element)
+    live.cf.release(element)
+    guard index >= 0, index < children.count else {
+      children.forEach { live.cf.release($0) }
+      return nil
+    }
+    for (position, child) in children.enumerated() where position != index { live.cf.release(child) }
+    element = children[index]
+  }
+  defer { live.cf.release(element) }
+  return body(live, element)
+}
+
+private func guiLiveDescribe(_ live: GUILive, _ element: RawPtr, _ ref: String) -> JSON {
+  let title = guiLiveString(live, element, "AXTitle") ?? guiLiveString(live, element, "AXDescription") ?? ""
   return .object([
     ("ref", .string(ref)),
-    ("role", .string(guiLiveString(element, kAXRoleAttribute) ?? "")),
+    ("role", .string(guiLiveString(live, element, "AXRole") ?? "")),
     ("title", .string(title)),
-    ("enabled", .bool((guiLiveString(element, kAXEnabledAttribute) ?? "1") != "0")),
+    ("enabled", .bool((guiLiveString(live, element, "AXEnabled") ?? "1") != "0")),
   ])
 }
 
 private func guiLiveSummary(_ ref: String) -> JSON? {
-  guard let element = guiLiveResolve(ref) else { return nil }
-  return guiLiveDescribe(element, ref)
+  guiLiveWith(ref) { live, element in guiLiveDescribe(live, element, ref) }
 }
 
 private func guiLivePress(_ ref: String) -> Bool {
-  guard let element = guiLiveResolve(ref) else { return false }
-  return AXUIElementPerformAction(element, kAXPressAction as CFString) == .success
+  guiLiveWith(ref) { live, element in
+    guard let action = live.cf.string("AXPress") else { return false }
+    defer { live.cf.release(action) }
+    return live.ax.perform(element, action) == 0
+  } ?? false
 }
 
 private func guiLiveSettable(_ ref: String) -> Bool {
-  guard let element = guiLiveResolve(ref) else { return false }
-  var settable: DarwinBoolean = false
-  AXUIElementIsAttributeSettable(element, kAXValueAttribute as CFString, &settable)
-  return settable.boolValue
+  guiLiveWith(ref) { live, element in
+    guard let key = live.cf.string("AXValue") else { return false }
+    defer { live.cf.release(key) }
+    var settable: UInt8 = 0
+    return live.ax.isSettable(element, key, &settable) == 0 && settable != 0
+  } ?? false
 }
 
 private func guiLiveValue(_ ref: String) -> String? {
-  guard let element = guiLiveResolve(ref) else { return nil }
-  return guiLiveString(element, kAXValueAttribute)
+  guiLiveWith(ref) { live, element in guiLiveString(live, element, "AXValue") } ?? nil
 }
 
 private func guiLiveSetValue(_ ref: String, _ value: String) -> Bool {
-  guard let element = guiLiveResolve(ref) else { return false }
-  return AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, value as CFString) == .success
+  guiLiveWith(ref) { live, element in
+    guard let key = live.cf.string("AXValue"), let text = live.cf.string(value) else { return false }
+    defer {
+      live.cf.release(key)
+      live.cf.release(text)
+    }
+    return live.ax.setAttribute(element, key, text) == 0
+  } ?? false
 }
 
 /// nil means the app is not running.
 private func guiLiveFind(app: String, role: String?, title: String?, limit: Int) -> [JSON]? {
-  guard let running = NSRunningApplication.runningApplications(withBundleIdentifier: app).first else { return nil }
-  let pid = running.processIdentifier
-  let root = AXUIElementCreateApplication(pid)
-  AXUIElementSetMessagingTimeout(root, 2)
+  guard let live = GUILive.shared else { return nil }
+  let pool = live.oc.poolPush()
+  defer { live.oc.poolPop(pool) }
+  let running = live.oc.array(live.oc.id(live.oc.cls("NSRunningApplication"), "runningApplicationsWithBundleIdentifier:", live.oc.string(app)))
+  guard let first = running.first else { return nil }
+  let pid = live.oc.int32(first, "processIdentifier")
+  guard let root = live.ax.createApplication(pid) else { return nil }
+  _ = live.ax.setTimeout(root, 2)
   var results: [JSON] = []
-  var queue: [(AXUIElement, [Int])] = [(root, [])]
+  var held: [RawPtr] = [root]
+  defer { held.forEach { live.cf.release($0) } }
+  var queue: [(RawPtr, [Int])] = [(root, [])]
   var visited = 0
   while !queue.isEmpty && results.count < limit && visited < 5_000 {
     let (element, path) = queue.removeFirst()
     visited += 1
     let ref = "\(pid):" + path.map(String.init).joined(separator: ".")
-    let summary = guiLiveDescribe(element, ref)
+    let summary = guiLiveDescribe(live, element, ref)
     let roleMatches = role == nil || guiString(summary, "role") == role
     let titleMatches = title == nil || (guiString(summary, "title") ?? "").lowercased().contains(title!.lowercased())
     if !path.isEmpty && roleMatches && titleMatches { results.append(summary) }
     if path.count < 8 {
-      for (index, child) in guiLiveChildren(element).enumerated() { queue.append((child, path + [index])) }
+      for (index, child) in guiLiveChildren(live, element).enumerated() {
+        held.append(child)
+        queue.append((child, path + [index]))
+      }
     }
   }
   return results
 }
-
-#else
-
-// MARK: no live backend
-
-private let guiLiveAvailable = false
-private func guiLiveDisplaySize() -> (Double, Double) { (0, 0) }
-private func guiLivePermission(_ name: String) -> Bool { false }
-private func guiLiveClick(_ x: Double, _ y: Double) {}
-private func guiLiveType(_ text: String) {}
-private func guiLiveKey(_ code: UInt16, _ modifiers: [String]) {}
-private func guiLiveScroll(_ dx: Int, _ dy: Int) {}
-private func guiLiveInputCount() -> Double { 0 }
-private func guiLiveCapture(_ path: String) -> String? { "requires the framework build (follow-up task)" }
-private func guiLiveSummary(_ ref: String) -> JSON? { nil }
-private func guiLivePress(_ ref: String) -> Bool { false }
-private func guiLiveSettable(_ ref: String) -> Bool { false }
-private func guiLiveValue(_ ref: String) -> String? { nil }
-private func guiLiveSetValue(_ ref: String, _ value: String) -> Bool { false }
-private func guiLiveFind(app: String, role: String?, title: String?, limit: Int) -> [JSON]? { nil }
-
-#endif

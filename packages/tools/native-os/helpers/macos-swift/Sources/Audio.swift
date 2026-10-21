@@ -5,7 +5,7 @@ import Darwin
 ///      "audio.set_route", "audio.read_input_gain", "audio.write_input_gain":
 ///   if let result = audioDispatch(method: method, params: params, dryRun: dryRun) { return result }
 ///
-/// Links nothing: CoreAudio and CoreFoundation are opened with dlopen and called through dlsym,
+/// Links nothing: CoreAudio and CoreFoundation are opened through Runtime.swift,
 /// like the other helper files (a plain `import CoreAudio` does not compile with the Command Line
 /// Tools toolchain on some machines). Only public CoreAudio HAL properties are used. With `OMNIS_AUDIO_FIXTURE` set to a JSON file the helper
 /// serves in-memory state read from that file and never opens a device:
@@ -285,7 +285,7 @@ private final class FixtureAudio: AudioBackend {
   }
 }
 
-// MARK: Live CoreAudio (dlopen, public HAL properties only)
+// MARK: Live CoreAudio (Runtime.swift, public HAL properties only)
 
 /// Same layout as AudioObjectPropertyAddress: three UInt32.
 private struct AudioAddr {
@@ -307,47 +307,23 @@ private typealias SetData = @convention(c) (UInt32, UnsafeRawPointer, UInt32, Un
 private typealias GetSize = @convention(c) (UInt32, UnsafeRawPointer, UInt32, UnsafeRawPointer?, UnsafeMutablePointer<UInt32>) -> Int32
 private typealias HasProp = @convention(c) (UInt32, UnsafeRawPointer) -> UInt8
 private typealias IsSettable = @convention(c) (UInt32, UnsafeRawPointer, UnsafeMutablePointer<UInt8>) -> Int32
-private typealias CFLength = @convention(c) (UnsafeRawPointer) -> Int
-private typealias CFMaxSize = @convention(c) (Int, UInt32) -> Int
-private typealias CFGetCString = @convention(c) (UnsafeRawPointer, UnsafeMutablePointer<CChar>, Int, UInt32) -> UInt8
-private typealias CFRel = @convention(c) (UnsafeRawPointer) -> Void
-
 private struct CoreAudioAPI {
   let get: GetData
   let set: SetData
   let size: GetSize
   let has: HasProp
   let settable: IsSettable
-  let length: CFLength
-  let maxSize: CFMaxSize
-  let cString: CFGetCString
-  let release: CFRel
 }
 
 private let coreAudio: CoreAudioAPI? = {
-  guard let audio = dlopen("/System/Library/Frameworks/CoreAudio.framework/CoreAudio", RTLD_NOW),
-        let foundation = dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", RTLD_NOW),
-        let get = dlsym(audio, "AudioObjectGetPropertyData"),
-        let set = dlsym(audio, "AudioObjectSetPropertyData"),
-        let size = dlsym(audio, "AudioObjectGetPropertyDataSize"),
-        let has = dlsym(audio, "AudioObjectHasProperty"),
-        let settable = dlsym(audio, "AudioObjectIsPropertySettable"),
-        let length = dlsym(foundation, "CFStringGetLength"),
-        let maxSize = dlsym(foundation, "CFStringGetMaximumSizeForEncoding"),
-        let cString = dlsym(foundation, "CFStringGetCString"),
-        let release = dlsym(foundation, "CFRelease")
+  let audio = Runtime.framework("CoreAudio")
+  guard let get = Runtime.symbol(audio, "AudioObjectGetPropertyData", as: GetData.self),
+        let set = Runtime.symbol(audio, "AudioObjectSetPropertyData", as: SetData.self),
+        let size = Runtime.symbol(audio, "AudioObjectGetPropertyDataSize", as: GetSize.self),
+        let has = Runtime.symbol(audio, "AudioObjectHasProperty", as: HasProp.self),
+        let settable = Runtime.symbol(audio, "AudioObjectIsPropertySettable", as: IsSettable.self)
   else { return nil }
-  return CoreAudioAPI(
-    get: unsafeBitCast(get, to: GetData.self),
-    set: unsafeBitCast(set, to: SetData.self),
-    size: unsafeBitCast(size, to: GetSize.self),
-    has: unsafeBitCast(has, to: HasProp.self),
-    settable: unsafeBitCast(settable, to: IsSettable.self),
-    length: unsafeBitCast(length, to: CFLength.self),
-    maxSize: unsafeBitCast(maxSize, to: CFMaxSize.self),
-    cString: unsafeBitCast(cString, to: CFGetCString.self),
-    release: unsafeBitCast(release, to: CFRel.self)
-  )
+  return CoreAudioAPI(get: get, set: set, size: size, has: has, settable: settable)
 }()
 
 private let systemObject: UInt32 = 1
@@ -405,13 +381,11 @@ private func getFloat(_ object: UInt32, _ address: AudioAddr) -> Float? { getVal
 private func getUInt32(_ object: UInt32, _ address: AudioAddr) -> UInt32? { getValue(object, address, UInt32(0)) }
 
 private func getString(_ object: UInt32, _ selector: UInt32) -> String? {
-  guard let api = coreAudio, let ref: UnsafeRawPointer = getValue(object, addr(selector), UnsafeRawPointer?.none) ?? nil
+  guard let cf = CF.shared, let ref: UnsafeRawPointer = getValue(object, addr(selector), UnsafeRawPointer?.none) ?? nil
   else { return nil }
-  defer { api.release(ref) }
-  let capacity = api.maxSize(api.length(ref), 0x0800_0100) + 1
-  var buffer = [CChar](repeating: 0, count: capacity)
-  guard api.cString(ref, &buffer, capacity, 0x0800_0100) != 0 else { return nil }
-  return String(cString: buffer)
+  let owned = UnsafeMutableRawPointer(mutating: ref)
+  defer { cf.release(owned) }
+  return cf.text(owned)
 }
 
 /// Device ids must match [A-Za-z0-9._-]{1,128}. CoreAudio UIDs carry ':' and ','.

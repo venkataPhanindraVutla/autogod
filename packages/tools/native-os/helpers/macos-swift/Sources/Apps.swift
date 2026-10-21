@@ -10,10 +10,11 @@ import Darwin
 /// that NSWorkspace lists as a running application.
 ///
 /// The OS toolchain on the build machine cannot import Foundation, AppKit or ApplicationServices
-/// (SDK/compiler mismatch), so every framework is loaded with dlopen and called through the
-/// Objective-C runtime or its C entry points, as Permissions.swift does. Nothing is linked.
-/// Private API used: `_AXUIElementGetWindow` (stable window numbers). If it is missing the window
-/// methods return E_UNSUPPORTED; nothing else depends on it.
+/// (SDK/compiler mismatch), so every framework is loaded through Runtime.swift and called through
+/// the Objective-C runtime or its C entry points. Nothing is linked.
+/// Private API used: `_AXUIElementGetWindow` (stable window numbers), isolated in Runtime.swift
+/// (`axWindowNumber`). If it is missing the window methods return E_UNSUPPORTED; nothing else
+/// depends on it.
 /// With OMNIS_APPS_FIXTURE set, a JSON file is the whole world and no OS call is made.
 
 // MARK: - Dispatch
@@ -625,160 +626,6 @@ func readFileBytes(_ path: String, maxBytes: Int) -> [UInt8]? {
   }
 }
 
-// MARK: - Objective-C runtime shim (shared with Utilities.swift)
-
-typealias RawPtr = UnsafeMutableRawPointer
-
-final class ObjCBridge {
-  static let shared: ObjCBridge? = ObjCBridge.load()
-
-  private let getClass: @convention(c) (UnsafePointer<CChar>) -> RawPtr?
-  private let register: @convention(c) (UnsafePointer<CChar>) -> RawPtr
-  private let push: @convention(c) () -> RawPtr?
-  private let pop: @convention(c) (RawPtr?) -> Void
-  private let msg: RawPtr
-  private var selectors: [String: RawPtr] = [:]
-
-  private init(
-    getClass: @escaping @convention(c) (UnsafePointer<CChar>) -> RawPtr?,
-    register: @escaping @convention(c) (UnsafePointer<CChar>) -> RawPtr,
-    push: @escaping @convention(c) () -> RawPtr?,
-    pop: @escaping @convention(c) (RawPtr?) -> Void,
-    msg: RawPtr
-  ) {
-    self.getClass = getClass
-    self.register = register
-    self.push = push
-    self.pop = pop
-    self.msg = msg
-  }
-
-  private static func load() -> ObjCBridge? {
-    guard let objc = dlopen("/usr/lib/libobjc.A.dylib", RTLD_LAZY),
-      dlopen("/System/Library/Frameworks/AppKit.framework/AppKit", RTLD_LAZY) != nil,
-      let getClassSym = dlsym(objc, "objc_getClass"),
-      let selSym = dlsym(objc, "sel_registerName"),
-      let msgSym = dlsym(objc, "objc_msgSend"),
-      let pushSym = dlsym(objc, "objc_autoreleasePoolPush"),
-      let popSym = dlsym(objc, "objc_autoreleasePoolPop")
-    else { return nil }
-    return ObjCBridge(
-      getClass: unsafeBitCast(getClassSym, to: (@convention(c) (UnsafePointer<CChar>) -> RawPtr?).self),
-      register: unsafeBitCast(selSym, to: (@convention(c) (UnsafePointer<CChar>) -> RawPtr).self),
-      push: unsafeBitCast(pushSym, to: (@convention(c) () -> RawPtr?).self),
-      pop: unsafeBitCast(popSym, to: (@convention(c) (RawPtr?) -> Void).self),
-      msg: msgSym
-    )
-  }
-
-  func poolPush() -> RawPtr? { push() }
-  func poolPop(_ pool: RawPtr?) { pop(pool) }
-
-  func cls(_ name: String) -> RawPtr? { getClass(name) }
-
-  func sel(_ name: String) -> RawPtr {
-    if let cached = selectors[name] { return cached }
-    let value = register(name)
-    selectors[name] = value
-    return value
-  }
-
-  func id(_ o: RawPtr?, _ s: String) -> RawPtr? {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr) -> RawPtr?).self)(o, sel(s))
-  }
-  func id(_ o: RawPtr?, _ s: String, _ a: RawPtr?) -> RawPtr? {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr, RawPtr?) -> RawPtr?).self)(o, sel(s), a)
-  }
-  func id(_ o: RawPtr?, _ s: String, _ a: RawPtr?, _ b: RawPtr?) -> RawPtr? {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr, RawPtr?, RawPtr?) -> RawPtr?).self)(o, sel(s), a, b)
-  }
-  func id(_ o: RawPtr?, _ s: String, _ a: RawPtr?, _ b: RawPtr?, _ c: RawPtr?) -> RawPtr? {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr, RawPtr?, RawPtr?, RawPtr?) -> RawPtr?).self)(o, sel(s), a, b, c)
-  }
-  func idInt(_ o: RawPtr?, _ s: String, _ a: Int) -> RawPtr? {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr, Int) -> RawPtr?).self)(o, sel(s), a)
-  }
-  func idIntId(_ o: RawPtr?, _ s: String, _ a: Int, _ b: RawPtr?) -> RawPtr? {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr, Int, RawPtr?) -> RawPtr?).self)(o, sel(s), a, b)
-  }
-  func idDouble(_ o: RawPtr?, _ s: String, _ a: Double) -> RawPtr? {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr, Double) -> RawPtr?).self)(o, sel(s), a)
-  }
-  func int(_ o: RawPtr?, _ s: String) -> Int {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr) -> Int).self)(o, sel(s))
-  }
-  func int(_ o: RawPtr?, _ s: String, _ a: Int) -> Int {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr, Int) -> Int).self)(o, sel(s), a)
-  }
-  func int32(_ o: RawPtr?, _ s: String) -> Int32 {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr) -> Int32).self)(o, sel(s))
-  }
-  func bool(_ o: RawPtr?, _ s: String) -> Bool {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr) -> Bool).self)(o, sel(s))
-  }
-  func bool(_ o: RawPtr?, _ s: String, _ a: RawPtr?) -> Bool {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr, RawPtr?) -> Bool).self)(o, sel(s), a)
-  }
-  func double(_ o: RawPtr?, _ s: String) -> Double {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr) -> Double).self)(o, sel(s))
-  }
-  func void(_ o: RawPtr?, _ s: String) {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr) -> Void).self)(o, sel(s))
-  }
-  func void(_ o: RawPtr?, _ s: String, _ a: RawPtr?) {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr, RawPtr?) -> Void).self)(o, sel(s), a)
-  }
-  func void(_ o: RawPtr?, _ s: String, int a: Int) {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr, Int) -> Void).self)(o, sel(s), a)
-  }
-  func bool(_ o: RawPtr?, _ s: String, _ a: RawPtr?, _ b: RawPtr?) -> Bool {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr, RawPtr?, RawPtr?) -> Bool).self)(o, sel(s), a, b)
-  }
-  /// saveEvent:span:commit:error: and removeEvent:span:commit:error:. The error out-parameter is nil.
-  func boolSpan(_ o: RawPtr?, _ s: String, _ a: RawPtr?, span: Int, commit: Bool) -> Bool {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr, RawPtr?, Int, Bool, RawPtr?) -> Bool).self)(o, sel(s), a, span, commit, nil)
-  }
-  /// saveReminder:commit:error: and removeReminder:commit:error:.
-  func boolCommit(_ o: RawPtr?, _ s: String, _ a: RawPtr?, commit: Bool) -> Bool {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr, RawPtr?, Bool, RawPtr?) -> Bool).self)(o, sel(s), a, commit, nil)
-  }
-  func voidAccess(_ o: RawPtr?, _ s: String, _ block: @escaping @convention(block) (Bool, RawPtr?) -> Void) {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr, @convention(block) (Bool, RawPtr?) -> Void) -> Void).self)(o, sel(s), block)
-  }
-  func voidAccess(_ o: RawPtr?, _ s: String, int: Int, _ block: @escaping @convention(block) (Bool, RawPtr?) -> Void) {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr, Int, @convention(block) (Bool, RawPtr?) -> Void) -> Void).self)(o, sel(s), int, block)
-  }
-  func idFetch(_ o: RawPtr?, _ s: String, _ a: RawPtr?, _ block: @escaping @convention(block) (RawPtr?) -> Void) -> RawPtr? {
-    unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr, RawPtr?, @convention(block) (RawPtr?) -> Void) -> RawPtr?).self)(o, sel(s), a, block)
-  }
-  func responds(_ o: RawPtr?, _ s: String) -> Bool { bool(o, "respondsToSelector:", sel(s)) }
-
-  /// NSString from Swift text. Autoreleased into the current pool.
-  func string(_ text: String) -> RawPtr? {
-    text.withCString { id(cls("NSString"), "stringWithUTF8String:", UnsafeMutableRawPointer(mutating: $0)) }
-  }
-
-  /// Swift text from an NSString.
-  func text(_ o: RawPtr?) -> String? {
-    guard let o, let pointer = unsafeBitCast(msg, to: (@convention(c) (RawPtr?, RawPtr) -> UnsafePointer<CChar>?).self)(o, sel("UTF8String")) else {
-      return nil
-    }
-    return String(cString: pointer)
-  }
-
-  func array(_ o: RawPtr?) -> [RawPtr] {
-    guard let o else { return [] }
-    let count = int(o, "count")
-    var items: [RawPtr] = []
-    var index = 0
-    while index < count {
-      if let item = idInt(o, "objectAtIndex:", index) { items.append(item) }
-      index += 1
-    }
-    return items
-  }
-}
-
 /// Runs a command with an absolute path, an optional stdin text and a deadline. Status 127 is
 /// "could not run"; 124 is "killed at the deadline".
 func helperRunCommand(_ argv: [String], stdin: String? = nil, timeoutMs: Int = 10_000) -> (status: Int32, stdout: String) {
@@ -905,131 +752,24 @@ final class LiveApps: AppsBackend {
   static let shared: LiveApps? = LiveApps.load()
 
   private let oc: ObjCBridge
-  private let trusted: @convention(c) () -> Bool
-  private let appCreate: @convention(c) (Int32) -> RawPtr?
-  private let copyAttr: @convention(c) (RawPtr, RawPtr, UnsafeMutablePointer<RawPtr?>) -> Int32
-  private let setAttr: @convention(c) (RawPtr, RawPtr, RawPtr) -> Int32
-  private let perform: @convention(c) (RawPtr, RawPtr) -> Int32
-  private let valueCreate: @convention(c) (UInt32, UnsafeRawPointer) -> RawPtr?
-  private let valueGet: @convention(c) (RawPtr, UInt32, UnsafeMutableRawPointer) -> Bool
-  private let windowNumber: (@convention(c) (RawPtr, UnsafeMutablePointer<UInt32>) -> Int32)?
-  private let cfString: @convention(c) (RawPtr?, UnsafePointer<CChar>, UInt32) -> RawPtr?
-  private let cfRelease: @convention(c) (RawPtr) -> Void
-  private let arrayCount: @convention(c) (RawPtr) -> Int
-  private let arrayAt: @convention(c) (RawPtr, Int) -> RawPtr?
-  private let boolValue: @convention(c) (RawPtr) -> Bool
-  private let equal: @convention(c) (RawPtr, RawPtr) -> Bool
-  private let typeOf: @convention(c) (RawPtr) -> UInt
-  private let boolType: @convention(c) () -> UInt
-  private let runLoop: @convention(c) (RawPtr?, Double, UInt8) -> Int32
-  private let runLoopMode: RawPtr?
-  private let kTrue: RawPtr
-  private let kFalse: RawPtr
+  private let ax: AXRuntime
+  private let cf: CF
   private var strings: [String: RawPtr] = [:]
   /// Windows this helper maximized, with the frame it set. A window is reported maximized only
   /// while its frame still equals that frame; macOS has no public "maximized" flag.
   private var maximizedFrames: [String: [Int]] = [:]
 
-  private init(
-    oc: ObjCBridge,
-    trusted: @escaping @convention(c) () -> Bool,
-    appCreate: @escaping @convention(c) (Int32) -> RawPtr?,
-    copyAttr: @escaping @convention(c) (RawPtr, RawPtr, UnsafeMutablePointer<RawPtr?>) -> Int32,
-    setAttr: @escaping @convention(c) (RawPtr, RawPtr, RawPtr) -> Int32,
-    perform: @escaping @convention(c) (RawPtr, RawPtr) -> Int32,
-    valueCreate: @escaping @convention(c) (UInt32, UnsafeRawPointer) -> RawPtr?,
-    valueGet: @escaping @convention(c) (RawPtr, UInt32, UnsafeMutableRawPointer) -> Bool,
-    windowNumber: (@convention(c) (RawPtr, UnsafeMutablePointer<UInt32>) -> Int32)?,
-    cfString: @escaping @convention(c) (RawPtr?, UnsafePointer<CChar>, UInt32) -> RawPtr?,
-    cfRelease: @escaping @convention(c) (RawPtr) -> Void,
-    arrayCount: @escaping @convention(c) (RawPtr) -> Int,
-    arrayAt: @escaping @convention(c) (RawPtr, Int) -> RawPtr?,
-    boolValue: @escaping @convention(c) (RawPtr) -> Bool,
-    equal: @escaping @convention(c) (RawPtr, RawPtr) -> Bool,
-    typeOf: @escaping @convention(c) (RawPtr) -> UInt,
-    boolType: @escaping @convention(c) () -> UInt,
-    runLoop: @escaping @convention(c) (RawPtr?, Double, UInt8) -> Int32,
-    runLoopMode: RawPtr?,
-    kTrue: RawPtr,
-    kFalse: RawPtr
-  ) {
+  private init(oc: ObjCBridge, ax: AXRuntime, cf: CF) {
     self.oc = oc
-    self.trusted = trusted
-    self.appCreate = appCreate
-    self.copyAttr = copyAttr
-    self.setAttr = setAttr
-    self.perform = perform
-    self.valueCreate = valueCreate
-    self.valueGet = valueGet
-    self.windowNumber = windowNumber
-    self.cfString = cfString
-    self.cfRelease = cfRelease
-    self.arrayCount = arrayCount
-    self.arrayAt = arrayAt
-    self.boolValue = boolValue
-    self.equal = equal
-    self.typeOf = typeOf
-    self.boolType = boolType
-    self.runLoop = runLoop
-    self.runLoopMode = runLoopMode
-    self.kTrue = kTrue
-    self.kFalse = kFalse
+    self.ax = ax
+    self.cf = cf
   }
 
   private static func load() -> LiveApps? {
-    guard let oc = ObjCBridge.shared,
-      let services = dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_LAZY),
-      let core = dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", RTLD_LAZY),
-      let trustedSym = dlsym(services, "AXIsProcessTrusted"),
-      let createSym = dlsym(services, "AXUIElementCreateApplication"),
-      let copySym = dlsym(services, "AXUIElementCopyAttributeValue"),
-      let setSym = dlsym(services, "AXUIElementSetAttributeValue"),
-      let performSym = dlsym(services, "AXUIElementPerformAction"),
-      let valueCreateSym = dlsym(services, "AXValueCreate"),
-      let valueGetSym = dlsym(services, "AXValueGetValue"),
-      let stringSym = dlsym(core, "CFStringCreateWithCString"),
-      let releaseSym = dlsym(core, "CFRelease"),
-      let countSym = dlsym(core, "CFArrayGetCount"),
-      let atSym = dlsym(core, "CFArrayGetValueAtIndex"),
-      let boolSym = dlsym(core, "CFBooleanGetValue"),
-      let equalSym = dlsym(core, "CFEqual"),
-      let typeSym = dlsym(core, "CFGetTypeID"),
-      let boolTypeSym = dlsym(core, "CFBooleanGetTypeID"),
-      let loopSym = dlsym(core, "CFRunLoopRunInMode"),
-      let trueSym = dlsym(core, "kCFBooleanTrue"),
-      let falseSym = dlsym(core, "kCFBooleanFalse")
+    guard let oc = ObjCBridge.shared, let ax = AXRuntime.shared, let cf = CF.shared,
+      Runtime.framework("AppKit", lazy: true) != nil
     else { return nil }
-    let trueRef = trueSym.load(as: RawPtr?.self)
-    let falseRef = falseSym.load(as: RawPtr?.self)
-    guard let trueRef, let falseRef else { return nil }
-    let modeRef = dlsym(core, "kCFRunLoopDefaultMode")?.load(as: RawPtr?.self)
-    var number: (@convention(c) (RawPtr, UnsafeMutablePointer<UInt32>) -> Int32)?
-    if let sym = dlsym(services, "_AXUIElementGetWindow") {
-      number = unsafeBitCast(sym, to: (@convention(c) (RawPtr, UnsafeMutablePointer<UInt32>) -> Int32).self)
-    }
-    return LiveApps(
-      oc: oc,
-      trusted: unsafeBitCast(trustedSym, to: (@convention(c) () -> Bool).self),
-      appCreate: unsafeBitCast(createSym, to: (@convention(c) (Int32) -> RawPtr?).self),
-      copyAttr: unsafeBitCast(copySym, to: (@convention(c) (RawPtr, RawPtr, UnsafeMutablePointer<RawPtr?>) -> Int32).self),
-      setAttr: unsafeBitCast(setSym, to: (@convention(c) (RawPtr, RawPtr, RawPtr) -> Int32).self),
-      perform: unsafeBitCast(performSym, to: (@convention(c) (RawPtr, RawPtr) -> Int32).self),
-      valueCreate: unsafeBitCast(valueCreateSym, to: (@convention(c) (UInt32, UnsafeRawPointer) -> RawPtr?).self),
-      valueGet: unsafeBitCast(valueGetSym, to: (@convention(c) (RawPtr, UInt32, UnsafeMutableRawPointer) -> Bool).self),
-      windowNumber: number,
-      cfString: unsafeBitCast(stringSym, to: (@convention(c) (RawPtr?, UnsafePointer<CChar>, UInt32) -> RawPtr?).self),
-      cfRelease: unsafeBitCast(releaseSym, to: (@convention(c) (RawPtr) -> Void).self),
-      arrayCount: unsafeBitCast(countSym, to: (@convention(c) (RawPtr) -> Int).self),
-      arrayAt: unsafeBitCast(atSym, to: (@convention(c) (RawPtr, Int) -> RawPtr?).self),
-      boolValue: unsafeBitCast(boolSym, to: (@convention(c) (RawPtr) -> Bool).self),
-      equal: unsafeBitCast(equalSym, to: (@convention(c) (RawPtr, RawPtr) -> Bool).self),
-      typeOf: unsafeBitCast(typeSym, to: (@convention(c) (RawPtr) -> UInt).self),
-      boolType: unsafeBitCast(boolTypeSym, to: (@convention(c) () -> UInt).self),
-      runLoop: unsafeBitCast(loopSym, to: (@convention(c) (RawPtr?, Double, UInt8) -> Int32).self),
-      runLoopMode: modeRef,
-      kTrue: trueRef,
-      kFalse: falseRef
-    )
+    return LiveApps(oc: oc, ax: ax, cf: cf)
   }
 
   // MARK: Permission and identity
@@ -1038,11 +778,11 @@ final class LiveApps: AppsBackend {
     // The probe from Permissions.swift: AXIsProcessTrusted, which never prompts.
     switch readPermission(sourceFromProcess(), .accessibility, target: nil) {
     case .state(let state): return state.rawValue
-    case .unsupported: return trusted() ? "granted" : "denied"
+    case .unsupported: return ax.trusted() ? "granted" : "denied"
     }
   }
 
-  func windowIdentityAvailable() -> Bool { windowNumber != nil }
+  func windowIdentityAvailable() -> Bool { axWindowNumberAvailable }
 
   // MARK: Applications
 
@@ -1091,13 +831,7 @@ final class LiveApps: AppsBackend {
     Darwin.kill(pid_t(pid), 0) != 0 && errno == ESRCH
   }
 
-  private func pump(_ seconds: Double) {
-    if let mode = runLoopMode {
-      _ = runLoop(mode, seconds, 0)
-    } else {
-      usleep(UInt32(seconds * 1_000_000))
-    }
-  }
+  private func pump(_ seconds: Double) { cf.pump(seconds) }
 
   private func waitUntil(_ seconds: Double, _ condition: () -> Bool) -> Bool {
     let deadline = monotonicMs() + Int(seconds * 1000)
@@ -1133,7 +867,7 @@ final class LiveApps: AppsBackend {
 
   private func str(_ text: String) -> RawPtr? {
     if let cached = strings[text] { return cached }
-    let value = text.withCString { cfString(nil, $0, 0x0800_0100) }
+    let value = cf.string(text)
     if let value { strings[text] = value }
     return value
   }
@@ -1142,71 +876,69 @@ final class LiveApps: AppsBackend {
   private func copy(_ element: RawPtr, _ name: String) -> RawPtr? {
     guard let key = str(name) else { return nil }
     var value: RawPtr?
-    let status = copyAttr(element, key, &value)
+    let status = ax.copyAttribute(element, key, &value)
     return status == 0 ? value : nil
   }
 
   private func set(_ element: RawPtr, _ name: String, _ value: RawPtr) -> Bool {
     guard let key = str(name) else { return false }
-    return setAttr(element, key, value) == 0
+    return ax.setAttribute(element, key, value) == 0
   }
 
   private func flag(_ element: RawPtr, _ name: String) -> Bool {
     guard let value = copy(element, name) else { return false }
-    defer { cfRelease(value) }
-    return typeOf(value) == boolType() && boolValue(value)
+    defer { cf.release(value) }
+    return cf.isBool(value) && cf.boolValue(value)
   }
 
   private func setFlag(_ element: RawPtr, _ name: String, _ on: Bool) -> Bool {
-    set(element, name, on ? kTrue : kFalse)
+    set(element, name, on ? cf.kTrue : cf.kFalse)
   }
 
   private func point(_ element: RawPtr) -> (Double, Double)? {
     guard let value = copy(element, "AXPosition") else { return nil }
-    defer { cfRelease(value) }
+    defer { cf.release(value) }
     var raw = [Double](repeating: 0, count: 2)
-    guard raw.withUnsafeMutableBytes({ valueGet(value, 1, $0.baseAddress!) }) else { return nil }
+    guard raw.withUnsafeMutableBytes({ ax.valueGet(value, 1, $0.baseAddress!) }) else { return nil }
     return (raw[0], raw[1])
   }
 
   private func size(_ element: RawPtr) -> (Double, Double)? {
     guard let value = copy(element, "AXSize") else { return nil }
-    defer { cfRelease(value) }
+    defer { cf.release(value) }
     var raw = [Double](repeating: 0, count: 2)
-    guard raw.withUnsafeMutableBytes({ valueGet(value, 2, $0.baseAddress!) }) else { return nil }
+    guard raw.withUnsafeMutableBytes({ ax.valueGet(value, 2, $0.baseAddress!) }) else { return nil }
     return (raw[0], raw[1])
   }
 
   private func setPoint(_ element: RawPtr, _ x: Int, _ y: Int) -> Bool {
     var raw = [Double(x), Double(y)]
-    guard let value = raw.withUnsafeMutableBytes({ valueCreate(1, UnsafeRawPointer($0.baseAddress!)) }) else { return false }
-    defer { cfRelease(value) }
+    guard let value = raw.withUnsafeMutableBytes({ ax.valueCreate(1, UnsafeRawPointer($0.baseAddress!)) }) else { return false }
+    defer { cf.release(value) }
     return set(element, "AXPosition", value)
   }
 
   private func setSize(_ element: RawPtr, _ width: Int, _ height: Int) -> Bool {
     var raw = [Double(width), Double(height)]
-    guard let value = raw.withUnsafeMutableBytes({ valueCreate(2, UnsafeRawPointer($0.baseAddress!)) }) else { return false }
-    defer { cfRelease(value) }
+    guard let value = raw.withUnsafeMutableBytes({ ax.valueCreate(2, UnsafeRawPointer($0.baseAddress!)) }) else { return false }
+    defer { cf.release(value) }
     return set(element, "AXSize", value)
   }
 
   private func number(_ element: RawPtr) -> UInt32? {
-    guard let windowNumber else { return nil }
-    var value: UInt32 = 0
-    return windowNumber(element, &value) == 0 && value != 0 ? value : nil
+    axWindowNumber(element)
   }
 
   /// Runs `body` over each AX window of one process. The element is valid only inside `body`.
   private func eachWindow(pid: Int, _ body: (RawPtr, String) -> Bool) {
-    guard let application = appCreate(Int32(pid)) else { return }
-    defer { cfRelease(application) }
+    guard let application = ax.createApplication(Int32(pid)) else { return }
+    defer { cf.release(application) }
     guard let list = copy(application, "AXWindows") else { return }
-    defer { cfRelease(list) }
+    defer { cf.release(list) }
     var index = 0
-    let count = arrayCount(list)
+    let count = cf.arrayCount(list)
     while index < count {
-      if let element = arrayAt(list, index), let value = number(element) {
+      if let element = cf.arrayAt(list, index), let value = number(element) {
         if !body(element, "\(pid):\(value)") { return }
       }
       index += 1
@@ -1246,10 +978,10 @@ final class LiveApps: AppsBackend {
   func focusedWindowId() -> String? {
     guard let front = oc.id(workspace, "frontmostApplication") else { return nil }
     let pid = Int(oc.int32(front, "processIdentifier"))
-    guard pid > 0, let application = appCreate(Int32(pid)) else { return nil }
-    defer { cfRelease(application) }
+    guard pid > 0, let application = ax.createApplication(Int32(pid)) else { return nil }
+    defer { cf.release(application) }
     guard let focused = copy(application, "AXFocusedWindow") else { return nil }
-    defer { cfRelease(focused) }
+    defer { cf.release(focused) }
     guard let value = number(focused) else { return nil }
     // A minimized window is not the focused one even if AX still names it.
     if flag(focused, "AXMinimized") { return nil }
@@ -1298,7 +1030,7 @@ final class LiveApps: AppsBackend {
       if let match = runningApps().first(where: { $0.pid == pid }) {
         _ = oc.bool(match.object, "activateWithOptions:", RawPtr(bitPattern: 2))
       }
-      if let key = str("AXRaise") { ok = perform(element, key) == 0 && ok }
+      if let key = str("AXRaise") { ok = ax.perform(element, key) == 0 && ok }
       _ = setFlag(element, "AXMain", true)
       _ = setFlag(element, "AXFocused", true)
       _ = waitUntil(1.5) { self.focusedWindowId() == id }

@@ -32,7 +32,7 @@ beforeAll(async () => {
 /**
  * Compiles every file in Sources/ (Bridge.swift hook included), cached per source hash in the OS
  * temp dir. Reading by path is allowed; importing another tool is not, so this mirrors the
- * native-os test helper instead of importing it. No `-D GUI_LIVE`: frameworks do not build here.
+ * native-os test helper instead of importing it. The live backend is compiled in with no flag; tests only ever run it behind a fixture.
  */
 async function buildRealHelper(): Promise<string> {
   const files = readdirSync(sources).filter((n) => n.endsWith('.swift')).sort().map((n) => path.join(sources, n))
@@ -123,9 +123,28 @@ describe('T-230 GUI.swift fixture dispatch', () => {
     expect(result.error?.code).toBe('E_DENIED')
   })
 
-  it('failure path: without a fixture the non-framework build says E_UNSUPPORTED, not success', () => {
-    const result = ask('gui.vision.click', { x: '1', y: '1' }, false, {})
-    expect(result.ok).toBe(false)
-    expect(result.error).toEqual({ code: 'E_UNSUPPORTED', explanation: 'requires the framework build (follow-up task)' })
+  it('failure path: with no fixture and no OMNIS_GUI_LIVE every mutating method is E_UNSUPPORTED and posts nothing', () => {
+    // The gate returns before any permission read or framework call, so no event can be created.
+    const calls: Array<[string, Record<string, string>]> = [
+      ['gui.vision.click', { x: '1', y: '1' }],
+      ['gui.vision.type', { text: 'x' }],
+      ['gui.vision.key', { chord: 'cmd+a' }],
+      ['gui.vision.scroll', { dy: '5' }],
+      ['gui.ax.press', { ref: '1:0' }],
+      ['gui.ax.set_value', { ref: '1:0', value: 'v' }],
+    ]
+    for (const [method, params] of calls) {
+      const result = ask(method, params, false, {})
+      expect(result.ok, method).toBe(false)
+      expect(result.error, method).toEqual({
+        code: 'E_UNSUPPORTED',
+        explanation: 'live GUI input is disabled (OMNIS_GUI_LIVE not set)',
+      })
+    }
+  })
+
+  it('this suite never enables live input', () => {
+    expect(readFileSync(import.meta.filename, 'utf8').split('OMNIS_GUI_' + 'LIVE=1').length).toBe(1)
+    expect(process.env.OMNIS_GUI_LIVE).toBeUndefined()
   })
 })
