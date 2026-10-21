@@ -8,6 +8,38 @@
 
 **Workspace name:** `@omnis/native-os`. No npm dependencies yet, so `pnpm install --frozen-lockfile` stays valid. Importing `@omnis/capability-spec` or `@omnis/shared` needs those `workspace:*` links in this `package.json` and a lockfile regeneration by the integrator.
 
-T-100 added the group files and `registerNativeOs`. Each group exports an empty `register`. Later tasks fill only their own file. `createNativeOsRegistry()` stays empty until they do.
+T-100 added the group files and `registerNativeOs`. T-101 fills `groups/audio.ts`. The other groups still export an empty `register`.
 
 `spawnHelper` (`src/bridge.ts`) speaks the macOS helper's newline JSON protocol. Stderr is discarded. The parent environment is not passed through; tests set `OMNIS_PERMISSION_FIXTURE`.
+
+## Audio (T-101)
+
+| id | tier | rungs | What it does |
+|---|---|---|---|
+| `native.audio.set_volume` | 1 | T0 | Set, step, mute, unmute, or toggle the output. Read, then write, then read back. |
+| `native.audio.app_volume` | 1 | T2 | Always `E_UNSUPPORTED`. ADR-0001: no public per-app API, and no scripting path is invented. |
+| `native.audio.set_route` | 1 | T0 | List devices or switch the default input or output. |
+| `native.audio.set_input_gain` | 1 | T0, T4 | Set mic gain and require the second read to match. Noise suppression is `E_UNSUPPORTED` and does not write. |
+
+Every mutation supports `dry_run`, returns `before` and `after`, and issues an `undo_handle` when the previous state can be restored. No argument changes the declared tier. None of these capabilities is tier 3.
+
+The helper is the OS boundary. `OMNIS_MACOS_HELPER` is the binary path, read on the call. When it is unset, the call returns `E_UNSUPPORTED` and does not open a device. Tests pass a fake port and do not change system audio. Params values are strings.
+
+Integrator dispatch lines for `Bridge.swift` (this task does not edit that table):
+
+```swift
+case "audio.read_output":
+  return audioReadOutput(params: params, dryRun: dryRun)
+case "audio.write_output":
+  return audioWriteOutput(params: params, dryRun: dryRun)
+case "audio.list_devices":
+  return audioListDevices(params: params, dryRun: dryRun)
+case "audio.set_route":
+  return audioSetRoute(params: params, dryRun: dryRun)
+case "audio.read_input_gain":
+  return audioReadInputGain(params: params, dryRun: dryRun)
+case "audio.write_input_gain":
+  return audioWriteInputGain(params: params, dryRun: dryRun)
+```
+
+`audio.read_output` `after` is `{volume, muted}`. `audio.list_devices` `after` is `{inputs, outputs, input_id, output_id}`. `audio.read_input_gain` `after` is `{gain, device_id}`. A failed write must leave the device unchanged.
