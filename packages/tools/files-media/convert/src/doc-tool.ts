@@ -23,7 +23,7 @@ import type { CacheEntry } from './support.js'
 import { failedResult } from './result.js'
 import type { Logger } from '../../../../shared/src/index.js'
 
-const IDEMPOTENCY = 'files.convert_doc'
+const IDEMPOTENCY = 'files.convert.doc'
 
 export function createConvertDocTool(options?: {
   adapter?: DocAdapter
@@ -31,7 +31,7 @@ export function createConvertDocTool(options?: {
   roots?: readonly string[]
 }) {
   const capability = CapabilitySchema.parse({
-    id: 'files.convert_doc',
+    id: 'files.convert.doc',
     tier: 1,
     rungs: ['T0', 'T2'],
     dry_run: true,

@@ -10,7 +10,7 @@ const pathArgs = z.object({
 })
 
 export const echoCapability = defineCapability({
-  id: 'stub.echo',
+  id: 'stub.text.echo',
   tier: 0,
   rungs: ['T0'],
   args: echoArgs,
@@ -18,7 +18,7 @@ export const echoCapability = defineCapability({
 })
 
 export const fsReadCapability = defineCapability({
-  id: 'stub.fs_read',
+  id: 'stub.fs.read',
   tier: 0,
   rungs: ['T0'],
   args: pathArgs,
@@ -30,20 +30,20 @@ export const fsReadCapability = defineCapability({
  * of the preview is the same attempt, not a second delete.
  */
 export const fsDeleteCapability = defineCapability({
-  id: 'stub.fs_delete',
+  id: 'stub.fs.delete',
   tier: 3,
   rungs: ['T0'],
   args: pathArgs,
   dry_run: true,
-  idempotency_key: 'stub.fs_delete:dry-run',
+  idempotency_key: 'stub.fs.delete:dry-run',
 })
 
 export const STUB_CAPABILITIES = [echoCapability, fsReadCapability, fsDeleteCapability] as const
 
 export const STUB_DESCRIPTIONS: Record<string, string> = {
-  'stub.echo': 'Echo a string. Read-only.',
-  'stub.fs_read': 'Read a path. Returns existence only.',
-  'stub.fs_delete': 'Preview a delete. Dry-run only.',
+  'stub.text.echo': 'Echo a string. Read-only.',
+  'stub.fs.read': 'Read a path. Returns existence only.',
+  'stub.fs.delete': 'Preview a delete. Dry-run only.',
 }
 
 /** Metadata only. The args schema is not a capability-spec field. */

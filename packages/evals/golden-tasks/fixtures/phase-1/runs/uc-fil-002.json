@@ -4,13 +4,13 @@
       {
         "id": "crud",
         "capability": {
-          "id": "files.crud",
+          "id": "files.crud.run",
           "tier": 1,
           "rungs": [
             "T0"
           ],
           "dry_run": true,
-          "idempotency_key": "files.crud:declared",
+          "idempotency_key": "files.crud.run:declared",
           "tier_escalation": [
             {
               "trigger": "path_outside_root",

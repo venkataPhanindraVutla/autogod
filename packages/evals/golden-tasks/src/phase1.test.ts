@@ -198,9 +198,9 @@ describe('T-132 phase-1 golden suites', () => {
       { trigger: 'git_force_push', raise_to: 3 },
     ])
     expect(byUc.get('UC-FIL-001')?.graph.nodes[0]?.capability).toMatchObject({
-      id: 'files.search',
+      id: 'files.search.query',
       tier: 0,
-      idempotency_key: 'files.search:declared',
+      idempotency_key: 'files.search.query:declared',
     })
 
     // The limit is a tool read-back. A policy error would fail the score instead.

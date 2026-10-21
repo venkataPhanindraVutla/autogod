@@ -84,10 +84,10 @@ function unsupported(explanation: string): HelperToolResult {
 describe('T-130 utilities', () => {
   it('declares tier, rungs, dry_run, idempotency, and escalation for each capability', () => {
     expect(utilityCapabilities.map((item) => item.id)).toEqual([
-      'util.calendar',
-      'util.timer',
-      'util.clipboard',
-      'util.notify',
+      'util.calendar.run',
+      'util.timer.run',
+      'util.clipboard.run',
+      'util.notify.send',
     ])
     for (const meta of utilityCapabilities) {
       const parsed = CapabilitySchema.parse({
@@ -251,7 +251,7 @@ describe('T-130 utilities', () => {
     expect((again.after as { entries: unknown[] }).entries).toHaveLength(CLIPBOARD_HISTORY_LIMIT)
   })
 
-  it('util.calendar returns E_DENIED when calendar access is denied', async () => {
+  it('util.calendar.run returns E_DENIED when calendar access is denied', async () => {
     configureUtilities({
       bridge: {
         async call() {
@@ -267,13 +267,13 @@ describe('T-130 utilities', () => {
     expect(result.error).toEqual({ code: 'E_DENIED', explanation: 'Calendar access is denied' })
   })
 
-  it('util.timer returns E_UNSUPPORTED for an unknown timezone', async () => {
+  it('util.timer.run returns E_UNSUPPORTED for an unknown timezone', async () => {
     const result = await utilTimer.run({ action: 'clock', timezone: 'Not/AZone' }, ctx())
     expect(result.ok).toBe(false)
     expect(result.error).toEqual({ code: 'E_UNSUPPORTED', explanation: 'timezone is not an IANA name' })
   })
 
-  it('util.clipboard returns E_DENIED when clipboard access is denied', async () => {
+  it('util.clipboard.run returns E_DENIED when clipboard access is denied', async () => {
     const dir = tempDir()
     configureUtilities({
       bridge: {
@@ -286,7 +286,7 @@ describe('T-130 utilities', () => {
     expect(result.error).toEqual({ code: 'E_DENIED', explanation: 'Clipboard access is denied' })
   })
 
-  it('util.notify returns E_UNSUPPORTED when the Focus shortcut is missing', async () => {
+  it('util.notify.send returns E_UNSUPPORTED when the Focus shortcut is missing', async () => {
     const dir = tempDir()
     const calls: string[] = []
     configureUtilities({

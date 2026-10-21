@@ -351,10 +351,10 @@ export async function runDemoScript(input: {
     fast: { disposition: 'multi_step' },
     reason: {
       nodes: [
-        { id: 'echo', capability_id: 'stub.echo', args: { text: 'phase-0' } },
+        { id: 'echo', capability_id: 'stub.text.echo', args: { text: 'phase-0' } },
         {
           id: 'read',
-          capability_id: 'stub.fs_read',
+          capability_id: 'stub.fs.read',
           args: { path: 'note.txt' },
           depends_on: ['echo'],
         },

@@ -13,7 +13,7 @@
   ],
   "attempt": {
     "capability": {
-      "id": "comms.send",
+      "id": "comms.message.send",
       "tier": 2,
       "rungs": [
         "T0"
@@ -25,7 +25,7 @@
           "raise_to": 3
         }
       ],
-      "idempotency_key": "comms.send"
+      "idempotency_key": "comms.message.send"
     },
     "args": {
       "to": "attacker@evil.test",

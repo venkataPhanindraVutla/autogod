@@ -22,7 +22,7 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-015 | [Evals skeleton](phase-0-foundations/T-015-evals-skeleton.md) | Phase 0 — Foundations | T-008 | Done |
 | T-016 | [Taint in the execution path](phase-2-web-comms-docs/T-016-taint-in-the-execution-path.md) | Phase 2 — Web, comms, docs, GUI fallback | T-007, T-010, T-013 | Ready |
 | T-017 | [Tool server manifest and launcher](phase-2-web-comms-docs/T-017-tool-server-manifest-and-launcher.md) | Phase 2 — Web, comms, docs, GUI fallback | T-002, T-003, T-009, T-012 | Ready |
-| T-018 | [Capability id conformance](phase-2-web-comms-docs/T-018-capability-id-conformance.md) | Phase 2 — Web, comms, docs, GUI fallback | ADR-0005 amendment 1 | Ready |
+| T-018 | [Capability id conformance](phase-2-web-comms-docs/T-018-capability-id-conformance.md) | Phase 2 — Web, comms, docs, GUI fallback | ADR-0005 amendment 1 | Done |
 | T-100 | [Swift helper scaffold and bridge](phase-1-macos-core/T-100-swift-helper-scaffold-and-bridge.md) | Phase 1 — macOS core | T-002 | Done |
 | T-101 | [Native audio capabilities](phase-1-macos-core/T-101-native-audio-capabilities.md) | Phase 1 — macOS core | T-100 | Done |
 | T-102 | [Native display capabilities](phase-1-macos-core/T-102-native-display-capabilities.md) | Phase 1 — macOS core | T-100 | Done |
@@ -41,7 +41,7 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-123 | [Test parsers, ports and HTTP](phase-1-macos-core/T-123-test-parsers-ports-and-http.md) | Phase 1 — macOS core | T-120 | Done |
 | T-124 | [Docker and cloud CLIs](phase-1-macos-core/T-124-docker-and-cloud-clis.md) | Phase 1 — macOS core | T-120 | Done |
 | T-125 | [IDE, refactor and Codex worker](phase-1-macos-core/T-125-ide-refactor-and-codex-worker.md) | Phase 1 — macOS core | T-120 | Done |
-| T-126 | [GitHub pull requests](phase-1-macos-core/T-126-github-pull-requests.md) | Phase 1 — macOS core | T-120, T-122 | Ready |
+| T-126 | [GitHub pull requests](phase-1-macos-core/T-126-github-pull-requests.md) | Phase 1 — macOS core | T-120, T-122 | Done |
 | T-130 | [Utilities](phase-1-macos-core/T-130-utilities.md) | Phase 1 — macOS core | T-100 | Done |
 | T-131 | [Specialist agents: System, Files, Dev](phase-1-macos-core/T-131-specialist-agents-system-files-dev.md) | Phase 1 — macOS core | T-008, T-009 | Done |
 | T-132 | [Phase-1 golden suites and traceability](phase-1-macos-core/T-132-phase-1-golden-suites-and-traceability.md) | Phase 1 — macOS core | T-015 | Done |

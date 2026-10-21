@@ -108,11 +108,11 @@ describe('T-001 capability-spec contract', () => {
 
   it('rejects an escalation that does not raise the tier', () => {
     const parsed = CapabilitySchema.safeParse({
-      id: 'files.crud',
+      id: 'files.crud.run',
       tier: 2,
       rungs: ['T0'],
       dry_run: true,
-      idempotency_key: 'files.crud:batch-1',
+      idempotency_key: 'files.crud.run:batch-1',
       tier_escalation: [{ trigger: 'path_outside_root', raise_to: 1 }],
     })
     expect(parsed.success).toBe(false)
@@ -121,7 +121,7 @@ describe('T-001 capability-spec contract', () => {
   it('rejects a mutation that cannot preview or be retried', () => {
     expect(() =>
       defineCapability({
-        id: 'files.crud',
+        id: 'files.crud.run',
         tier: 1,
         rungs: ['T0'],
         args: z.object({ path: z.string() }),
@@ -132,12 +132,12 @@ describe('T-001 capability-spec contract', () => {
 
   it('accepts a mutation whose escalation stays above its base tier', () => {
     const defined = defineCapability({
-      id: 'files.crud',
+      id: 'files.crud.run',
       tier: 1,
       rungs: ['T0', 'T2'],
       args: z.object({ path: z.string() }),
       dry_run: true,
-      idempotency_key: 'files.crud:batch-1',
+      idempotency_key: 'files.crud.run:batch-1',
       tier_escalation: [{ trigger: 'path_outside_root', raise_to: 3 }],
     })
     expect(defined.args.parse({ path: '/tmp/a' })).toEqual({ path: '/tmp/a' })
@@ -157,13 +157,23 @@ describe('T-001 capability-spec contract', () => {
       ].sort(),
     )
     const parsed = CapabilitySchema.safeParse({
-      id: 'browser.click',
+      id: 'browser.page.click',
       tier: 1,
       rungs: ['T3'],
       dry_run: true,
-      idempotency_key: 'browser.click',
+      idempotency_key: 'browser.page.click',
       tier_escalation: [{ trigger: 'payment_or_purchase', raise_to: 3 }],
     })
     expect(parsed.success).toBe(true)
+  })
+
+  it('accepts only domain.area.verb ids (ADR-0005 amendment 1)', () => {
+    const base = { tier: 0, rungs: ['T0'], dry_run: false, tier_escalation: [] }
+    for (const id of ['files.convert.image', 'native.audio.set_volume', 'dev.git.commit']) {
+      expect(CapabilitySchema.safeParse({ ...base, id }).success, id).toBe(true)
+    }
+    for (const id of ['files.search', 'echo', 'a.b.c.d', 'Files.search.query', 'files._x.run', 'files.search.', 'files..run', 'dev.git.commit-it']) {
+      expect(CapabilitySchema.safeParse({ ...base, id }).success, id).toBe(false)
+    }
   })
 })

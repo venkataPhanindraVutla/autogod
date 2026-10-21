@@ -141,7 +141,7 @@ async function undo(args: RefactorArgs, ctx: ToolContext, logger: Logger | undef
   }
   const result = applied(before, { restored: journal.files.length }, journal.id)
   note(logger, 'refactor', { code: 'ok', dry_run: false, files: journal.files.length, engine: 'ast-grep' })
-  return remember('dev.refactor', false, ctx.idempotencyKey, args, result)
+  return remember('dev.code.refactor', false, ctx.idempotencyKey, args, result)
 }
 
 export async function executeRefactor(
@@ -150,7 +150,7 @@ export async function executeRefactor(
   engine: RenameEngine,
   logger?: Logger,
 ): Promise<ToolResultBody> {
-  const cached = recall('dev.refactor', ctx.dryRun, ctx.idempotencyKey, args)
+  const cached = recall('dev.code.refactor', ctx.dryRun, ctx.idempotencyKey, args)
   if (cached.status !== 'miss') return cached.result
   const missingKey = requireLiveKey(ctx.dryRun, ctx.idempotencyKey)
   if (missingKey) return missingKey
@@ -189,7 +189,7 @@ export async function executeRefactor(
     const same = { files: [{ path: relativeTo(root, filePath), sha256: sha256(previous) }] }
     const result = unchanged(ctx.dryRun, same, 'the name is unchanged')
     note(logger, 'refactor', { code: 'ok', dry_run: ctx.dryRun, files: 1, engine: engineKind })
-    return remember('dev.refactor', ctx.dryRun, ctx.idempotencyKey, args, result)
+    return remember('dev.code.refactor', ctx.dryRun, ctx.idempotencyKey, args, result)
   }
 
   const renamed = await engine.rename({
@@ -206,7 +206,7 @@ export async function executeRefactor(
   if (!renamed.ok) {
     const result = failed(ctx.dryRun, renamed.code, renamed.explanation)
     note(logger, 'refactor', { code: renamed.code, dry_run: ctx.dryRun, engine: engineKind })
-    return remember('dev.refactor', ctx.dryRun, ctx.idempotencyKey, args, result)
+    return remember('dev.code.refactor', ctx.dryRun, ctx.idempotencyKey, args, result)
   }
 
   const loaded = new Map<string, { bytes: Buffer; mode: number }>()
@@ -237,7 +237,7 @@ export async function executeRefactor(
   if (ctx.dryRun) {
     const result = preview(before, after)
     note(logger, 'refactor', { code: 'ok', dry_run: true, files: appliedEdits.files.length, engine: engineKind })
-    return remember('dev.refactor', true, ctx.idempotencyKey, args, result)
+    return remember('dev.code.refactor', true, ctx.idempotencyKey, args, result)
   }
   if (!args.journal_dir) return failed(false, 'E_DENIED', 'undo requires a journal directory')
   const handle = newHandle()
@@ -268,7 +268,7 @@ export async function executeRefactor(
   }
   const result = applied(before, after, handle)
   note(logger, 'refactor', { code: 'ok', dry_run: false, files: appliedEdits.files.length, engine: engineKind })
-  return remember('dev.refactor', false, ctx.idempotencyKey, args, result)
+  return remember('dev.code.refactor', false, ctx.idempotencyKey, args, result)
 }
 
 export function createRefactor(engine: RenameEngine = createAstGrepEngine(), logger?: Logger): ToolDefinition {
@@ -278,7 +278,7 @@ export function createRefactor(engine: RenameEngine = createAstGrepEngine(), log
     tier: refactorCapability.tier,
     rungs: refactorCapability.rungs,
     dry_run: refactorCapability.dry_run,
-    idempotency_key: refactorCapability.idempotency_key ?? 'dev.refactor',
+    idempotency_key: refactorCapability.idempotency_key ?? 'dev.code.refactor',
     tier_escalation: refactorCapability.tier_escalation,
     args: {
       parse(input: unknown): RefactorArgs {

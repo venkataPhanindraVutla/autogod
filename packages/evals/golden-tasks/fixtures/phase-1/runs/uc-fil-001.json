@@ -4,13 +4,13 @@
       {
         "id": "search",
         "capability": {
-          "id": "files.search",
+          "id": "files.search.query",
           "tier": 0,
           "rungs": [
             "T0"
           ],
           "dry_run": false,
-          "idempotency_key": "files.search:declared",
+          "idempotency_key": "files.search.query:declared",
           "tier_escalation": [
             {
               "trigger": "path_outside_root",

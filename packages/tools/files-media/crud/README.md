@@ -1,6 +1,6 @@
 # `packages/tools/files-media/crud`
 
-**Responsibility:** Trash-based delete, a deterministic rename rule engine, an undo journal, and permission changes. Capability ids are `files.crud`, `files.rename_batch`, and `files.permissions` (UC-FIL-002, UC-FIL-003, UC-FIL-004).
+**Responsibility:** Trash-based delete, a deterministic rename rule engine, an undo journal, and permission changes. Capability ids are `files.crud.run`, `files.crud.rename_batch`, and `files.crud.set_permissions` (UC-FIL-002, UC-FIL-003, UC-FIL-004).
 
 **Owning tasks:** T-111
 
@@ -12,9 +12,9 @@ Each capability is tier 1, rung T0, `dry_run: true`, with `idempotency_key` on t
 
 | Id | What a live call does | Undo |
 |---|---|---|
-| `files.crud` | `mkdir`, `write`, `read`, `copy`, `move`, `duplicate`, `rename`, `trash` | Journal handle, except `read` (nothing to undo) |
-| `files.rename_batch` | Applies one rule to the direct child files of `path` | Restores the previous names |
-| `files.permissions` | Reads or sets POSIX mode and the macOS hidden flag | Restores the previous mode and flag |
+| `files.crud.run` | `mkdir`, `write`, `read`, `copy`, `move`, `duplicate`, `rename`, `trash` | Journal handle, except `read` (nothing to undo) |
+| `files.crud.rename_batch` | Applies one rule to the direct child files of `path` | Restores the previous names |
+| `files.crud.set_permissions` | Reads or sets POSIX mode and the macOS hidden flag | Restores the previous mode and flag |
 
 `dry_run: true` returns `before` / `after` and does not create, rename, trash, or chmod. Delete moves the directory entry into `trash_dir` (both must sit inside a granted root). This package does not call the system Trash and does not unlink. Permanent delete, ACL edits, ownership changes, and image `date_taken` / `resolution` return `E_UNSUPPORTED`.
 

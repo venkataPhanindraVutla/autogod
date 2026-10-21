@@ -18,12 +18,12 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
 })
 
-describe('files.archive', () => {
+describe('files.archive.run', () => {
   it('declares a reversible mutation with dry_run, idempotency, and path escalation', () => {
     const tool = createArchiveTool({ adapter: unusedAdapter() })
     expect(tool.tier).toBe(1)
     expect(tool.dry_run).toBe(true)
-    expect(tool.idempotency_key).toBe('files.archive')
+    expect(tool.idempotency_key).toBe('files.archive.run')
     expect(tool.rungs).toEqual(['T0'])
     expect(tool.tier_escalation).toEqual([{ trigger: 'path_outside_root', raise_to: 3 }])
     expect(tool.args.toJSONSchema()).toMatchObject({ additionalProperties: false })

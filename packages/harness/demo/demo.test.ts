@@ -52,7 +52,7 @@ describe('T-013 stub tools and end-to-end demo', () => {
       expect(result.status).toBe('succeeded')
       expect(result.aliases).toEqual(['fast', 'reason'])
       expect(result.resolved).toEqual([])
-      expect(result.graph.nodes.map((node) => node.capability.id)).toEqual(['stub.echo', 'stub.fs_read'])
+      expect(result.graph.nodes.map((node) => node.capability.id)).toEqual(['stub.text.echo', 'stub.fs.read'])
       expect(result.graph.nodes.map((node) => node.capability.tier)).toEqual([0, 0])
       expect(result.outcomes.map((outcome) => outcome.status)).toEqual(['succeeded', 'succeeded'])
       expect(result.confirmations).toEqual([])
@@ -70,7 +70,7 @@ describe('T-013 stub tools and end-to-end demo', () => {
       createScriptedGateway({
         fast: { disposition: 'multi_step' },
         reason: {
-          nodes: [{ id: 'delete', capability_id: 'stub.fs_delete', args: { path: 'notes/draft.txt' } }],
+          nodes: [{ id: 'delete', capability_id: 'stub.fs.delete', args: { path: 'notes/draft.txt' } }],
         },
       })
 
@@ -156,9 +156,9 @@ describe('T-013 stub tools and end-to-end demo', () => {
         expect.objectContaining({ nodeId: 'delete', status: 'failed', tier: 3, errorCode: null }),
       ])
       expect(clickInvoke.calls.length).toBeGreaterThan(0)
-      expect(clickInvoke.calls.every((call) => call.capabilityId === 'stub.fs_delete')).toBe(true)
+      expect(clickInvoke.calls.every((call) => call.capabilityId === 'stub.fs.delete')).toBe(true)
       expect(clickInvoke.calls.every((call) => call.dryRun === false)).toBe(true)
-      expect(clickInvoke.calls.every((call) => call.idempotencyKey === 'stub.fs_delete:dry-run')).toBe(true)
+      expect(clickInvoke.calls.every((call) => call.idempotencyKey === 'stub.fs.delete:dry-run')).toBe(true)
       expect(clickInvoke.results.every((result) => result.dry_run === true && result.ok === true)).toBe(true)
       expect(clickStore.load('delete-click').nodes.map((node) => node.status)).toEqual(['failed'])
       const exportPath = path.join(clickDir, 'ledger.json')
@@ -168,7 +168,7 @@ describe('T-013 stub tools and end-to-end demo', () => {
       }
       expect(exported.entries.length).toBeGreaterThan(0)
       expect(exported.entries.every((entry) => entry.approver === 'user' && entry.tier === 3)).toBe(true)
-      expect(exported.entries.every((entry) => entry.tool === 'stub.fs_delete')).toBe(true)
+      expect(exported.entries.every((entry) => entry.tool === 'stub.fs.delete')).toBe(true)
       expect(exported.entries.every((entry) => entry.args.path === 'notes/draft.txt')).toBe(true)
       expect(clicked.verify.ok).toBe(true)
       assertLogsHaveNoPayload(lines)
@@ -217,9 +217,9 @@ describe('T-013 stub tools and end-to-end demo', () => {
       fast: { disposition: 'multi_step' },
       reason: {
         nodes: [
-          { id: 'a', capability_id: 'stub.echo', args: { text: 'one' } },
-          { id: 'b', capability_id: 'stub.echo', args: { text: 'two' }, depends_on: ['a'] },
-          { id: 'c', capability_id: 'stub.fs_read', args: { path: 'note.txt' }, depends_on: ['b'] },
+          { id: 'a', capability_id: 'stub.text.echo', args: { text: 'one' } },
+          { id: 'b', capability_id: 'stub.text.echo', args: { text: 'two' }, depends_on: ['a'] },
+          { id: 'c', capability_id: 'stub.fs.read', args: { path: 'note.txt' }, depends_on: ['b'] },
         ],
       },
     })
@@ -317,7 +317,7 @@ describe('T-013 stub tools and end-to-end demo', () => {
             nodes: [
               {
                 id: 'echo',
-                capability_id: 'stub.echo',
+                capability_id: 'stub.text.echo',
                 args: {
                   text: 'ok',
                   password: 'hunter2',
@@ -328,7 +328,7 @@ describe('T-013 stub tools and end-to-end demo', () => {
               },
               {
                 id: 'read',
-                capability_id: 'stub.fs_read',
+                capability_id: 'stub.fs.read',
                 args: { path: 'note.txt' },
                 depends_on: ['echo'],
               },

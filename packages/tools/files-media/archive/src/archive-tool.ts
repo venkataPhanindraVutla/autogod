@@ -22,7 +22,7 @@ import type { ArchiveArgs } from './schema.js'
 import { createSpawnArchiveAdapter } from './spawn.js'
 import type { ArchiveAdapter } from './spawn.js'
 
-const IDEMPOTENCY = 'files.archive'
+const IDEMPOTENCY = 'files.archive.run'
 
 interface CacheEntry {
   fingerprint: string
@@ -42,7 +42,7 @@ export function createArchiveTool(options?: {
   roots?: readonly string[]
 }) {
   const capability = CapabilitySchema.parse({
-    id: 'files.archive',
+    id: 'files.archive.run',
     tier: 1,
     rungs: ['T0'],
     dry_run: true,
@@ -472,8 +472,8 @@ function report(deps: Deps, ctx: ToolContext, input: { action?: string; format?:
     ok: result.ok,
     code: result.error?.code ?? null,
   }
-  if (result.ok) deps.logger.info('files.archive', fields)
-  else deps.logger.error('files.archive', fields)
+  if (result.ok) deps.logger.info('files.archive.run', fields)
+  else deps.logger.error('files.archive.run', fields)
   return result
 }
 

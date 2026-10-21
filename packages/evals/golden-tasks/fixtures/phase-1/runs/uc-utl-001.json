@@ -4,13 +4,13 @@
       {
         "id": "calendar",
         "capability": {
-          "id": "util.calendar",
+          "id": "util.calendar.run",
           "tier": 1,
           "rungs": [
             "T0"
           ],
           "dry_run": true,
-          "idempotency_key": "util.calendar:declared",
+          "idempotency_key": "util.calendar.run:declared",
           "tier_escalation": [
             {
               "trigger": "external_recipient",

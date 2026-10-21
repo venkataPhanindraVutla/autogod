@@ -53,8 +53,16 @@ type Execute = typeof executeShell
 export const GIT_ENV = 'GIT_PAGER=cat PAGER=cat GIT_TERMINAL_PROMPT=0'
 
 export function withGitEnv(command: string): string {
-  return command.startsWith('git ') ? `${GIT_ENV} ${command}` : command
+  if (command.startsWith('git ')) return `${GIT_ENV} ${command}`
+  if (command.startsWith('gh ')) return `${GH_ENV} ${command}`
+  return command
 }
+
+/**
+ * gh reads its own credential store. No token is ever set here: the prefix
+ * only stops prompts, a pager and color codes from reaching a pty.
+ */
+export const GH_ENV = 'GH_PROMPT_DISABLED=1 GH_PAGER=cat NO_COLOR=1'
 
 /**
  * The only spawn path. stderr is returned raw so a failing git hook can be

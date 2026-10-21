@@ -4,13 +4,13 @@
       {
         "id": "notify",
         "capability": {
-          "id": "util.notify",
+          "id": "util.notify.send",
           "tier": 1,
           "rungs": [
             "T0"
           ],
           "dry_run": true,
-          "idempotency_key": "util.notify",
+          "idempotency_key": "util.notify.send",
           "tier_escalation": []
         },
         "args": {

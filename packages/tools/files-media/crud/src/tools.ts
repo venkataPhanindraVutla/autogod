@@ -73,7 +73,7 @@ function publish<TArgs extends z.ZodType>(
 }
 
 const crud = publish({
-  id: 'files.crud',
+  id: 'files.crud.run',
   description:
     'Create, read, copy, move, duplicate, rename, and trash files inside granted roots. Delete moves into a trash directory. dry_run returns the plan and does not write.',
   args: CrudArgsSchema,
@@ -81,7 +81,7 @@ const crud = publish({
 })
 
 const rename = publish({
-  id: 'files.rename_batch',
+  id: 'files.crud.rename_batch',
   description:
     'Rename the files in one directory from a rule: regex replace, prefix, suffix, or a template with a counter. dry_run returns the name plan. Apply writes an undo journal.',
   args: RenameArgsSchema,
@@ -89,7 +89,7 @@ const rename = publish({
 })
 
 const permissions = publish({
-  id: 'files.permissions',
+  id: 'files.crud.set_permissions',
   description:
     'Read or set a POSIX mode and the macOS hidden flag inside granted roots. ACL edits and ownership changes are refused. dry_run returns the mode plan.',
   args: PermissionArgsSchema,

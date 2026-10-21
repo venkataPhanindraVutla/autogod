@@ -3,59 +3,32 @@
 | Field | Value |
 |---|---|
 | Phase | Phase 2 — Web, comms, docs, GUI fallback |
-| Depends on | T-200 |
-| PRD use cases | WEB-001, WEB-003, WEB-009 |
-| Target path | `apps/browser-extension` |
+| Depends on | T-200, T-018 |
+| PRD use cases | WEB-001, WEB-003, WEB-009 (session reuse part) |
+| Target path | `apps/browser-extension`, `packages/tools/browser/user-bridge` |
 | Size | L |
-| Owner | Cursor (builder) |
-| Reviewer | Claude (architect) |
 
 ## Goal
+Act in the user's own Chrome/Edge (their logged-in sessions) through an MV3 extension connected over native messaging, for tab lifecycle, tab groups, pins and incognito windows.
 
-MV3 extension bridge for the user's logged-in session, tab groups, pins and incognito windows.
+## Read first
+`tasks/B10-builder-rules.md`, `packages/tools/browser/agent-browser` (README, `context.ts` page checks), ADR-0004, ADR-0005 amendment 1, `ARCHITECTURE.md` §7.3.
 
-## Context to read first
+## Requirements
+1. **Extension** (`apps/browser-extension`, TypeScript compiled with `tsc` only, no bundler, MV3): service worker using `chrome.tabs`, `chrome.tabGroups`, `chrome.windows`, `chrome.runtime.connectNative('com.omnis.bridge')`. Minimal permissions: `tabs`, `tabGroups`, `nativeMessaging`; no `<all_urls>` host permission in this task. Manifest and permission list are tested.
+2. **Native host** (`user-bridge`): a stdio native-messaging host (4-byte length-prefixed JSON, 1 MB message limit) plus the host manifest generator for Chrome and Edge with `allowed_origins` pinned to the extension id. The host is also the MCP tool server for these capabilities. Every message carries a request id and a per-install shared secret generated on install and stored with `{{cred:omnis-bridge}}`; mismatches are dropped.
+3. **Capabilities** (rung T3, bridge): `browser.tab.list` (0), `browser.tab.open` (1), `browser.tab.close` (1, undo = reopen via `sessions.restore` where available), `browser.tab.focus` (0), `browser.tab.pin` (1, undo), `browser.tab.group` (1; create, add, rename, colour, collapse; undo restores previous grouping), `browser.session.incognito_open` (1; needs "Allow in incognito", else E_DENIED with how to enable).
+4. **Safety.** URLs go through the same checks as `browser.page.navigate` (http/https only, `payment_or_purchase` trigger). Tab titles and URLs read from the user's browser are `untrusted: { source: 'web_page' }`. Closing more than 10 tabs at once is tier 2 and the preview lists them.
+5. **Disconnected.** If the extension is absent or the host is not registered, every capability returns E_UNSUPPORTED explaining the install step; no fallback to the agent browser.
+6. Tests: fake `chrome.*` APIs for the extension, a fake stdio peer for the host; nothing touches a real browser or the user's profile. Install of the host manifest writes only to a temp dir in tests.
 
-1. `AGENTS.md` (rules that always apply)
-2. `ARCHITECTURE.md`: §2 (layers), §3 (action ladder), §4 (orchestration), §6 (safety)
-3. `.cursor/rules/*.mdc`
-4. `apps/browser-extension/README.md`
-5. `packages/capability-spec` (once T-001 is merged, it is the only contract you may use)
-
-## Deliverables
-
-- Code, tests and an updated `README.md` under `apps/browser-extension`
-- Row for `T-201` moved to Done in `tasks/STATUS.md`
-- Matching rows in `docs/traceability.md` for the listed use cases (if any)
-
-## Interface
-
-Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add fields, tiers or rungs locally. If the brief seems to need one, stop and write it in **Questions** below.
-
-## Acceptance criteria
-
-- [ ] Tab group created with a label and colour
-- [ ] bridge is authenticated
-- [ ] incognito window opens with no persistence
+## Acceptance
+- [ ] Native messaging framing round-trips and rejects >1 MB and bad secret (tests).
+- [ ] Each capability against the fake extension, including undo for close, pin and group (tests).
+- [ ] Payment URL raises tier 3 (test); bulk close >10 is tier 2 with preview (test).
+- [ ] Extension missing → E_UNSUPPORTED with install instructions (test).
+- [ ] README documents install, the host manifest location per browser, and manual checks.
+- [ ] Lint, typecheck, full suite pass.
 
 ## Out of scope
-
-- Anything listed in a later task in `tasks/STATUS.md`
-- New capabilities not named in this brief
-- UI beyond what this brief names
-
-## Safety checklist (answer in the PR)
-
-- [ ] Every mutating capability declares tier, dry_run, an idempotency key, and an undo handle (or the reason it has none)
-- [ ] No secret, file body or screenshot is written to logs
-- [ ] Tainted (untrusted) input never reaches a tier ≥2 argument
-- [ ] Model calls go through `ModelGateway` only
-- [ ] Layer boundaries respected (`tools/*` imports only `capability-spec` and `shared`; `harness` never imports `tools/*`)
-
-## Done when
-
-PR merged with passing tests, README updated, STATUS row moved to Done, zero boundary-lint violations, and the reviewer's five gates passed (see `tasks/README.md`).
-
-## Questions
-
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+Page actions inside the user's browser (DOM clicks/fills in the user's tabs): later task. Safari.

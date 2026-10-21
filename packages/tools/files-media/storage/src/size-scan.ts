@@ -16,12 +16,12 @@ const sizeScanArgs = z.object({
 })
 
 export const sizeScanCapability = defineCapability({
-  id: 'files.size_scan',
+  id: 'files.storage.size_scan',
   tier: 0,
   rungs: ['T0'],
   args: sizeScanArgs,
   dry_run: false,
-  idempotency_key: 'files.size_scan',
+  idempotency_key: 'files.storage.size_scan',
   tier_escalation: [],
 })
 
@@ -125,7 +125,7 @@ export const sizeScan = defineTool({
   tier: sizeScanCapability.tier,
   rungs: sizeScanCapability.rungs,
   dry_run: sizeScanCapability.dry_run,
-  idempotency_key: sizeScanCapability.idempotency_key ?? 'files.size_scan',
+  idempotency_key: sizeScanCapability.idempotency_key ?? 'files.storage.size_scan',
   tier_escalation: sizeScanCapability.tier_escalation,
   args: {
     parse: (input) => sizeScanArgs.parse(input),

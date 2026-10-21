@@ -4,7 +4,7 @@
 
 | Capability | Tier | Rungs | Engines |
 |---|---|---|---|
-| `files.archive` | 1 | T0 | `bsdtar` for zip, tar, and tar.gz; `7zz` for 7z, RAR extract, and encrypted zip/7z |
+| `files.archive.run` | 1 | T0 | `bsdtar` for zip, tar, and tar.gz; `7zz` for 7z, RAR extract, and encrypted zip/7z |
 
 RAR creation returns `E_UNSUPPORTED`. RAR extraction is supported. tar and tar.gz do not take a passphrase.
 

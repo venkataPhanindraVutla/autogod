@@ -380,3 +380,134 @@ export function resolveJsonSchema(): Record<string, unknown> {
     },
   }
 }
+
+export interface PrCreateArgs {
+  repo: string
+  roots: string[]
+  remote: string
+  host?: string
+  title: string
+  body?: string
+  base: string
+  head: string
+  draft: boolean
+  timeout_ms: number
+  policy?: PolicyArg
+}
+
+export interface PrViewArgs {
+  repo: string
+  roots: string[]
+  remote: string
+  host?: string
+  number?: number
+  head?: string
+  timeout_ms: number
+  policy?: PolicyArg
+}
+
+function hostOf(value: unknown): string | undefined {
+  if (value === undefined) return undefined
+  if (typeof value !== 'string' || !/^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?(:[0-9]{1,5})?$/.test(value)) throw new ArgsError()
+  return value.toLowerCase()
+}
+
+function remoteOf(value: unknown): string {
+  if (value === undefined) return 'origin'
+  if (typeof value !== 'string' || !isRemote(value)) throw new ArgsError()
+  return value
+}
+
+export function parsePrCreate(input: unknown): PrCreateArgs {
+  if (!isRecord(input)) throw new ArgsError()
+  keys(input, ['repo', 'roots', 'remote', 'host', 'title', 'body', 'base', 'head', 'draft', 'timeout_ms', 'policy'])
+  if (typeof input.repo !== 'string' || input.repo.length === 0 || hasNul(input.repo)) throw new ArgsError()
+  if (typeof input.title !== 'string' || input.title.length === 0 || input.title.length > 256) throw new ArgsError()
+  if (hasNul(input.title) || /[\r\n]/.test(input.title)) throw new ArgsError()
+  let body: string | undefined
+  if (input.body !== undefined) {
+    if (typeof input.body !== 'string' || input.body.length > 60_000 || hasNul(input.body)) throw new ArgsError()
+    body = input.body
+  }
+  if (typeof input.base !== 'string' || !isBranch(input.base)) throw new ArgsError()
+  if (typeof input.head !== 'string' || !isBranch(input.head)) throw new ArgsError()
+  return {
+    repo: input.repo,
+    roots: rootsOf(input.roots),
+    remote: remoteOf(input.remote),
+    host: hostOf(input.host),
+    title: input.title,
+    body,
+    base: input.base,
+    head: input.head,
+    draft: flag(input.draft, true),
+    timeout_ms: timeoutOf(input.timeout_ms),
+    policy: policy(input.policy),
+  }
+}
+
+export function parsePrView(input: unknown): PrViewArgs {
+  if (!isRecord(input)) throw new ArgsError()
+  keys(input, ['repo', 'roots', 'remote', 'host', 'number', 'head', 'timeout_ms', 'policy'])
+  if (typeof input.repo !== 'string' || input.repo.length === 0 || hasNul(input.repo)) throw new ArgsError()
+  if ((input.number === undefined) === (input.head === undefined)) throw new ArgsError()
+  let num: number | undefined
+  let head: string | undefined
+  if (input.number !== undefined) {
+    if (typeof input.number !== 'number' || !Number.isInteger(input.number) || input.number < 1) throw new ArgsError()
+    num = input.number
+  } else {
+    if (typeof input.head !== 'string' || !isBranch(input.head)) throw new ArgsError()
+    head = input.head
+  }
+  return {
+    repo: input.repo,
+    roots: rootsOf(input.roots),
+    remote: remoteOf(input.remote),
+    host: hostOf(input.host),
+    number: num,
+    head,
+    timeout_ms: timeoutOf(input.timeout_ms),
+    policy: policy(input.policy),
+  }
+}
+
+export function prCreateJsonSchema(): Record<string, unknown> {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['repo', 'roots', 'title', 'base', 'head'],
+    properties: {
+      repo: { type: 'string' },
+      roots: { type: 'array', items: { type: 'string' } },
+      remote: { type: 'string' },
+      host: { type: 'string' },
+      title: { type: 'string', minLength: 1, maxLength: 256 },
+      body: { type: 'string' },
+      base: { type: 'string' },
+      head: { type: 'string' },
+      draft: { type: 'boolean', default: true },
+      timeout_ms: { type: 'integer' },
+      policy: { type: 'object' },
+    },
+  }
+}
+
+export function prViewJsonSchema(): Record<string, unknown> {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['repo', 'roots'],
+    oneOf: [{ required: ['number'] }, { required: ['head'] }],
+    properties: {
+      repo: { type: 'string' },
+      roots: { type: 'array', items: { type: 'string' } },
+      remote: { type: 'string' },
+      host: { type: 'string' },
+      number: { type: 'integer', minimum: 1 },
+      head: { type: 'string' },
+      timeout_ms: { type: 'integer' },
+      policy: { type: 'object' },
+    },
+  }
+}

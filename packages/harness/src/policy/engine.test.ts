@@ -25,7 +25,7 @@ const roots = ['/tmp/work']
 
 describe('T-005 policy engine', () => {
   it('rm with glob escalates', () => {
-    const capability = cap({ id: 'files.remove', tier: 1, trigger: 'glob_delete', raise_to: 3 })
+    const capability = cap({ id: 'test.fixture.remove', tier: 1, trigger: 'glob_delete', raise_to: 3 })
     const escalated = evaluateGraph(
       [{ id: 'rm-glob', capability, args: { command: 'rm', path: '/tmp/work/*' } }],
       { roots },
@@ -59,7 +59,7 @@ describe('T-005 policy engine', () => {
   })
 
   it('out-of-root path escalates', () => {
-    const capability = cap({ id: 'files.crud', tier: 1, trigger: 'path_outside_root', raise_to: 3 })
+    const capability = cap({ id: 'files.crud.run', tier: 1, trigger: 'path_outside_root', raise_to: 3 })
     const escalated = evaluateGraph(
       [{ id: 'outside', capability, args: { path: '/etc/passwd' } }],
       { roots },
@@ -96,7 +96,7 @@ describe('T-005 policy engine', () => {
     const nodes = [
       {
         id: 'rm',
-        capability: cap({ id: 'files.remove', tier: 1, trigger: 'glob_delete', raise_to: 3 }),
+        capability: cap({ id: 'test.fixture.remove', tier: 1, trigger: 'glob_delete', raise_to: 3 }),
         args: { command: 'rm', path: '/tmp/work/*' },
       },
       {
@@ -106,7 +106,7 @@ describe('T-005 policy engine', () => {
       },
       {
         id: 'path',
-        capability: cap({ id: 'files.crud', tier: 1, trigger: 'path_outside_root', raise_to: 3 }),
+        capability: cap({ id: 'files.crud.run', tier: 1, trigger: 'path_outside_root', raise_to: 3 }),
         args: { path: '/etc/passwd' },
       },
       {
@@ -116,7 +116,7 @@ describe('T-005 policy engine', () => {
       },
       {
         id: 'read',
-        capability: cap({ id: 'files.search', tier: 0 }),
+        capability: cap({ id: 'files.search.query', tier: 0 }),
         args: { path: '/tmp/work/notes.txt' },
       },
     ]
@@ -160,7 +160,7 @@ describe('T-005 policy engine', () => {
   it('invalid capability throws instead of a partial confirm list', () => {
     const good = {
       id: 'later',
-      capability: cap({ id: 'files.remove', tier: 3 }),
+      capability: cap({ id: 'test.fixture.remove', tier: 3 }),
       args: { path: '/tmp/work/a.txt' },
     }
     expect(() =>

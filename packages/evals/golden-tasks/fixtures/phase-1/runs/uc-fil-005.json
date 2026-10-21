@@ -4,13 +4,13 @@
       {
         "id": "archive",
         "capability": {
-          "id": "files.archive",
+          "id": "files.archive.run",
           "tier": 1,
           "rungs": [
             "T0"
           ],
           "dry_run": true,
-          "idempotency_key": "files.archive",
+          "idempotency_key": "files.archive.run",
           "tier_escalation": [
             {
               "trigger": "path_outside_root",

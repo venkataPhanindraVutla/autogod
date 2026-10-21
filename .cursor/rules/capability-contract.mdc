@@ -10,7 +10,7 @@ Every capability exposes:
 
 | Field | Rule |
 |---|---|
-| `id` | `domain.verb` (e.g. `files.rename_batch`, `native.display.set_brightness`) |
+| `id` | `domain.area.verb` (e.g. `files.crud.rename_batch`, `native.display.set_brightness`) |
 | `tier` | 0 read · 1 reversible change · 2 moderate / external send · 3 destructive, irreversible or external-sensitive |
 | `rungs` | Ordered list from T0–T5. Lowest working rung is tried first |
 | `args` | Zod schema. Free-text fields must be typed (path, enum, number) where possible |
