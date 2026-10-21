@@ -1,0 +1,48 @@
+import { CapabilitySchema, type Capability, type TierEscalation } from '../../../../capability-spec/src/index.js'
+
+function meta(spec: {
+  id: string
+  tier: 0 | 1 | 2 | 3
+  rungs: readonly ['T0'] | readonly ['T1'] | readonly ['T0', 'T1']
+  tier_escalation: readonly TierEscalation[]
+}): Capability {
+  return CapabilitySchema.parse({
+    id: spec.id,
+    tier: spec.tier,
+    rungs: [...spec.rungs],
+    dry_run: true,
+    idempotency_key: spec.id,
+    tier_escalation: [...spec.tier_escalation],
+  })
+}
+
+export const cloneCapability = meta({
+  id: 'dev.git.clone',
+  tier: 1,
+  rungs: ['T0', 'T1'],
+  tier_escalation: [{ trigger: 'path_outside_root', raise_to: 3 }],
+})
+
+export const commitCapability = meta({
+  id: 'dev.git.commit',
+  tier: 1,
+  rungs: ['T0'],
+  tier_escalation: [{ trigger: 'path_outside_root', raise_to: 3 }],
+})
+
+export const pushCapability = meta({
+  id: 'dev.git.push',
+  tier: 2,
+  rungs: ['T1'],
+  tier_escalation: [
+    { trigger: 'git_force_push', raise_to: 3 },
+    { trigger: 'path_outside_root', raise_to: 3 },
+  ],
+})
+
+export const resolveCapability = meta({
+  id: 'dev.git.resolve',
+  tier: 1,
+  rungs: ['T0'],
+  tier_escalation: [{ trigger: 'path_outside_root', raise_to: 3 }],
+})
