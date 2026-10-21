@@ -1,0 +1,19 @@
+{
+  "name": "@omnis/docs-docx",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@omnis/capability-spec": "workspace:*",
+    "@omnis/shared": "workspace:*",
+    "docx": "^9.5.0",
+    "jszip": "^3.10.1",
+    "zod": "^4.6.7"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

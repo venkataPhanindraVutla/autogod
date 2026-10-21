@@ -54,8 +54,8 @@ Filled in as tasks merge (each task updates its rows; see `tasks/README.md`). Gr
 | UC-COM-007 | Meeting join | comms.meeting.join | T0 (URL), T4 | B | T-213 | — | Planned |
 | UC-COM-008 | Mic and camera toggle | comms.meeting.toggle | T4 | B | T-213 | — | Planned |
 | UC-COM-009 | Screen share | comms.meeting.share | T4, T5 | B | T-213 | — | Planned |
-| UC-DOC-001 | Document generation | docs.docx.create | T2 | A | T-220 | — | Planned |
-| UC-DOC-002 | Find, replace, review | docs.docx.edit | T2 | A | T-220 | — | Planned |
+| UC-DOC-001 | Document generation | docs.docx.create | T2 | A | T-220 | packages/tools/docs/docx/src/acceptance.test.ts | Built |
+| UC-DOC-002 | Find, replace, review | docs.docx.edit | T2 | A | T-220 | packages/tools/docs/docx/src/acceptance.test.ts | Built |
 | UC-DOC-003 | Spreadsheet create | docs.xlsx.write | T2 | A | T-221 | — | Planned |
 | UC-DOC-004 | Formulas and recalc | docs.xlsx.formula | T2 | A | T-221 | — | Planned |
 | UC-DOC-005 | Filter, sort, pivot | docs.xlsx.pivot | T2 | B | T-221 | — | Planned |
