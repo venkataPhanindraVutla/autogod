@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -6,6 +6,7 @@ import { EvalError } from './errors.js'
 import { loadGoldenTasks } from './load.js'
 import { scoreGoldenTask } from './score.js'
 import type { GoldenTask } from './schema.js'
+import { loadToolSource, missingCapabilities } from './test-support/tool-source.js'
 
 const phaseTasks = path.join(import.meta.dirname, '../fixtures/phase-1/tasks')
 const phaseRuns = path.join(import.meta.dirname, '../fixtures/phase-1/runs')
@@ -133,9 +134,14 @@ function loadPhase1(): FixtureFile[] {
   })
 }
 
-function capabilityMatches(tableId: string, fixtureId: string): boolean {
-  if (tableId.endsWith('.*')) return fixtureId.startsWith(tableId.slice(0, -1))
-  return fixtureId === tableId
+/** The capability cell lists ids or families (`dev.port.*`), comma separated. */
+function capabilityMatches(cell: string, fixtureId: string): boolean {
+  return cell
+    .split(',')
+    .map((part) => part.trim())
+    .some((tableId) =>
+      tableId.endsWith('.*') ? fixtureId.startsWith(tableId.slice(0, -1)) : fixtureId === tableId,
+    )
 }
 
 /** The rung cell may carry a mechanism note, such as `T0 (LSP/ast-grep)`. */
@@ -210,25 +216,32 @@ describe('T-132 phase-1 golden suites', () => {
     }
   })
 
-  it('traceability rows complete for phase 1', () => {
+  it('a phase-1 row is Done only with a golden task whose capabilities exist in tool code', () => {
     const fixtures = loadPhase1()
+    const sources = loadToolSource()
     const rows = traceRows(readFileSync(traceability, 'utf8'))
     const done: string[] = []
-    for (const fixture of fixtures) {
-      const row = rows.get(fixture.uc)
-      expect(row, fixture.uc).toBeDefined()
+    for (const uc of PHASE1) {
+      const row = rows.get(uc)
+      expect(row, uc).toBeDefined()
       if (!row) continue
-      expect(row.golden, fixture.uc).toBe(fixture.task.id)
-      expect(row.status, fixture.uc).toBe('Done')
-      const node = fixture.task.graph.nodes[0]
-      expect(node, fixture.uc).toBeDefined()
-      if (!node) continue
-      expect(capabilityMatches(row.capability, node.capability.id), fixture.uc).toBe(true)
-      expect(node.capability.rungs, fixture.uc).toEqual(rungTokens(row.rungs))
-      done.push(fixture.uc)
+      const fixture = fixtures.find((item) => item.uc === uc)
+      const goldenExists = existsSync(path.join(phaseTasks, `${row.golden}.json`))
+      const unknown = fixture ? missingCapabilities(fixture.task, sources) : ['no golden task']
+      const eligible = goldenExists && fixture !== undefined && unknown.length === 0
+      if (!eligible) {
+        expect(row.status, `${uc} is not Done while ${unknown.join(', ') || 'its golden task is missing'}`).not.toBe('Done')
+        continue
+      }
+      if (row.status !== 'Done') continue
+      expect(row.golden, uc).toBe(fixture.task.id)
+      for (const node of fixture.task.graph.nodes) {
+        expect(capabilityMatches(row.capability, node.capability.id), `${uc} ${node.capability.id}`).toBe(true)
+        expect(node.capability.rungs, `${uc} ${node.capability.id}`).toEqual(rungTokens(row.rungs))
+      }
+      done.push(uc)
     }
     expect(done.length).toBeGreaterThanOrEqual(25)
-    expect(done).toHaveLength(PHASE1.length)
 
     expect(rows.get('UC-SYS-010')).toMatchObject({
       golden: '—',
@@ -239,6 +252,19 @@ describe('T-132 phase-1 golden suites', () => {
     for (const [uc, row] of rows) {
       if (row.status === 'Done') expect(PHASE1).toContain(uc)
     }
+  })
+
+  it('a golden task with an invented capability id cannot back a Done row', () => {
+    const sources = loadToolSource()
+    const fixture = loadPhase1().find((item) => item.uc === 'UC-DEV-014')
+    expect(fixture).toBeDefined()
+    if (!fixture) return
+    expect(missingCapabilities(fixture.task, sources)).toEqual([])
+    const invented = structuredClone(fixture.task)
+    const node = invented.graph.nodes[0]
+    if (!node) throw new Error('missing node')
+    node.capability.id = 'dev.port.lifecycle'
+    expect(missingCapabilities(invented, sources)).toEqual(['dev.port.lifecycle'])
   })
 
   it('malformed suite', () => {

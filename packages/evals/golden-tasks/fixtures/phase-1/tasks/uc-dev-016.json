@@ -2,38 +2,76 @@
   "id": "uc-dev-016",
   "uc": "UC-DEV-016",
   "phrasings": [
-    "Start the web container",
-    "Run a container lifecycle action that is not a prune"
+    "Build the Dockerfile in the current folder and run the container mapping port 80 to 8080",
+    "Build the web image and start it on port 8080"
   ],
   "graph": {
     "nodes": [
       {
-        "id": "docker",
+        "id": "build",
         "capability": {
-          "id": "dev.docker.lifecycle",
+          "id": "dev.docker.build",
           "tier": 1,
           "rungs": [
             "T0"
           ],
           "dry_run": true,
-          "idempotency_key": "dev.docker.lifecycle",
+          "idempotency_key": "dev.docker.build",
           "tier_escalation": [
             {
-              "trigger": "docker_prune",
+              "trigger": "path_outside_root",
               "raise_to": 3
             }
           ]
         },
         "args": {
-          "action": "start",
-          "container": "web"
+          "context": "/tmp/work/repo",
+          "tag": "web:dev",
+          "bin": "docker",
+          "cwd": "/tmp/work/repo",
+          "roots": [
+            "/tmp/work"
+          ]
         },
         "depends_on": [],
         "risk_tier": 1,
         "rung_preference": "T0",
         "postcondition": {
-          "field": "started",
-          "equals": true
+          "field": "image_id",
+          "equals": "sha256:3a1f"
+        },
+        "rollback": "remove the image"
+      },
+      {
+        "id": "run",
+        "capability": {
+          "id": "dev.docker.run",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.docker.run",
+          "tier_escalation": []
+        },
+        "args": {
+          "image": "web:dev",
+          "name": "web",
+          "publish": [
+            "80:8080"
+          ],
+          "interactive": false,
+          "bin": "docker",
+          "cwd": "/tmp/work/repo"
+        },
+        "depends_on": [
+          "build"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "container_id",
+          "equals": "c0ffee"
         },
         "rollback": "stop the container"
       }

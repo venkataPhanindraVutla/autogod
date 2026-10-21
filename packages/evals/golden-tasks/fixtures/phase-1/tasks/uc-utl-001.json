@@ -13,11 +13,16 @@
           "id": "util.calendar",
           "tier": 1,
           "rungs": [
-            "T1"
+            "T0"
           ],
           "dry_run": true,
-          "idempotency_key": "util.calendar",
-          "tier_escalation": []
+          "idempotency_key": "util.calendar:declared",
+          "tier_escalation": [
+            {
+              "trigger": "external_recipient",
+              "raise_to": 2
+            }
+          ]
         },
         "args": {
           "action": "create",
@@ -26,7 +31,7 @@
         },
         "depends_on": [],
         "risk_tier": 1,
-        "rung_preference": "T1",
+        "rung_preference": "T0",
         "postcondition": {
           "field": "created",
           "equals": true

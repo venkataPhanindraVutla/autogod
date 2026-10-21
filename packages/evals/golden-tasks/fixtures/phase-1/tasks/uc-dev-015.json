@@ -11,20 +11,21 @@
         "id": "http",
         "capability": {
           "id": "dev.http.request",
-          "tier": 0,
+          "tier": 2,
           "rungs": [
             "T1"
           ],
-          "dry_run": false,
+          "dry_run": true,
           "idempotency_key": "dev.http.request",
           "tier_escalation": []
         },
         "args": {
           "method": "GET",
-          "url": "http://127.0.0.1:9/health"
+          "url": "http://127.0.0.1:9/health",
+          "timeout_ms": 5000
         },
         "depends_on": [],
-        "risk_tier": 0,
+        "risk_tier": 2,
         "rung_preference": "T1",
         "postcondition": {
           "field": "status",

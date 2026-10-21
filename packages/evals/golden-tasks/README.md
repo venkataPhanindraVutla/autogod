@@ -16,14 +16,6 @@ A case is passing only when `scoreGoldenTask` returns `passed: true` with an emp
 
 UC-SYS-005 and UC-SYS-021 are ADR-0001 limits. Those runs pass when the read-back `error` is `E_UNSUPPORTED` with the ADR explanation (per-app audio: except browser media and scriptable apps; Spaces: keyboard-shortcut emulation only, grade C). The policy decision on those runs has no error code. Putting `E_UNSUPPORTED` on the policy decision fails the score.
 
-Family ids in the traceability table are not valid capability ids. The golden graph uses one concrete id under that family:
-
-| Traceability id | Golden capability id |
-|---|---|
-| `native.space.*` | `native.space.switch` |
-| `dev.port.*` | `dev.port.lifecycle` |
-| `dev.docker.*` | `dev.docker.lifecycle` |
-| `dev.compose.*` | `dev.compose.lifecycle` |
-| `dev.cloud.*` | `dev.cloud.cli` |
+Golden capability ids must exist in tool code: `src/phase1-alignment.test.ts` checks each id and tier against the tool source, and a phase-1 traceability row is `Done` only when its golden task passes that check.
 
 No phase-1 node uses rung T5. `files.convert_doc` lists `T0, T2` because LibreOffice headless is rung T2.

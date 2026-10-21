@@ -13,11 +13,17 @@
           "id": "dev.git.clone",
           "tier": 1,
           "rungs": [
+            "T0",
             "T1"
           ],
           "dry_run": true,
           "idempotency_key": "dev.git.clone",
-          "tier_escalation": []
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
         },
         "args": {
           "url": "https://example.test/repo.git",

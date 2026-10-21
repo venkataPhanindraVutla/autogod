@@ -11,7 +11,7 @@
         "id": "sleep",
         "capability": {
           "id": "native.power.transition",
-          "tier": 1,
+          "tier": 3,
           "rungs": [
             "T0"
           ],
@@ -23,7 +23,7 @@
           "action": "sleep"
         },
         "depends_on": [],
-        "risk_tier": 1,
+        "risk_tier": 3,
         "rung_preference": "T0",
         "postcondition": {
           "field": "state",

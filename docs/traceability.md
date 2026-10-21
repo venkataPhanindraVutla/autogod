@@ -78,8 +78,8 @@ Filled in as tasks merge (each task updates its rows; see `tasks/README.md`). Gr
 | UC-DEV-006 | Runtime environments | dev.runtime | T0 | A | T-121 | uc-dev-006 | Done |
 | UC-DEV-007 | Package install | dev.pkg.install | T0 | A | T-121 | uc-dev-007 | Done |
 | UC-DEV-008 | System packages | dev.sys.install | T0 | A | T-121 | uc-dev-008 | Done |
-| UC-DEV-009 | Clone and init | dev.git.clone | T1 | A | T-122 | uc-dev-009 | Done |
-| UC-DEV-010 | Stage and commit | dev.git.commit | T1 | A | T-122 | uc-dev-010 | Done |
+| UC-DEV-009 | Clone and init | dev.git.clone | T0, T1 | A | T-122 | uc-dev-009 | Done |
+| UC-DEV-010 | Stage and commit | dev.git.commit | T0 | A | T-122 | uc-dev-010 | Done |
 | UC-DEV-011 | Push and sync | dev.git.push | T1 | A | T-122 | uc-dev-011 | Done |
 | UC-DEV-012 | Conflict resolution | dev.git.resolve | T0 | A | T-122 | uc-dev-012 | Done |
 | UC-DEV-013 | Test triage | dev.test.run | T0 | A | T-123 | uc-dev-013 | Done |
@@ -88,7 +88,7 @@ Filled in as tasks merge (each task updates its rows; see `tasks/README.md`). Gr
 | UC-DEV-016 | Docker lifecycle | dev.docker.* | T0 | A | T-124 | uc-dev-016 | Done |
 | UC-DEV-017 | Compose | dev.compose.* | T0 | A | T-124 | uc-dev-017 | Done |
 | UC-DEV-018 | Cloud CLIs | dev.cloud.* | T0 | A | T-124 | uc-dev-018 | Done |
-| UC-UTL-001 | Calendar | util.calendar | T1 | A | T-130 | uc-utl-001 | Done |
+| UC-UTL-001 | Calendar | util.calendar | T0 | A | T-130 | uc-utl-001 | Done |
 | UC-UTL-002 | Timers and clocks | util.timer | T0 | A | T-130 | uc-utl-002 | Done |
 | UC-UTL-003 | Clipboard | util.clipboard | T0 | A | T-130 | uc-utl-003 | Done |
 | UC-UTL-004 | Notifications and Focus | util.notify | T0 | B | T-130 | uc-utl-004 | Done |

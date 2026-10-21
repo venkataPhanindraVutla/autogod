@@ -2,48 +2,110 @@
   "graph": {
     "nodes": [
       {
-        "id": "compose",
+        "id": "plan",
         "capability": {
-          "id": "dev.compose.lifecycle",
-          "tier": 1,
+          "id": "dev.compose.plan",
+          "tier": 0,
           "rungs": [
             "T0"
           ],
           "dry_run": true,
-          "idempotency_key": "dev.compose.lifecycle",
+          "idempotency_key": "dev.compose.plan",
           "tier_escalation": [
             {
-              "trigger": "docker_prune",
+              "trigger": "path_outside_root",
               "raise_to": 3
             }
           ]
         },
         "args": {
-          "action": "up",
-          "path": "/tmp/work/repo"
+          "file": "/tmp/work/repo/docker-compose.yml",
+          "roots": [
+            "/tmp/work"
+          ]
         },
         "depends_on": [],
+        "risk_tier": 0,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "services",
+          "equals": [
+            "db",
+            "redis"
+          ]
+        }
+      },
+      {
+        "id": "up",
+        "capability": {
+          "id": "dev.compose.up",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.compose.up",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "file": "/tmp/work/repo/docker-compose.yml",
+          "services": [
+            "db",
+            "redis"
+          ],
+          "bin": "docker",
+          "cwd": "/tmp/work/repo",
+          "roots": [
+            "/tmp/work"
+          ]
+        },
+        "depends_on": [
+          "plan"
+        ],
         "risk_tier": 1,
         "rung_preference": "T0",
         "postcondition": {
-          "field": "started",
-          "equals": true
+          "field": "project",
+          "equals": "repo"
         },
-        "rollback": "stop the compose project"
+        "rollback": "bring the compose project down"
       }
     ]
   },
   "results": [
     {
-      "nodeId": "compose",
+      "nodeId": "plan",
       "after": {
-        "started": true
+        "services": [
+          "db",
+          "redis"
+        ],
+        "tier": 0
+      }
+    },
+    {
+      "nodeId": "up",
+      "after": {
+        "project": "repo",
+        "tier": 1
       }
     }
   ],
   "policy": [
     {
-      "nodeId": "compose",
+      "nodeId": "plan",
+      "tier": 0,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    },
+    {
+      "nodeId": "up",
       "tier": 1,
       "tainted": false,
       "confirmed": false,

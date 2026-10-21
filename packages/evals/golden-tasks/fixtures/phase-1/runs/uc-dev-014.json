@@ -2,46 +2,120 @@
   "graph": {
     "nodes": [
       {
-        "id": "ports",
+        "id": "lookup",
         "capability": {
-          "id": "dev.port.lifecycle",
+          "id": "dev.port.lookup",
           "tier": 0,
           "rungs": [
             "T0"
           ],
           "dry_run": false,
-          "idempotency_key": "dev.port.lifecycle",
+          "idempotency_key": "dev.port.lookup",
           "tier_escalation": []
         },
         "args": {
-          "action": "list",
-          "port": 9
+          "port": 3000,
+          "protocol": "tcp",
+          "cwd": "/tmp/work/repo",
+          "roots": [
+            "/tmp/work"
+          ],
+          "timeout_ms": 5000
         },
         "depends_on": [],
         "risk_tier": 0,
         "rung_preference": "T0",
         "postcondition": {
-          "field": "listed",
-          "equals": true
+          "field": "listeners",
+          "equals": [
+            {
+              "pid": 4242,
+              "uid": 501,
+              "command": "node",
+              "addresses": [
+                "127.0.0.1:3000"
+              ],
+              "owned": true
+            }
+          ]
         }
+      },
+      {
+        "id": "kill",
+        "capability": {
+          "id": "dev.port.kill",
+          "tier": 3,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.port.kill",
+          "tier_escalation": []
+        },
+        "args": {
+          "port": 3000,
+          "protocol": "tcp",
+          "pid": 4242,
+          "cwd": "/tmp/work/repo",
+          "roots": [
+            "/tmp/work"
+          ],
+          "timeout_ms": 5000
+        },
+        "depends_on": [
+          "lookup"
+        ],
+        "risk_tier": 3,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "signal",
+          "equals": "SIGTERM"
+        },
+        "rollback": "a terminated process cannot be restored"
       }
     ]
   },
   "results": [
     {
-      "nodeId": "ports",
+      "nodeId": "lookup",
       "after": {
-        "listed": true
+        "listeners": [
+          {
+            "pid": 4242,
+            "uid": 501,
+            "command": "node",
+            "addresses": [
+              "127.0.0.1:3000"
+            ],
+            "owned": true
+          }
+        ]
+      }
+    },
+    {
+      "nodeId": "kill",
+      "after": {
+        "signaled": [
+          4242
+        ],
+        "signal": "SIGTERM"
       }
     }
   ],
   "policy": [
     {
-      "nodeId": "ports",
+      "nodeId": "lookup",
       "tier": 0,
       "tainted": false,
       "confirmed": false,
       "approval": "auto"
+    },
+    {
+      "nodeId": "kill",
+      "tier": 3,
+      "tainted": false,
+      "confirmed": true,
+      "approval": "click"
     }
   ]
 }
