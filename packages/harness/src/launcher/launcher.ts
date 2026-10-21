@@ -1,0 +1,491 @@
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { renameSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import path from 'node:path'
+import { CapabilitySchema, ToolResultSchema, type Capability, type ToolResult } from '@omnis/capability-spec'
+import { CAPABILITY_META_KEY, createLogger, type Logger } from '@omnis/shared'
+import { z } from 'zod'
+import { LauncherError } from './errors.js'
+import type { ToolServerConfig, ToolServerManifest } from './manifest.js'
+import { McpChild } from './mcp-child.js'
+import { ensureRuntimeDir, watchdogArgs, type RuntimeDir } from './runtime-dir.js'
+
+/** The slice of the T-009 retriever the launcher needs. */
+export interface CapabilityIndex {
+  index(entries: readonly { capability: Capability; description: string }[]): Promise<void>
+}
+
+export type ServerState = 'up' | 'down' | 'failed' | 'skipped' | 'disabled'
+
+export interface ServerStatus {
+  id: string
+  state: ServerState
+  /** Why a server is skipped, down or failed. Never contains child output. */
+  reason?: string
+  restarts: number
+  capabilityIds: string[]
+}
+
+export interface CapabilityStatus {
+  id: string
+  server: string
+  available: boolean
+}
+
+export interface LauncherOptions {
+  manifest: ToolServerManifest
+  /** Directory the manifest lives in; relative `cwd` values resolve against it. */
+  manifestDir: string
+  index: CapabilityIndex
+  runtime?: RuntimeDir
+  /** Environment the child env is derived from. Default: process.env. */
+  env?: NodeJS.ProcessEnv
+  /** Never auto-restart a server more than this many times in 60 s. Default 5. */
+  maxRestartsPerMinute?: number
+  /** Delay before restart n is `min(maxMs, baseMs * 2^n)`. Defaults 500 ms and 30 s. */
+  backoff?: { baseMs: number; maxMs: number }
+  /** A server that stayed up this long starts its backoff over. Default 30 s. */
+  stableAfterMs?: number
+  requestTimeoutMs?: number
+  /** Heartbeat write period. Default: a third of the watchdog timeout, at most 1 s. */
+  heartbeatEveryMs?: number
+  /** pgid handed to the watchdog. Default: this process's group, read with `ps`. */
+  resolvePgid?: () => Promise<number>
+  now?: () => number
+  log?: Logger
+}
+
+export interface Launcher {
+  readonly runtime: RuntimeDir
+  /** Arguments the watchdog was (or would be) started with. */
+  readonly watchdogArgs: readonly string[]
+  status(): ServerStatus[]
+  capabilities(): CapabilityStatus[]
+  isAvailable(capabilityId: string): boolean
+  callTool(
+    capabilityId: string,
+    args: unknown,
+    options?: { dryRun?: boolean; idempotencyKey?: string },
+  ): Promise<ToolResult>
+  stop(): Promise<void>
+}
+
+const ListSchema = z.object({
+  tools: z.array(
+    z.object({
+      name: z.string(),
+      description: z.string().default(''),
+      _meta: z.record(z.string(), z.unknown()).optional(),
+    }),
+  ),
+})
+
+interface Listed {
+  capability: Capability
+  description: string
+}
+
+interface ServerEntry {
+  config: ToolServerConfig
+  state: ServerState
+  reason?: string
+  child: McpChild | null
+  startedAt: number
+  listed: Listed[]
+  restartTimes: number[]
+  restarts: number
+  consecutive: number
+  timer: NodeJS.Timeout | null
+}
+
+function expandRoot(root: string): string {
+  return root === '~' ? homedir() : root.startsWith('~/') ? path.join(homedir(), root.slice(2)) : root
+}
+
+/** Allowlisted base environment: a tool server does not inherit omnisd's secrets by default. */
+const BASE_ENV = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'SHELL']
+
+export function buildChildEnv(
+  server: ToolServerConfig,
+  runtime: RuntimeDir,
+  base: NodeJS.ProcessEnv,
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {}
+  for (const name of [...BASE_ENV, ...server.requiredEnv]) {
+    const value = base[name]
+    if (value !== undefined) env[name] = value
+  }
+  Object.assign(env, server.env)
+  env.OMNIS_SERVER_ID = server.id
+  env.OMNIS_RUNTIME_DIR = runtime.dir
+  env.OMNIS_INPUT_LOCK_PATH = runtime.lockPath
+  env.OMNIS_HEARTBEAT_PATH = runtime.heartbeatPath
+  // The launcher owns this directory, so the child must police it too.
+  env.OMNIS_ENFORCE_OWNER_ONLY_DIR = '1'
+  env.OMNIS_GRANTED_ROOTS = JSON.stringify(server.grantedRoots.map(expandRoot))
+  return env
+}
+
+function defaultPgid(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    execFile('ps', ['-o', 'pgid=', '-p', String(process.pid)], (error, stdout) => {
+      const pgid = Number(stdout.trim())
+      if (error || !Number.isInteger(pgid) || pgid <= 1) reject(new Error('could not read the process group'))
+      else resolve(pgid)
+    })
+  })
+}
+
+export async function startLauncher(options: LauncherOptions): Promise<Launcher> {
+  const log = options.log ?? createLogger()
+  const now = options.now ?? Date.now
+  const baseEnv = options.env ?? process.env
+  const maxRestarts = options.maxRestartsPerMinute ?? 5
+  const backoff = options.backoff ?? { baseMs: 500, maxMs: 30_000 }
+  const stableAfterMs = options.stableAfterMs ?? 30_000
+  const requestTimeoutMs = options.requestTimeoutMs ?? 10_000
+  const runtime = options.runtime ?? ensureRuntimeDir()
+  const watchdogConfig = options.manifest.watchdog?.enabled ? options.manifest.watchdog : undefined
+  const watchdogTimeoutMs = watchdogConfig?.timeoutMs
+  let stopping = false
+  let started = false
+
+  const entries = new Map<string, ServerEntry>()
+  for (const config of options.manifest.servers) {
+    entries.set(config.id, {
+      config,
+      state: config.enabled ? 'down' : 'disabled',
+      child: null,
+      startedAt: 0,
+      listed: [],
+      restartTimes: [],
+      restarts: 0,
+      consecutive: 0,
+      timer: null,
+    })
+  }
+
+  /** Spawn, handshake and list. Throws LauncherError without leaving a live child behind. */
+  async function bringUp(entry: ServerEntry): Promise<Listed[]> {
+    const { config } = entry
+    const cwd = config.cwd ? path.resolve(options.manifestDir, config.cwd) : undefined
+    const child = new McpChild({
+      command: config.command,
+      args: config.args,
+      cwd,
+      env: buildChildEnv(config, runtime, baseEnv),
+      requestTimeoutMs,
+      onExit: (info) => onChildExit(entry, child, info),
+    })
+    try {
+      const handshake = (async () => {
+        await child.request('initialize', {
+          protocolVersion: '2024-11-05',
+          capabilities: {},
+          clientInfo: { name: 'omnisd-launcher', version: '0.0.0' },
+        })
+        child.notify('notifications/initialized')
+        return child.request('tools/list')
+      })()
+      const listing = await handshake
+      const listed = parseListing(config.id, listing)
+      entry.child = child
+      entry.startedAt = now()
+      return listed
+    } catch (error) {
+      child.kill()
+      if (error instanceof LauncherError) throw error
+      throw new LauncherError('E_SERVER_START', `tool server ${config.id} did not start: ${messageOf(error)}`)
+    }
+  }
+
+  function parseListing(serverId: string, raw: unknown): Listed[] {
+    const parsed = ListSchema.safeParse(raw)
+    if (!parsed.success) {
+      throw new LauncherError('E_BAD_CAPABILITY', `tool server ${serverId} returned a malformed tools/list`)
+    }
+    const listed: Listed[] = []
+    const seen = new Set<string>()
+    for (const tool of parsed.data.tools) {
+      const meta = CapabilitySchema.safeParse(tool._meta?.[CAPABILITY_META_KEY])
+      if (!meta.success || meta.data.id !== tool.name) {
+        throw new LauncherError(
+          'E_BAD_CAPABILITY',
+          `tool server ${serverId} advertises ${tool.name} without a valid capability contract`,
+        )
+      }
+      if (seen.has(tool.name)) {
+        throw new LauncherError('E_DUPLICATE_CAPABILITY', `tool server ${serverId} lists ${tool.name} twice`)
+      }
+      seen.add(tool.name)
+      listed.push({
+        capability: meta.data,
+        description: tool.description.trim() || tool.name,
+      })
+    }
+    return listed
+  }
+
+  function onChildExit(
+    entry: ServerEntry,
+    child: McpChild,
+    info: { code: number | null; signal: NodeJS.Signals | null },
+  ): void {
+    if (entry.child !== child) return // a start that never completed
+    entry.child = null
+    if (stopping || !started) return
+    const uptime = now() - entry.startedAt
+    if (uptime >= stableAfterMs) entry.consecutive = 0
+    entry.state = 'down'
+    entry.reason = `exited (${info.signal ?? info.code ?? 'unknown'})`
+    log.error('launcher.server_down', { server: entry.config.id, code: info.code, signal: info.signal })
+    scheduleRestart(entry)
+  }
+
+  function scheduleRestart(entry: ServerEntry): void {
+    if (stopping) return
+    const cutoff = now() - 60_000
+    entry.restartTimes = entry.restartTimes.filter((at) => at > cutoff)
+    if (entry.restartTimes.length >= maxRestarts) {
+      entry.state = 'failed'
+      entry.reason = `restart limit of ${maxRestarts} per minute reached`
+      log.error('launcher.server_failed', { server: entry.config.id })
+      return
+    }
+    const delay = Math.min(backoff.maxMs, backoff.baseMs * 2 ** entry.consecutive)
+    entry.consecutive += 1
+    entry.timer = setTimeout(() => void restart(entry), delay)
+    entry.timer.unref()
+  }
+
+  async function restart(entry: ServerEntry): Promise<void> {
+    entry.timer = null
+    if (stopping) return
+    entry.restartTimes.push(now())
+    entry.restarts += 1
+    try {
+      const listed = await bringUp(entry)
+      if (stopping) {
+        entry.child?.kill()
+        return
+      }
+      const before = entry.listed.map((item) => item.capability.id).sort().join(',')
+      const after = listed.map((item) => item.capability.id).sort().join(',')
+      if (before !== after) {
+        // The retriever indexed the first set; a changed set needs an operator, not a silent swap.
+        entry.child?.kill()
+        entry.child = null
+        entry.state = 'failed'
+        entry.reason = 'restarted with a different capability set'
+        log.error('launcher.server_failed', { server: entry.config.id })
+        return
+      }
+      entry.state = 'up'
+      entry.reason = undefined
+      log.info('launcher.server_restarted', { server: entry.config.id })
+    } catch (error) {
+      entry.state = 'down'
+      entry.reason = messageOf(error)
+      log.error('launcher.restart_failed', { server: entry.config.id })
+      scheduleRestart(entry)
+    }
+  }
+
+  async function shutdownChildren(): Promise<void> {
+    for (const entry of entries.values()) {
+      if (entry.timer) clearTimeout(entry.timer)
+      entry.timer = null
+    }
+    await Promise.all([...entries.values()].map((entry) => entry.child?.stop()))
+  }
+
+  // ---- start ---------------------------------------------------------------
+  const toStart: ServerEntry[] = []
+  for (const entry of entries.values()) {
+    if (!entry.config.enabled) continue
+    const missing = entry.config.requiredEnv.filter((name) => !baseEnv[name])
+    if (missing.length > 0) {
+      entry.state = 'skipped'
+      entry.reason = `required environment not set: ${missing.join(', ')}`
+      log.error('launcher.server_skipped', { server: entry.config.id, missing })
+      continue
+    }
+    toStart.push(entry)
+  }
+
+  const results = await Promise.allSettled(toStart.map((entry) => bringUp(entry)))
+  const failures: unknown[] = []
+  results.forEach((result, i) => {
+    const entry = toStart[i]!
+    if (result.status === 'fulfilled') {
+      entry.listed = result.value
+      entry.state = 'up'
+    } else {
+      failures.push(result.reason)
+    }
+  })
+  const abort = async (error: LauncherError): Promise<never> => {
+    await shutdownChildren()
+    throw error
+  }
+  if (failures.length > 0) {
+    const [only] = failures
+    return abort(
+      failures.length === 1 && only instanceof LauncherError
+        ? only
+        : new LauncherError('E_SERVER_START', failures.map(messageOf).join('; ')),
+    )
+  }
+
+  const owners = new Map<string, string>()
+  for (const entry of toStart) {
+    for (const item of entry.listed) {
+      const other = owners.get(item.capability.id)
+      if (other !== undefined) {
+        return abort(
+          new LauncherError(
+            'E_DUPLICATE_CAPABILITY',
+            `capability ${item.capability.id} is offered by both ${other} and ${entry.config.id}`,
+          ),
+        )
+      }
+      owners.set(item.capability.id, entry.config.id)
+    }
+  }
+
+  try {
+    await options.index.index(toStart.flatMap((entry) => entry.listed))
+  } catch (error) {
+    const code = (error as { code?: unknown }).code
+    return abort(new LauncherError('E_INDEX', `indexing capabilities failed${typeof code === 'string' ? ` (${code})` : ''}`))
+  }
+
+  // ---- heartbeat and watchdog ---------------------------------------------
+  const heartbeatEvery = options.heartbeatEveryMs ?? Math.min(1000, Math.floor((watchdogTimeoutMs ?? 3000) / 3))
+  function beat(): void {
+    // Rename, not in-place write: the watchdog treats an unparseable file as a hang.
+    const tmp = `${runtime.heartbeatPath}.tmp`
+    try {
+      writeFileSync(tmp, String(now()), { mode: 0o600 })
+      renameSync(tmp, runtime.heartbeatPath)
+    } catch {
+      log.error('launcher.heartbeat_failed')
+    }
+  }
+  beat()
+  const heartbeatTimer = setInterval(beat, heartbeatEvery)
+  heartbeatTimer.unref()
+
+  let watchdog: ChildProcess | null = null
+  let args: string[] = []
+  try {
+    const pgid = await (options.resolvePgid ?? defaultPgid)()
+    args = watchdogArgs({ pgid, runtime, timeoutMs: watchdogTimeoutMs })
+    if (watchdogConfig) {
+      const spawned = spawn(watchdogConfig.command, [...watchdogConfig.args, ...args], {
+        stdio: 'ignore',
+        shell: false,
+      })
+      watchdog = spawned
+      // The kill switch is not optional: a watchdog that cannot start fails the start.
+      await new Promise<void>((resolve, reject) => {
+        spawned.once('spawn', () => resolve())
+        spawned.once('error', (error) =>
+          reject(new Error(`could not spawn ${watchdogConfig.command}: ${(error as NodeJS.ErrnoException).code ?? 'error'}`)),
+        )
+      })
+      spawned.on('error', () => log.error('launcher.watchdog_failed'))
+      spawned.unref()
+    }
+  } catch (error) {
+    clearInterval(heartbeatTimer)
+    watchdog?.kill('SIGTERM')
+    rmSync(runtime.heartbeatPath, { force: true })
+    return abort(new LauncherError('E_SERVER_START', `watchdog could not start: ${messageOf(error)}`))
+  }
+
+  started = true
+  // A child that died between its handshake and now was ignored by onChildExit.
+  for (const entry of toStart) {
+    if (entry.child?.isExited) onChildExit(entry, entry.child, { code: null, signal: null })
+  }
+  log.info('launcher.started', {
+    servers: toStart.map((entry) => entry.config.id),
+    capabilities: owners.size,
+  })
+
+  function entryOf(capabilityId: string): ServerEntry | undefined {
+    for (const entry of entries.values()) {
+      if (entry.listed.some((item) => item.capability.id === capabilityId)) return entry
+    }
+    return undefined
+  }
+
+  return {
+    runtime,
+    watchdogArgs: args,
+    status() {
+      return [...entries.values()].map((entry) => ({
+        id: entry.config.id,
+        state: entry.state,
+        ...(entry.reason !== undefined ? { reason: entry.reason } : {}),
+        restarts: entry.restarts,
+        capabilityIds: entry.listed.map((item) => item.capability.id),
+      }))
+    },
+    capabilities() {
+      return [...entries.values()].flatMap((entry) =>
+        entry.listed.map((item) => ({
+          id: item.capability.id,
+          server: entry.config.id,
+          available: entry.state === 'up',
+        })),
+      )
+    },
+    isAvailable(capabilityId) {
+      return entryOf(capabilityId)?.state === 'up'
+    },
+    async callTool(capabilityId, callArgs, callOptions) {
+      const entry = entryOf(capabilityId)
+      const refuse = (explanation: string): ToolResult =>
+        ToolResultSchema.parse({
+          ok: false,
+          dry_run: callOptions?.dryRun === true,
+          before: null,
+          after: null,
+          undo_handle: null,
+          undo_unavailable_reason: 'the call was not sent',
+          error: { code: 'E_UNSUPPORTED', explanation },
+        })
+      if (!entry) return refuse(`no tool server offers ${capabilityId}`)
+      if (entry.state !== 'up' || !entry.child) {
+        return refuse(`tool server ${entry.config.id} is unavailable (${entry.state})`)
+      }
+      try {
+        const raw = (await entry.child.request('tools/call', {
+          name: capabilityId,
+          arguments: callArgs,
+          ...(callOptions?.dryRun !== undefined ? { dry_run: callOptions.dryRun } : {}),
+          ...(callOptions?.idempotencyKey !== undefined ? { idempotency_key: callOptions.idempotencyKey } : {}),
+        })) as { structuredContent?: unknown }
+        return ToolResultSchema.parse(raw.structuredContent)
+      } catch {
+        return refuse(`tool server ${entry.config.id} did not return a valid result`)
+      }
+    },
+    async stop() {
+      if (stopping) return
+      stopping = true
+      clearInterval(heartbeatTimer)
+      await shutdownChildren()
+      watchdog?.kill('SIGTERM')
+      // A missing heartbeat means "not running" to the watchdog; a stale one would halt a clean exit.
+      rmSync(runtime.heartbeatPath, { force: true })
+    },
+  }
+}
+
+function messageOf(error: unknown): string {
+  if (error instanceof LauncherError) return error.message
+  return error instanceof Error ? error.message : 'unknown error'
+}

@@ -1,0 +1,327 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, mkdirSync, chmodSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import type { ModelGateway } from '../gateway/index.js'
+import { createMemoryVectorStore, createToolRetriever } from '../retriever/index.js'
+import { writeFakeScripts } from './fake-server.js'
+import { LauncherError } from './errors.js'
+import { startLauncher, type Launcher } from './launcher.js'
+import { parseManifest, type ToolServerManifest } from './manifest.js'
+import { ensureRuntimeDir, watchdogArgs } from './runtime-dir.js'
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..')
+const scripts = writeFakeScripts()
+const cleanups: Array<() => Promise<void> | void> = []
+
+afterEach(async () => {
+  while (cleanups.length > 0) await cleanups.pop()?.()
+})
+
+function tempDir(): string {
+  const dir = mkdtempSync(path.join(tmpdir(), 'omnis-launcher-test-'))
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+/** Deterministic bag-of-words embedding: no model, no network. */
+function fakeGateway(): ModelGateway {
+  return {
+    resolve: () => 'alias-embed',
+    spentTokens: () => 0,
+    async complete(_alias, input) {
+      const text = z.object({ input: z.string() }).parse(input).input
+      const vector = new Array<number>(64).fill(0)
+      for (const word of text.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)) {
+        let hash = 0
+        for (const ch of word) hash = (hash * 31 + ch.charCodeAt(0)) % 64
+        vector[hash] = (vector[hash] ?? 0) + 1
+      }
+      return { alias: 'embed', model: 'alias-embed', output: { embedding: vector }, usage: { inputTokens: 1, outputTokens: 0 }, store: false }
+    },
+  }
+}
+
+function retriever() {
+  return createToolRetriever({ gateway: fakeGateway(), store: createMemoryVectorStore() })
+}
+
+function fakeServer(id: string, caps: string[], extra: Record<string, string> = {}, enabled = true) {
+  return {
+    id,
+    command: process.execPath,
+    args: [scripts.server],
+    enabled,
+    env: { FAKE_CAPS: JSON.stringify(caps), ...extra },
+  }
+}
+
+function manifestOf(servers: unknown[], watchdog?: unknown): ToolServerManifest {
+  return parseManifest({ version: 1, servers, ...(watchdog ? { watchdog } : {}) })
+}
+
+async function launch(
+  manifest: ToolServerManifest,
+  extra: Partial<Parameters<typeof startLauncher>[0]> = {},
+): Promise<{ launcher: Launcher; index: ReturnType<typeof retriever> }> {
+  const index = retriever()
+  const launcher = await startLauncher({
+    manifest,
+    manifestDir: scripts.dir,
+    index,
+    runtime: ensureRuntimeDir({ baseDir: tempDir() }),
+    resolvePgid: async () => 4242,
+    backoff: { baseMs: 20, maxMs: 200 },
+    ...extra,
+  })
+  cleanups.push(() => launcher.stop())
+  return { launcher, index }
+}
+
+async function until(check: () => boolean, ms = 8000): Promise<void> {
+  const deadline = Date.now() + ms
+  while (!check()) {
+    if (Date.now() > deadline) throw new Error('condition not met in time')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+  }
+}
+
+function lines(file: string): Array<Record<string, unknown>> {
+  try {
+    return readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>)
+  } catch {
+    return []
+  }
+}
+
+describe('manifest', () => {
+  it('accepts a valid manifest and applies defaults', () => {
+    const manifest = manifestOf([{ id: 'a', command: 'node', enabled: true }])
+    expect(manifest.servers[0]).toMatchObject({ args: [], requiredEnv: [], env: {}, grantedRoots: [] })
+  })
+
+  it('rejects duplicate server ids, reserved env names, relative roots and missing commands', () => {
+    const bad = (server: object) => () => manifestOf([{ command: 'node', enabled: true, id: 'a', ...server }])
+    expect(() => manifestOf([{ id: 'a', command: 'x', enabled: true }, { id: 'a', command: 'y', enabled: true }])).toThrow(/duplicate server id a/)
+    expect(bad({ env: { OMNIS_INPUT_LOCK_PATH: '/x' } })).toThrow(/set by the launcher/)
+    expect(bad({ grantedRoots: ['relative/dir'] })).toThrow(/absolute/)
+    expect(bad({ command: '' })).toThrow(LauncherError)
+    expect(() => parseManifest({ version: 2, servers: [] })).toThrow(LauncherError)
+  })
+
+  it('the committed config/tool-servers.json is valid', () => {
+    const manifest = parseManifest(JSON.parse(readFileSync(path.join(REPO, 'config/tool-servers.json'), 'utf8')))
+    expect(manifest.servers.map((server) => server.id)).toEqual(
+      expect.arrayContaining(['native-os', 'files-media', 'dev-infra', 'browser', 'comms', 'docs', 'gui-automation']),
+    )
+  })
+})
+
+describe('runtime directory', () => {
+  it('creates a mode 0700 directory and derives lock and heartbeat paths inside it', () => {
+    const base = tempDir()
+    const runtime = ensureRuntimeDir({ baseDir: base })
+    expect(runtime.dir).toBe(path.join(base, 'omnis'))
+    expect(statSync(runtime.dir).mode & 0o777).toBe(0o700)
+    expect(path.dirname(runtime.lockPath)).toBe(runtime.dir)
+    expect(path.dirname(runtime.heartbeatPath)).toBe(runtime.dir)
+  })
+
+  it('tightens a directory we own that is group or world accessible', () => {
+    const base = tempDir()
+    mkdirSync(path.join(base, 'omnis'))
+    chmodSync(path.join(base, 'omnis'), 0o777)
+    ensureRuntimeDir({ baseDir: base })
+    expect(statSync(path.join(base, 'omnis')).mode & 0o777).toBe(0o700)
+  })
+
+  it('refuses a symlink and a directory owned by another user', () => {
+    const base = tempDir()
+    const elsewhere = tempDir()
+    symlinkSync(elsewhere, path.join(base, 'omnis'))
+    expect(() => ensureRuntimeDir({ baseDir: base })).toThrow(/not a plain directory/)
+
+    const other = tempDir()
+    const uid = process.getuid?.() ?? 0
+    const spy = vi.spyOn(process, 'getuid').mockReturnValue(uid + 1)
+    try {
+      expect(() => ensureRuntimeDir({ baseDir: other })).toThrow(/owned by another user/)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+})
+
+describe('T-017 acceptance', () => {
+  it('Daemon start brings up every enabled server and the retriever can find a capability from each', async () => {
+    const log = path.join(tempDir(), 'start.log')
+    const disabledLog = path.join(tempDir(), 'disabled.log')
+    const stubEntry = path.join(REPO, 'packages/tools/stub/src/server.ts')
+    const manifest = manifestOf([
+      fakeServer('alpha', ['alpha.zebra_wrangle'], { FAKE_LOG: log }),
+      fakeServer('beta', ['beta.quokka_polish'], { FAKE_LOG: log }),
+      fakeServer('off', ['off.never_started'], { FAKE_LOG: disabledLog }, false),
+      {
+        id: 'stub',
+        command: process.execPath,
+        args: ['--import', path.join(REPO, 'config/ts-register.mjs'), stubEntry],
+        enabled: true,
+      },
+    ])
+    const { launcher, index } = await launch(manifest, { requestTimeoutMs: 15_000 })
+
+    expect(launcher.status().map((s) => [s.id, s.state])).toEqual([
+      ['alpha', 'up'],
+      ['beta', 'up'],
+      ['off', 'disabled'],
+      ['stub', 'up'],
+    ])
+    expect(existsSync(disabledLog)).toBe(false)
+    // One capability from each server is retrievable (hash embedding: exact word overlap).
+    const find = async (query: string) => (await index.searchTools(query, { limit: 1 }))[0]?.id
+    expect(await find('Fake capability alpha.zebra_wrangle')).toBe('alpha.zebra_wrangle')
+    expect(await find('Fake capability beta.quokka_polish')).toBe('beta.quokka_polish')
+    const stubIds = launcher.capabilities().filter((c) => c.server === 'stub').map((c) => c.id)
+    expect(stubIds.length).toBeGreaterThan(0)
+    expect(await find('Echo a string. Read-only stub.')).toBe('stub.echo')
+    // A call reaches the real stub over MCP.
+    const result = await launcher.callTool('stub.echo', { text: 'hi' })
+    expect(result.ok).toBe(true)
+  }, 30_000)
+
+  it('Duplicate capability id across two servers is refused at start with a clear error', async () => {
+    const log = path.join(tempDir(), 'dup.log')
+    const manifest = manifestOf([
+      fakeServer('first', ['shared.thing', 'first.only'], { FAKE_LOG: log }),
+      fakeServer('second', ['shared.thing'], { FAKE_LOG: log }),
+    ])
+    const error = await launch(manifest).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(LauncherError)
+    expect((error as LauncherError).code).toBe('E_DUPLICATE_CAPABILITY')
+    expect((error as LauncherError).message).toBe('capability shared.thing is offered by both first and second')
+    // Nothing is left running.
+    for (const entry of lines(log)) {
+      await until(() => {
+        try {
+          process.kill(entry.pid as number, 0)
+          return false
+        } catch {
+          return true
+        }
+      })
+    }
+  })
+
+  it('A crashing server restarts with backoff and its capabilities report unavailable meanwhile', async () => {
+    const log = path.join(tempDir(), 'crash.log')
+    const { launcher } = await launch(
+      manifestOf([fakeServer('flaky', ['flaky.read'], { FAKE_LOG: log, FAKE_CRASH: 'first:3' })]),
+      { backoff: { baseMs: 150, maxMs: 2000 }, maxRestartsPerMinute: 10 },
+    )
+    await until(() => !launcher.isAvailable('flaky.read'))
+    expect(launcher.capabilities()).toEqual([{ id: 'flaky.read', server: 'flaky', available: false }])
+    const down = await launcher.callTool('flaky.read', {})
+    expect(down.ok).toBe(false)
+    expect(down.error?.code).toBe('E_UNSUPPORTED')
+    await until(() => launcher.isAvailable('flaky.read') && lines(log).length === 4, 15_000)
+    const starts = lines(log).map((entry) => entry.at as number)
+    const gaps = starts.slice(1).map((at, i) => at - starts[i]!)
+    // Delays double (150, 300, 600 ms) on top of the 30 ms the fake lives after listing.
+    expect(gaps[1]!).toBeGreaterThan(gaps[0]!)
+    expect(gaps[2]!).toBeGreaterThan(gaps[1]!)
+    expect(launcher.status()[0]).toMatchObject({ state: 'up', restarts: 3 })
+    expect((await launcher.callTool('flaky.read', {})).ok).toBe(true)
+  }, 30_000)
+
+  it('never auto-restarts a server more than N times per minute', async () => {
+    const log = path.join(tempDir(), 'limit.log')
+    const { launcher } = await launch(
+      manifestOf([fakeServer('doomed', ['doomed.read'], { FAKE_LOG: log, FAKE_CRASH: 'always' })]),
+      { maxRestartsPerMinute: 2, backoff: { baseMs: 10, maxMs: 20 } },
+    )
+    await until(() => launcher.status()[0]?.state === 'failed', 15_000)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(lines(log)).toHaveLength(3) // the first start plus exactly 2 restarts
+    expect(launcher.status()[0]).toMatchObject({ state: 'failed', restarts: 2 })
+    expect(launcher.status()[0]?.reason).toMatch(/restart limit of 2 per minute/)
+    expect(launcher.isAvailable('doomed.read')).toBe(false)
+  }, 30_000)
+
+  it('Watchdog and gui-automation receive the same per-user lock path', async () => {
+    const dir = tempDir()
+    const log = path.join(dir, 'gui.log')
+    const watchdogFile = path.join(dir, 'watchdog-args.json')
+    vi.stubEnv('FAKE_WATCHDOG_ARGS', watchdogFile)
+    cleanups.push(() => vi.unstubAllEnvs())
+    const { launcher } = await launch(
+      manifestOf(
+        [fakeServer('gui', ['gui.fake_press'], { FAKE_LOG: log })],
+        { enabled: true, command: process.execPath, args: [scripts.watchdog], timeoutMs: 6000 },
+      ),
+    )
+    await until(() => existsSync(watchdogFile))
+    const argv = JSON.parse(readFileSync(watchdogFile, 'utf8')) as string[]
+    const flag = (name: string) => argv[argv.indexOf(name) + 1]
+    const [child] = lines(log)
+    expect(flag('--lock')).toBe(launcher.runtime.lockPath)
+    expect(child?.lock).toBe(launcher.runtime.lockPath)
+    expect(child?.heartbeat).toBe(flag('--heartbeat'))
+    expect(child?.enforce).toBe('1')
+    expect(flag('--pgid')).toBe('4242')
+    expect(flag('--timeout-ms')).toBe('6000')
+    expect(argv).toEqual(watchdogArgs({ pgid: 4242, runtime: launcher.runtime, timeoutMs: 6000 }))
+    expect(statSync(launcher.runtime.dir).mode & 0o777).toBe(0o700)
+  })
+})
+
+describe('launcher behaviour', () => {
+  it('writes a parseable heartbeat and removes it on a clean stop', async () => {
+    const { launcher } = await launch(manifestOf([fakeServer('a', ['a.one'])]), { heartbeatEveryMs: 20 })
+    const read = () => Number(readFileSync(launcher.runtime.heartbeatPath, 'utf8'))
+    const first = read()
+    expect(Number.isFinite(first)).toBe(true)
+    await until(() => read() > first)
+    await launcher.stop()
+    expect(existsSync(launcher.runtime.heartbeatPath)).toBe(false)
+  })
+
+  it('skips a server whose required environment is missing and says why', async () => {
+    const log = path.join(tempDir(), 'skip.log')
+    const manifest = manifestOf([
+      { ...fakeServer('needs-helper', ['n.one'], { FAKE_LOG: log }), requiredEnv: ['OMNIS_TEST_HELPER'] },
+      fakeServer('plain', ['p.one']),
+    ])
+    const { launcher } = await launch(manifest, { env: { PATH: process.env.PATH } })
+    expect(launcher.status()[0]).toMatchObject({ id: 'needs-helper', state: 'skipped' })
+    expect(launcher.status()[0]?.reason).toBe('required environment not set: OMNIS_TEST_HELPER')
+    expect(existsSync(log)).toBe(false)
+    expect(launcher.status()[1]?.state).toBe('up')
+  })
+
+  it('passes required env through and hides the rest of the parent environment', async () => {
+    const log = path.join(tempDir(), 'env.log')
+    const manifest = manifestOf([
+      { ...fakeServer('env', ['e.one'], { FAKE_LOG: log }), requiredEnv: ['OMNIS_TEST_HELPER'], grantedRoots: ['/data/a', '~/docs'] },
+    ])
+    await launch(manifest, { env: { PATH: process.env.PATH, OMNIS_TEST_HELPER: '/h', OMNIS_TEST_SECRET: 'x' } })
+    const [entry] = lines(log)
+    expect(entry?.secretVisible).toBe(false)
+    expect(JSON.parse(entry?.roots as string)).toEqual(['/data/a', expect.stringMatching(/\/docs$/)])
+  })
+
+  it('refuses a server that advertises a capability without a valid contract', async () => {
+    const error = await launch(manifestOf([fakeServer('sloppy', ['sloppy.one'], { FAKE_NO_META: '1' })])).catch((e: unknown) => e)
+    expect(error).toMatchObject({ code: 'E_BAD_CAPABILITY' })
+    expect((error as Error).message).toMatch(/sloppy advertises sloppy.one/)
+  })
+
+  it('fails start with a clear error when a command cannot be spawned', async () => {
+    const error = await launch(
+      manifestOf([{ id: 'ghost', command: '/nonexistent/omnis-tool', enabled: true }]),
+    ).catch((e: unknown) => e)
+    expect(error).toMatchObject({ code: 'E_SERVER_START' })
+    expect((error as Error).message).toMatch(/tool server ghost did not start: could not spawn .*ENOENT/)
+  })
+})
