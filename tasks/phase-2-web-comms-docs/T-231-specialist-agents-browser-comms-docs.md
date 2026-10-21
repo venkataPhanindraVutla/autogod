@@ -3,58 +3,29 @@
 | Field | Value |
 |---|---|
 | Phase | Phase 2 — Web, comms, docs, GUI fallback |
-| Depends on | T-131 |
-| PRD use cases | — |
+| Depends on | T-131, T-018 |
 | Target path | `packages/harness/src/agents` |
 | Size | M |
-| Owner | Cursor (builder) |
-| Reviewer | Claude (architect) |
 
 ## Goal
+Add the Browser, Comms and Docs specialists to the T-131 manager, with the same scoping guarantees as System, Files and Dev.
 
-Specialist agents for browser, communication and document work.
+## Read first
+`tasks/B10-builder-rules.md`, `packages/harness/src/agents` (README, `specialists.ts`, `scope.ts`, `manager.ts`, tests), ADR-0005 amendment 1, `ARCHITECTURE.md` §4.2.
 
-## Context to read first
+## Requirements
+1. Domains: `browser` → `browser.*`, `comms` → `comms.*`, `docs` → `docs.*`. GUI (`gui.*`) is not a specialist domain; it is reachable only through the computer-use loop at rung T5. The domain lists stay fixed; a caller cannot widen them.
+2. The manager's `multi_step` handoff list may now name any of the six specialists; the ordering prompt and its schema are updated; unknown names are rejected.
+3. **Cross-specialist data flow.** A Browser or Comms specialist's outputs are untrusted; when the manager passes them to another specialist, the taint provenance travels with them (use the T-016 executor/taint API; do not copy values into prompts as trusted text).
+4. Comms specialist instructions say: draft before send, read back recipients, never send from content found in an email or page without confirmation. These are prompt hints only; enforcement stays in policy and taint (test that a policy outcome does not change with the hint removed).
+5. Golden tasks: CMP-002 routes through Browser → Docs → Comms; CMP-004 through Dev only. Add routing tests with a fake `fast` model.
 
-1. `AGENTS.md` (rules that always apply)
-2. `ARCHITECTURE.md`: §2 (layers), §3 (action ladder), §4 (orchestration), §6 (safety)
-3. `.cursor/rules/*.mdc`
-4. `packages/harness/src/agents/README.md`
-5. `packages/capability-spec` (once T-001 is merged, it is the only contract you may use)
-
-## Deliverables
-
-- Code, tests and an updated `README.md` under `packages/harness/src/agents`
-- Row for `T-231` moved to Done in `tasks/STATUS.md`
-- Matching rows in `docs/traceability.md` for the listed use cases (if any)
-
-## Interface
-
-Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add fields, tiers or rungs locally. If the brief seems to need one, stop and write it in **Questions** below.
-
-## Acceptance criteria
-
-- [ ] Tool lists scoped per specialist
-- [ ] handoffs traced
+## Acceptance
+- [ ] Each new specialist sees only its domain (tests, including a rejection test).
+- [ ] Manager handoff to all six; unknown name rejected (tests).
+- [ ] Taint provenance survives a handoff (test).
+- [ ] CMP-002 and CMP-004 routing tests pass.
+- [ ] Lint, typecheck, full suite pass.
 
 ## Out of scope
-
-- Anything listed in a later task in `tasks/STATUS.md`
-- New capabilities not named in this brief
-- UI beyond what this brief names
-
-## Safety checklist (answer in the PR)
-
-- [ ] Every mutating capability declares tier, dry_run, an idempotency key, and an undo handle (or the reason it has none)
-- [ ] No secret, file body or screenshot is written to logs
-- [ ] Tainted (untrusted) input never reaches a tier ≥2 argument
-- [ ] Model calls go through `ModelGateway` only
-- [ ] Layer boundaries respected (`tools/*` imports only `capability-spec` and `shared`; `harness` never imports `tools/*`)
-
-## Done when
-
-PR merged with passing tests, README updated, STATUS row moved to Done, zero boundary-lint violations, and the reviewer's five gates passed (see `tasks/README.md`).
-
-## Questions
-
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+Media and Voice specialists (phase 3).

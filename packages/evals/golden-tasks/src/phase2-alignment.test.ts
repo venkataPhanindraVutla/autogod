@@ -84,23 +84,22 @@ describe('T-232 phase-2 golden tasks', () => {
       expect(report.wrongTier).toEqual([])
       // Fails when a pending capability lands in tool code: drop it from the task then.
       expect(report.stalePending).toEqual([])
-      expect(report.pending.length).toBeGreaterThan(0)
-      expect(report.aligned).toBe(false)
     }
+    // CMP-002 still waits on T-211; CMP-004 has nothing pending since T-126.
+    expect(reports.find((report) => report.taskId === 'uc-cmp-002')?.aligned).toBe(false)
     const listed = pendingReport(reports)
-    // Only capabilities that are not in tool code yet: T-211 drafts and the gh pull request tool.
-    expect([...listed.entries()]).toEqual([
-      ['comms.message.draft', ['uc-cmp-002']],
-      ['dev.git.pr_create', ['uc-cmp-004']],
-    ])
+    // Only capabilities that are not in tool code yet: the T-211 draft.
+    expect([...listed.entries()]).toEqual([['comms.message.draft', ['uc-cmp-002']]])
   })
 
   it('dev nodes that are not pending exist in tool code at the declared tier', () => {
     const task = tasks.find((item) => item.id === 'uc-cmp-004')!
     const report = alignGoldenTask(task, sources)
-    expect(report.pending).toEqual(['dev.git.pr_create'])
+    expect(report.pending).toEqual([])
     expect(report.missing).toEqual([])
     expect(report.wrongTier).toEqual([])
+    expect(report.stalePending).toEqual([])
+    expect(report.aligned).toBe(true)
   })
 })
 

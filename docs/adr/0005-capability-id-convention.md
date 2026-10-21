@@ -11,7 +11,7 @@ Review after B9 found 33 merged ids with two segments (`files.*`, `util.*`, `dev
 Decision:
 1. `capability-spec` validates every capability id against `^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$`. A non-conforming id fails at definition time.
 2. The third segment is the action. A capability that takes an `op` argument and does several things uses `run`. Where an area holds several converters, the third segment names the target (`files.convert.image`).
-3. The comms gateway's capabilities are channel-agnostic (the connector is an argument), so their area is `message` or `presence`, not the channel. Email, chat and meeting connectors plug in behind them; meetings (T-213) add `comms.meeting.*` because joining and toggling are not messages.
+3. The comms gateway's capabilities are channel-agnostic (the connector is an argument), so their area is `message` or `account`, not the channel; `comms.presence.*` is reserved for setting the user's chat status (T-212). Email, chat and meeting connectors plug in behind them; meetings (T-213) add `comms.meeting.*` because joining and toggling are not messages.
 4. The rename is T-018 and lands before any lane that builds on the browser or comms ids.
 
 | Old | New |
@@ -29,7 +29,7 @@ Decision:
 | dev.runtime | dev.env.runtime |
 | browser.&lt;verb&gt; (10) | browser.page.&lt;verb&gt; |
 | comms.send / search / label / react | comms.message.send / .search / .label / .react |
-| comms.status | comms.presence.status |
+| comms.status | comms.account.status |
 | gateway.undo | comms.message.undo |
 | comms.draft (pending) | comms.message.draft |
 | stub.echo / stub.fs_read / stub.fs_delete | stub.text.echo / stub.fs.read / stub.fs.delete |

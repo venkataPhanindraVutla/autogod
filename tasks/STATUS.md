@@ -41,7 +41,7 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-123 | [Test parsers, ports and HTTP](phase-1-macos-core/T-123-test-parsers-ports-and-http.md) | Phase 1 — macOS core | T-120 | Done |
 | T-124 | [Docker and cloud CLIs](phase-1-macos-core/T-124-docker-and-cloud-clis.md) | Phase 1 — macOS core | T-120 | Done |
 | T-125 | [IDE, refactor and Codex worker](phase-1-macos-core/T-125-ide-refactor-and-codex-worker.md) | Phase 1 — macOS core | T-120 | Done |
-| T-126 | [GitHub pull requests](phase-1-macos-core/T-126-github-pull-requests.md) | Phase 1 — macOS core | T-120, T-122 | Ready |
+| T-126 | [GitHub pull requests](phase-1-macos-core/T-126-github-pull-requests.md) | Phase 1 — macOS core | T-120, T-122 | Done |
 | T-130 | [Utilities](phase-1-macos-core/T-130-utilities.md) | Phase 1 — macOS core | T-100 | Done |
 | T-131 | [Specialist agents: System, Files, Dev](phase-1-macos-core/T-131-specialist-agents-system-files-dev.md) | Phase 1 — macOS core | T-008, T-009 | Done |
 | T-132 | [Phase-1 golden suites and traceability](phase-1-macos-core/T-132-phase-1-golden-suites-and-traceability.md) | Phase 1 — macOS core | T-015 | Done |
