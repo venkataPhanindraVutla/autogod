@@ -2,7 +2,11 @@ import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ESLint } from 'eslint'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+
+// Every test here runs real ESLint (some lint the whole repo), which is I/O bound and
+// slow under load, so this file gets 30s instead of the 5s default.
+vi.setConfig({ testTimeout: 30_000 })
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -190,6 +194,5 @@ describe('layer boundary matrix', () => {
       result.messages.filter((message) => message.ruleId === 'omnis/layer-boundaries'),
     )
     expect(messages).toEqual([])
-    // Lints every source file in the repo (I/O bound), so it needs more than the 5s default.
-  }, 30_000)
+  })
 })
