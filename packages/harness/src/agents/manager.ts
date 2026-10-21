@@ -15,9 +15,10 @@ import type { ModelGateway } from '../gateway/gateway.js'
 import { classifyIntent, type IntentRoute } from '../planner/router.js'
 import { RetrieverError } from '../retriever/errors.js'
 import { AgentError } from './errors.js'
+import type { TaintTracker, UntrustedSource } from '../taint/index.js'
 import type { SpecialistView } from './scope.js'
 import type { Specialist } from './specialist.js'
-import { SPECIALIST_IDS, SpecialistIdSchema, type SpecialistId } from './specialists.js'
+import { SPECIALIST_IDS, SPECIALIST_LIST, SpecialistIdSchema, type SpecialistId } from './specialists.js'
 import { AgentTraceSchema, emptyTrace, type AgentTrace } from './trace.js'
 
 const RouteInputSchema = z.strictObject({
@@ -36,6 +37,40 @@ const HandoffSelectionSchema = z.strictObject({
     .max(SPECIALIST_IDS.length),
 })
 
+const DEFAULT_SOURCE: Readonly<Record<SpecialistId, UntrustedSource>> = {
+  system: 'tool_output',
+  files: 'tool_output',
+  dev: 'tool_output',
+  browser: 'web',
+  comms: 'email',
+  docs: 'document',
+}
+
+const HandoffDataInputSchema = z.strictObject({
+  from: SpecialistIdSchema,
+  to: SpecialistIdSchema,
+  outputs: z
+    .array(
+      z.strictObject({
+        label: z.string().min(1),
+        text: z.string().min(1),
+        source: z.enum(['web', 'email', 'document', 'tool_output', 'chat']).optional(),
+      }),
+    )
+    .min(1),
+})
+
+/**
+ * What crosses a handoff: references only. The text stays in the taint
+ * tracker. The receiver reads it back with `tracker.read(taintId)` as quoted
+ * untrusted data, and the same tracker gates any tier >= 2 argument.
+ */
+export interface HandoffData {
+  from: SpecialistId
+  to: SpecialistId
+  items: Array<{ taintId: string; source: UntrustedSource; label: string }>
+}
+
 const HANDOFF_JSON_SCHEMA = z.toJSONSchema(HandoffSelectionSchema)
 
 export interface ManagerResult {
@@ -52,6 +87,8 @@ export interface FocusResult {
 export interface Manager {
   route(input: unknown, signal?: AbortSignal): Promise<ManagerResult>
   focus(specialist: unknown, query: unknown, signal?: AbortSignal): Promise<FocusResult>
+  /** Tag one specialist's outputs as untrusted before another specialist sees them. */
+  handoffData(input: unknown, tracker: TaintTracker): HandoffData
 }
 
 function throwIfAborted(signal: AbortSignal | undefined): void {
@@ -142,6 +179,24 @@ export function createManager(options: {
   }
 
   return {
+    handoffData(input, tracker) {
+      const parsed = HandoffDataInputSchema.safeParse(input)
+      if (!parsed.success) throw new AgentError('E_UNSUPPORTED', 'a handoff data argument is not part of the agent contract')
+      const { from, to, outputs } = parsed.data
+      // Every output is untrusted whatever its producer. Tagging is the only
+      // path: the text is never returned for the caller to paste into a prompt.
+      const items = outputs.map((output) => {
+        const tagged = tracker.tag({
+          source: output.source ?? DEFAULT_SOURCE[from],
+          label: output.label,
+          text: output.text,
+        })
+        return { taintId: tagged.id, source: tagged.source, label: tagged.label }
+      })
+      log.info('agents.handoff_data', { from, to, items: items.length })
+      return { from, to, items }
+    },
+
     async route(input, signal) {
       throwIfAborted(signal)
       const parsed = RouteInputSchema.safeParse(input)
@@ -172,7 +227,7 @@ export function createManager(options: {
     async focus(specialist, query, signal) {
       throwIfAborted(signal)
       const id = SpecialistIdSchema.safeParse(specialist)
-      if (!id.success) throw new AgentError('E_UNSUPPORTED', 'specialist is not one of system, files, dev')
+      if (!id.success) throw new AgentError('E_UNSUPPORTED', `specialist is not one of ${SPECIALIST_LIST}`)
       const text = z.string().trim().min(1).safeParse(query)
       if (!text.success) throw new AgentError('E_UNSUPPORTED', 'a retrieval query is empty')
       const trace = AgentTraceSchema.parse({

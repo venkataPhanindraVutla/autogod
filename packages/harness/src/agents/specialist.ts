@@ -15,7 +15,7 @@ import type { ToolRetriever } from '../retriever/retriever.js'
 import type { TaintDecision, TaintTracker } from '../taint/tracker.js'
 import { AgentError } from './errors.js'
 import { assertOwned, scopeInjected, scopeRetrieval, scopeSearch, type SpecialistView } from './scope.js'
-import { SPECIALIST_DOMAINS, SpecialistIdSchema, specialistOwns, type SpecialistId } from './specialists.js'
+import { SPECIALIST_DOMAINS, SPECIALIST_INSTRUCTIONS, SPECIALIST_LIST, SpecialistIdSchema, specialistOwns, type SpecialistId } from './specialists.js'
 
 const TAINT_EXPLANATIONS = new Set([
   'voice cannot approve a tier 3 action',
@@ -53,6 +53,7 @@ export interface SpecialistPlan {
 export interface Specialist {
   readonly id: SpecialistId
   readonly domains: readonly string[]
+  readonly instructions: string
   load(query: string, signal?: AbortSignal): Promise<SpecialistView>
   search(query: string, options?: { signal?: AbortSignal; limit?: number }): Promise<SpecialistView>
   bind(tools: unknown): SpecialistView
@@ -180,14 +181,21 @@ export function createSpecialist(options: {
   retriever?: ToolRetriever
   gateway?: ModelGateway
   log?: Logger
+  /** Overrides the built-in hints. Empty removes them. Policy and taint never read this. */
+  instructions?: string
 }): Specialist {
   const parsedId = SpecialistIdSchema.safeParse(options.id)
-  if (!parsedId.success) throw new AgentError('E_UNSUPPORTED', 'specialist is not one of system, files, dev')
+  if (!parsedId.success) throw new AgentError('E_UNSUPPORTED', `specialist is not one of ${SPECIALIST_LIST}`)
   const id = parsedId.data
   const retriever = options.retriever
   const gateway = options.gateway
   const log = options.log ?? createLogger()
   const domains: readonly string[] = [...SPECIALIST_DOMAINS[id]]
+  const hints = options.instructions ?? SPECIALIST_INSTRUCTIONS[id]
+
+  function hinted(view: SpecialistView): SpecialistView {
+    return hints.length > 0 ? { ...view, instructions: hints } : view
+  }
 
   async function retrieveScoped(query: string, signal?: AbortSignal) {
     if (!retriever) throw new AgentError('E_UNSUPPORTED', 'specialist has no tool source')
@@ -202,7 +210,7 @@ export function createSpecialist(options: {
     try {
       const scoped = await retrieveScoped(query, signal)
       log.info('agents.load', { specialist: id, capabilityIds: scoped.capabilities.map((item) => item.id) })
-      return scoped.view
+      return hinted(scoped.view)
     } catch (error) {
       log.error('agents.failed', { specialist: id, code: codeOf(error) })
       throw error
@@ -212,6 +220,7 @@ export function createSpecialist(options: {
   return {
     id,
     domains,
+    instructions: hints,
     load,
 
     async search(query, searchOptions) {
@@ -223,7 +232,7 @@ export function createSpecialist(options: {
         const hits = await retriever.searchTools(text.data, searchOptions)
         const scoped = scopeSearch(id, hits)
         log.info('agents.search', { specialist: id, capabilityIds: scoped.capabilities.map((item) => item.id) })
-        return scoped.view
+        return hinted(scoped.view)
       } catch (error) {
         log.error('agents.failed', { specialist: id, code: codeOf(error) })
         throw error
@@ -233,7 +242,7 @@ export function createSpecialist(options: {
     bind(tools) {
       const scoped = scopeInjected(id, tools)
       log.info('agents.bind', { specialist: id, capabilityIds: scoped.capabilities.map((item) => item.id) })
-      return scoped.view
+      return hinted(scoped.view)
     },
 
     async plan(intent, planOptions) {
@@ -263,7 +272,7 @@ export function createSpecialist(options: {
           parsed,
         )
         log.info('agents.plan', { specialist: id, capabilityIds: scoped.capabilities.map((item) => item.id) })
-        return { view: scoped.view, graph, policy }
+        return { view: hinted(scoped.view), graph, policy }
       } catch (error) {
         log.error('agents.failed', { specialist: id, code: codeOf(error) })
         throw error
