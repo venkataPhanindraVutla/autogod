@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { CapabilitySchema, type Capability } from '@omnis/capability-spec'
 import { describe, expect, it } from 'vitest'
 import type { ModelGateway } from '../gateway/index.js'
+import { withAvailability } from '../launcher/availability.js'
 import { CORE_TOOLS, SEARCH_TOOLS } from '../retriever/core.js'
 import type { SurfacedTool } from '../retriever/index.js'
 import { createTaintTracker } from '../taint/index.js'
@@ -106,6 +107,26 @@ describe('T-231 browser, comms and docs specialists', () => {
       })
       expect(() => specialist.review([{ id: 'n', capability: foreign, args: {} }])).toThrow(/outside this specialist/)
     }
+  })
+
+  it('specialists work with an availability-wrapped retriever and hide a down server', async () => {
+    const down = new Set(['comms'])
+    const availability = {
+      serverOf: (id: string) => id.split('.')[0],
+      isAvailable: (id: string) => !down.has(id.split('.')[0]!),
+      unavailableReason: (id: string) => (down.has(id.split('.')[0]!) ? 'tool server comms is restarting' : undefined),
+    }
+    const wrap = (id: 'comms' | 'browser') =>
+      createSpecialist({
+        id,
+        retriever: withAvailability(retrieverReturning([...cores(), ...OWN[id].map(hit)]), availability),
+      })
+    const comms = await wrap('comms').load('mail')
+    expect(ids(comms)).toEqual([])
+    expect(comms.tools.filter((t) => t.kind === 'core')).toHaveLength(CORE_TOOLS.length)
+    expect(ids(await wrap('browser').load('open'))).toEqual(['browser.page.open'])
+    down.clear()
+    expect(ids(await wrap('comms').load('mail'))).toEqual(['comms.message.send', 'comms.message.draft'])
   })
 
   it('gui is not a specialist domain', () => {
