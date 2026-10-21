@@ -36,6 +36,8 @@ import { gitTools } from '@omnis/dev-git'
 | a detected secret blocks staging | `a detected secret blocks staging` |
 | conflict flow runs tests before staging | `conflict flow runs tests before staging` |
 
+Commits use the user's own git identity and hooks. `dev.git.commit` and `dev.git.resolve` (finalize) read `git config user.name` and `user.email` first and return `E_DENIED` when either is unset; they never pass `-c user.*` or skip hooks. A failing hook returns `E_DENIED` (or `E_PARTIAL` for resolve) with a redacted, truncated summary of its output, and the commit is not retried. The executor timeout bounds the whole commit, hooks included.
+
 Failure paths: `failure path: clone returns E_UNSUPPORTED when git is missing`, `failure path: commit returns E_UNSUPPORTED when the directory is not a repository`, `failure path: push returns E_UNSUPPORTED when the remote is refused`, `failure path: resolve does not stage when tests fail`.
 
 ## Questions

@@ -18,6 +18,8 @@ export interface CommandRequest {
 export interface CommandOutput {
   exitCode: number
   stdout: string
+  /** Raw stderr. Only commit uses it, and only through summarizeFailure. */
+  stderr?: string
   code?: ErrorCode
 }
 
@@ -42,8 +44,9 @@ export function testCommand(runner: ResolveArgs['test_runner'], script?: string)
 type Execute = typeof executeShell
 
 /**
- * The only spawn path. stderr is dropped: gh and git write tokens there, and
- * this tool has no need of it. assessCommand is the shell's own gate, so a
+ * The only spawn path. stderr is returned raw so a failing git hook can be
+ * explained, but gh and git write tokens there: no caller may put it in a
+ * result or a log except through summarizeFailure. assessCommand is the shell's own gate, so a
  * `--force` token cannot run unless the same confirmation policy is passed.
  */
 export function createShellRunner(exec: Execute = executeShell): CommandRunner {
@@ -74,11 +77,13 @@ export function createShellRunner(exec: Execute = executeShell): CommandRunner {
       const raw =
         after && typeof after === 'object' && 'stdout' in after && typeof after.stdout === 'string' ? after.stdout : ''
       const stdout = raw.replaceAll('\r', '')
+      const rawErr =
+        after && typeof after === 'object' && 'stderr' in after && typeof after.stderr === 'string' ? after.stderr : ''
       const exitCode =
         after && typeof after === 'object' && 'exit_code' in after && typeof after.exit_code === 'number'
           ? after.exit_code
           : 1
-      return { exitCode, stdout }
+      return { exitCode, stdout, stderr: rawErr.replaceAll('\r', '') }
     },
   }
 }

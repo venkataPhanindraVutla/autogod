@@ -2,10 +2,11 @@ import { lstat, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { TierEscalation } from '../../../../capability-spec/src/index.js'
 import type { ToolContext, ToolResultBody } from '../../../../shared/src/index.js'
-import { ifAborted, mapOutput } from './command.js'
+import { ifAborted, mapOutput, requireIdentity, summarizeFailure } from './command.js'
 import { ensureGitDir, remember } from './journal.js'
 import { activeTriggers, evaluate, inside } from './policy.js'
 import {
+  GIT_REJECTED,
   MARKERS,
   NO_MARKERS,
   NOT_REPO,
@@ -122,18 +123,23 @@ export async function executeResolve(args: ResolveArgs, ctx: ToolContext, deps: 
     return preview(before, { rule: args.rule, test_runner: args.test_runner, files: args.paths.length })
   }
   if (!(await ensureGitDir(repo))) return failed(false, 'E_UNSUPPORTED', NOT_REPO, before)
+  const request: CommandRequest = {
+    timeoutMs: args.timeout_ms,
+    roots: args.roots,
+    policy: args.policy,
+    signal: ctx.signal,
+  }
+  // Refuse before touching any file when the user's own identity is not set.
+  if (args.finalize) {
+    const missing = await requireIdentity(deps.runner, repo, request, before)
+    if (missing) return missing
+  }
   try {
     for (const item of planned) {
       await writeFile(item.abs, item.next, { encoding: 'utf8' })
     }
   } catch {
     return failed(false, 'E_UNSUPPORTED', UNREADABLE, before)
-  }
-  const request: CommandRequest = {
-    timeoutMs: args.timeout_ms,
-    roots: args.roots,
-    policy: args.policy,
-    signal: ctx.signal,
   }
   const tested = await deps.runner.run(testCommand(args.test_runner, args.test_script), repo, request)
   if (tested.code === 'E_TIMEOUT') return failed(false, 'E_TIMEOUT', 'the deadline elapsed before git finished', before)
@@ -156,14 +162,13 @@ export async function executeResolve(args: ResolveArgs, ctx: ToolContext, deps: 
   const addFailure = mapOutput(added, 'git', before)
   if (addFailure) return stopped(before, { staged: false }, addFailure.error?.code ?? 'E_DENIED', addFailure.error?.explanation ?? 'git rejected the command', handle)
   if (!args.finalize) return applied(before, { staged: true, finalized: false }, handle)
-  const committed = await deps.runner.run(
-    `git -c user.email=omnis@example.com -c user.name=Omnis commit --no-verify -m ${shQuote('Resolve conflicts')}`,
-    repo,
-    request,
-  )
+  // The user's identity and hooks apply: no identity override, no hook bypass, no retry.
+  const committed = await deps.runner.run(`git commit -m ${shQuote('Resolve conflicts')}`, repo, request)
   const commitFailure = mapOutput(committed, 'git', before)
   if (commitFailure) {
-    return stopped(before, { staged: true, finalized: false }, 'E_PARTIAL', 'the resolved files were staged and the commit was rejected', handle)
+    const summary = commitFailure.error?.explanation === GIT_REJECTED ? summarizeFailure(committed) : ''
+    const reason = 'the resolved files were staged and the commit was rejected'
+    return stopped(before, { staged: true, finalized: false }, 'E_PARTIAL', summary ? `${reason}: ${summary}` : reason, handle)
   }
   return applied(before, { staged: true, finalized: true }, handle)
 }

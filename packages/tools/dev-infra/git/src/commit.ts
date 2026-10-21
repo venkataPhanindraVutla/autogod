@@ -3,7 +3,7 @@ import path from 'node:path'
 import { createId } from '../../../../shared/src/index.js'
 import type { TierEscalation } from '../../../../capability-spec/src/index.js'
 import type { ToolContext, ToolResultBody } from '../../../../shared/src/index.js'
-import { ifAborted, mapOutput } from './command.js'
+import { ifAborted, mapCommitOutput, mapOutput, requireIdentity } from './command.js'
 import { ensureGitDir, remember } from './journal.js'
 import { activeTriggers, evaluate, inside } from './policy.js'
 import {
@@ -186,6 +186,8 @@ async function commitStaged(
   if (blocked) {
     return failed(false, blocked.error?.code ?? 'E_DENIED', blocked.error?.explanation ?? SECRET_BLOCKED, before)
   }
+  const missing = await requireIdentity(deps.runner, repo, request, before)
+  if (missing) return missing
   const head = await deps.runner.run('git rev-parse HEAD', repo, request)
   const previous = head.exitCode === 0 ? hexSha(head.stdout) : null
   const rel = `.git/omnis-commit-${createId('msg').slice(4)}`
@@ -196,12 +198,9 @@ async function commitStaged(
     return failed(false, 'E_UNSUPPORTED', UNREADABLE, before)
   }
   try {
-    const committed = await deps.runner.run(
-      `git -c user.email=omnis@example.com -c user.name=Omnis commit --no-verify -F ${shQuote(rel)}`,
-      repo,
-      request,
-    )
-    const failure = mapOutput(committed, 'git', before)
+    // The user's identity and hooks apply: no identity override, no hook bypass, no retry.
+    const committed = await deps.runner.run(`git commit -F ${shQuote(rel)}`, repo, request)
+    const failure = mapCommitOutput(committed, before)
     if (failure) return failure
   } finally {
     await rm(messagePath, { force: true })

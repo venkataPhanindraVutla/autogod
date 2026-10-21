@@ -1,17 +1,27 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { chmodSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createLogger, type ToolContext, type ToolResultBody } from '../../../../shared/src/index.js'
 import { cloneCapability, commitCapability, pushCapability, resolveCapability } from './capabilities.js'
 import { executeClone } from './clone.js'
 import { executeCommit } from './commit.js'
 import { undoGit } from './journal.js'
 import { executePush } from './push.js'
-import { GIT_MISSING, KEY_REUSED, NOT_REPO, NO_MARKERS, SECRET_BLOCKED, TESTS_FAILED } from './result.js'
+import {
+  COMMIT_REJECTED,
+  GIT_MISSING,
+  KEY_REUSED,
+  NOT_REPO,
+  NO_IDENTITY,
+  NO_MARKERS,
+  SECRET_BLOCKED,
+  TESTS_FAILED,
+} from './result.js'
 import { executeResolve } from './resolve.js'
 import type { GitRemote, GitRemoteRequest } from './remote.js'
-import type { CommandRunner } from './runner.js'
+import { createShellRunner, type CommandRunner } from './runner.js'
 import { parseClone, parseCommit, parsePush, parseResolve } from './schema.js'
 import { createGitTools } from './tools.js'
 
@@ -259,6 +269,8 @@ describe('dev.git.commit', () => {
     const runner: CommandRunner = {
       async run(command) {
         calls.push(command)
+        if (command.startsWith('git config user.name')) return { exitCode: 0, stdout: 'Ada\n' }
+        if (command.startsWith('git config user.email')) return { exitCode: 0, stdout: 'ada@example.test\n' }
         if (command.startsWith('git diff')) return { exitCode: 0, stdout: 'notes.txt\n' }
         if (command.startsWith('git rev-parse')) return { exitCode: 1, stdout: '' }
         return { exitCode: 0, stdout: '' }
@@ -277,7 +289,7 @@ describe('dev.git.commit', () => {
     )
     expect(reused.ok).toBe(false)
     expect(reused.error?.explanation).toBe(KEY_REUSED)
-    expect(calls.filter((command) => command.includes('commit --no-verify -F'))).toHaveLength(1)
+    expect(calls.filter((command) => command.startsWith('git commit -F'))).toHaveLength(1)
   })
 })
 
@@ -416,3 +428,219 @@ describe('dev.git.resolve', () => {
     expect(none.error?.explanation).toBe(NO_MARKERS)
   })
 })
+
+const IDENTITY_ENV = ['HOME', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'EMAIL', 'GIT_PAGER']
+
+/**
+ * Real git in a temp repo. HOME and the global config point at an empty temp
+ * location so the host's identity, hooks path and config cannot leak in. The
+ * identity, when a test wants one, goes in the temp repo's LOCAL config only.
+ */
+describe.skipIf(process.platform !== 'darwin')('dev.git.commit with real git', () => {
+  const saved = new Map<string, string | undefined>()
+
+  beforeEach(() => {
+    for (const key of IDENTITY_ENV) saved.set(key, process.env[key])
+    const home = scratch()
+    process.env.HOME = home
+    process.env.GIT_CONFIG_GLOBAL = path.join(home, 'gitconfig')
+    process.env.GIT_CONFIG_NOSYSTEM = '1'
+    // The shell executor gives git a pty, and git starts a pager on a tty.
+    process.env.GIT_PAGER = 'cat'
+    for (const key of ['GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'EMAIL']) {
+      delete process.env[key]
+    }
+  })
+
+  afterEach(() => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+
+  function git(repo: string, ...args: string[]): string {
+    return execFileSync('git', args, { cwd: repo, encoding: 'utf8', env: process.env, stdio: ['ignore', 'pipe', 'pipe'] })
+  }
+
+  function realRepo(identity: boolean): { root: string; repo: string } {
+    const root = scratch()
+    const repo = path.join(root, 'repo')
+    mkdirSync(repo)
+    git(repo, 'init', '-q')
+    if (identity) {
+      git(repo, 'config', 'user.name', 'Local Tester')
+      git(repo, 'config', 'user.email', 'local@example.test')
+    }
+    return { root, repo }
+  }
+
+  function commitCount(repo: string): number {
+    try {
+      return Number(git(repo, 'rev-list', '--count', 'HEAD').trim())
+    } catch {
+      return 0
+    }
+  }
+
+  const runner = createShellRunner()
+
+  it('product commit commands carry no identity override and no --no-verify', async () => {
+    const root = scratch()
+    const repo = path.join(root, 'repo')
+    mkdirSync(repo)
+    gitDir(repo)
+    writeFileSync(path.join(repo, 'app.js'), '<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> feature\n')
+    const calls: string[] = []
+    const recording: CommandRunner = {
+      async run(command) {
+        calls.push(command)
+        if (command.startsWith('git config user.name')) return { exitCode: 0, stdout: 'Ada\n' }
+        if (command.startsWith('git config user.email')) return { exitCode: 0, stdout: 'ada@example.test\n' }
+        if (command.startsWith('git diff')) return { exitCode: 0, stdout: 'app.js\n' }
+        if (command.startsWith('git rev-parse')) return { exitCode: 1, stdout: '' }
+        return { exitCode: 0, stdout: '' }
+      },
+    }
+    const committed = await executeCommit(
+      parseCommit({ action: 'commit', repo, roots: [root], message: 'add app' }),
+      ctx('cmd-shape'),
+      { runner: recording },
+    )
+    expect(committed.ok).toBe(true)
+    const finalized = await executeResolve(
+      parseResolve({ repo, roots: [root], paths: ['app.js'], rule: 'theirs', test_runner: 'pnpm', finalize: true }),
+      ctx('cmd-shape-resolve'),
+      { runner: recording },
+    )
+    expect(finalized.ok).toBe(true)
+    const commits = calls.filter((command) => /\bcommit\b/.test(command))
+    expect(commits).toHaveLength(2)
+    for (const command of calls) {
+      expect(command.includes('--no-verify')).toBe(false)
+      expect(command.includes('-c user.')).toBe(false)
+      expect(command.includes('user.email=')).toBe(false)
+    }
+    for (const dir of ['commit.ts', 'resolve.ts']) {
+      const text = readFileSync(new URL(`./${dir}`, import.meta.url), 'utf8')
+      expect(text.includes('--no-verify')).toBe(false)
+      expect(text.includes('user.email=')).toBe(false)
+    }
+  })
+
+  it('failure path: resolve with finalize refuses a missing identity before touching files', async () => {
+    const root = scratch()
+    const repo = path.join(root, 'repo')
+    mkdirSync(repo)
+    gitDir(repo)
+    const file = path.join(repo, 'app.js')
+    const original = '<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> feature\n'
+    writeFileSync(file, original)
+    const calls: string[] = []
+    const result = await executeResolve(
+      parseResolve({ repo, roots: [root], paths: ['app.js'], rule: 'theirs', test_runner: 'pnpm', finalize: true }),
+      ctx('resolve-no-identity'),
+      {
+        runner: {
+          async run(command) {
+            calls.push(command)
+            return { exitCode: 1, stdout: '' }
+          },
+        },
+      },
+    )
+    expect(result.ok).toBe(false)
+    expect(result.error?.code).toBe('E_DENIED')
+    expect(result.error?.explanation).toBe(NO_IDENTITY)
+    expect(calls).toEqual(['git config user.name'])
+    expect(readFileSync(file, 'utf8')).toBe(original)
+  })
+
+  it('failure path: a missing git identity returns E_DENIED and does not commit', async () => {
+    const { root, repo } = realRepo(false)
+    writeFileSync(path.join(repo, 'notes.txt'), 'hello\n')
+    git(repo, 'add', 'notes.txt')
+    const result = await executeCommit(
+      parseCommit({ action: 'commit', repo, roots: [root], message: 'add notes' }),
+      ctx('no-identity'),
+      { runner },
+    )
+    expect(result.ok).toBe(false)
+    expect(result.error?.code).toBe('E_DENIED')
+    expect(result.error?.explanation).toBe(NO_IDENTITY)
+    expect(result.error?.explanation).toContain('git config user.name')
+    expect(commitCount(repo)).toBe(0)
+
+    git(repo, 'config', 'user.name', 'Only Name')
+    const half = await executeCommit(
+      parseCommit({ action: 'commit', repo, roots: [root], message: 'add notes' }),
+      ctx('half-identity'),
+      { runner },
+    )
+    expect(half.error?.explanation).toBe(NO_IDENTITY)
+    expect(commitCount(repo)).toBe(0)
+  })
+
+  it('commits as the repository identity', async () => {
+    const { root, repo } = realRepo(true)
+    writeFileSync(path.join(repo, 'notes.txt'), 'hello\n')
+    git(repo, 'add', 'notes.txt')
+    const result = await executeCommit(
+      parseCommit({ action: 'commit', repo, roots: [root], message: 'add notes' }),
+      ctx('with-identity'),
+      { runner },
+    )
+    expect(result.ok).toBe(true)
+    expect(git(repo, 'log', '-1', '--format=%an <%ae>').trim()).toBe('Local Tester <local@example.test>')
+  })
+
+  it('failure path: a failing pre-commit hook blocks the commit and is reported without secrets', async () => {
+    const { root, repo } = realRepo(true)
+    const counter = path.join(root, 'hook-runs')
+    const hook = path.join(repo, '.git', 'hooks', 'pre-commit')
+    writeFileSync(
+      hook,
+      `#!/bin/sh\necho run >> '${counter}'\necho "lint: forbidden pattern found token=${TOKEN}" >&2\nexit 1\n`,
+    )
+    chmodSync(hook, 0o755)
+    writeFileSync(path.join(repo, 'notes.txt'), 'hello\n')
+    git(repo, 'add', 'notes.txt')
+    const result = await executeCommit(
+      parseCommit({ action: 'commit', repo, roots: [root], message: 'add notes' }),
+      ctx('hook-fails'),
+      { runner },
+    )
+    expect(result.ok).toBe(false)
+    expect(result.error?.code).toBe('E_DENIED')
+    expect(result.error?.explanation.startsWith(COMMIT_REJECTED)).toBe(true)
+    expect(result.error?.explanation).toContain('lint: forbidden pattern found')
+    expect(blob(result).includes(TOKEN)).toBe(false)
+    expect(commitCount(repo)).toBe(0)
+    // One run: the hook was honored once and there was no retry without it.
+    expect(readFileSync(counter, 'utf8').trim().split('\n')).toHaveLength(1)
+    expect(readdirNoMessage(repo)).toBe(true)
+  })
+
+  it('a detected secret still blocks staging and committing', async () => {
+    const { root, repo } = realRepo(true)
+    writeFileSync(path.join(repo, 'notes.txt'), `token=${TOKEN}\n`)
+    const { commit } = createGitTools({ runner })
+    const staged = await commit.run({ action: 'stage', repo, roots: [root], paths: ['notes.txt'] }, ctx('real-secret-stage'))
+    expect(staged.ok).toBe(false)
+    expect(staged.error?.explanation).toBe(SECRET_BLOCKED)
+    expect(git(repo, 'diff', '--cached', '--name-only').trim()).toBe('')
+
+    // Staged by hand, bypassing the tool: the commit path scans again.
+    git(repo, 'add', 'notes.txt')
+    const committed = await commit.run({ action: 'commit', repo, roots: [root], message: 'add notes' }, ctx('real-secret-commit'))
+    expect(committed.ok).toBe(false)
+    expect(committed.error?.explanation).toBe(SECRET_BLOCKED)
+    expect(commitCount(repo)).toBe(0)
+    expect(blob(committed).includes(TOKEN)).toBe(false)
+  })
+})
+
+function readdirNoMessage(repo: string): boolean {
+  // The temporary message file is removed even when the hook rejects the commit.
+  return !readdirSync(path.join(repo, '.git')).some((name) => name.startsWith('omnis-commit-'))
+}
