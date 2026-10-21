@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 import { CapabilitySchema, ToolResultSchema } from '../../../../../../packages/capability-spec/src/index.ts'
 import type { HelperCall, HelperToolResult } from '../bridge.js'
 import type { NativeOsTool, NativeOsToolResult } from '../registry.js'
-import { createNativeOsRegistry } from '../registry.js'
 import {
   BACKLIGHT_EXPLANATION,
   CONNECTIVITY_HELPER_METHODS,
@@ -227,6 +226,37 @@ describe('T-103 connectivity', () => {
     expect(methods(calls)).not.toContain(CONNECTIVITY_HELPER_METHODS.wifiConnect)
   })
 
+  it('a missing credential returns E_DENIED and does not call net.wifi.connect', async () => {
+    const lines: string[] = []
+    const log: ConnectivityLog = {
+      info(event, fields) {
+        lines.push(JSON.stringify({ event, fields }))
+      },
+      error(event, fields) {
+        lines.push(JSON.stringify({ event, fields }))
+      },
+    }
+    const broker: CredentialResolver = {
+      resolve() {
+        return Promise.reject(new Error(`store failed ${SECRET}`))
+      },
+    }
+    const calls = session((request) => {
+      if (request.method === CONNECTIVITY_HELPER_METHODS.wifiStatus) {
+        return helperOk({ power: 'on', ssid: null, ip: null, gateway: null, subnet: null })
+      }
+      return helperFail('E_UNSUPPORTED', SECRET)
+    })
+    const tools = createConnectivityTools({ session: calls.session, broker, log })
+    const result = await call(tools.wifi, { action: 'connect', ssid: 'Office_5GHz', credential: '{{cred:office}}' }, live)
+    expect(result.ok).toBe(false)
+    expect(result.error).toEqual({ code: 'E_DENIED', explanation: 'missing credential {{cred:office}}' })
+    expect(methods(calls)).not.toContain(CONNECTIVITY_HELPER_METHODS.wifiConnect)
+    expect(JSON.stringify(result)).not.toContain(SECRET)
+    expect(JSON.stringify(result.error)).not.toContain(SECRET)
+    expect(lines.join('\n')).not.toContain(SECRET)
+  })
+
   it('wifi set_power returns E_DENIED when the helper refuses', async () => {
     const calls = session((request) => {
       if (request.method === CONNECTIVITY_HELPER_METHODS.wifiStatus) {
@@ -418,9 +448,7 @@ describe('T-103 connectivity', () => {
     expect(source).not.toContain('child_process')
     expect(source).not.toContain('networksetup')
     expect(source).not.toContain('diskutil')
-    const wifi = createNativeOsRegistry().tools.find((tool) => tool.id === 'native.net.wifi')
-    expect(wifi).toBeDefined()
-    const result = await call(wifi!, { action: 'status' }, live)
+    const result = await call(createConnectivityTools().wifi, { action: 'status' }, live)
     expect(result.error).toEqual({ code: 'E_UNSUPPORTED', explanation: 'the helper cannot perform that operation' })
   })
 })
