@@ -240,6 +240,10 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  packages/evals/golden-tasks: {}
+
+  packages/evals/injection-set: {}
+
   packages/harness:
     dependencies:
       '@omnis/capability-spec':
@@ -253,6 +257,44 @@ importers:
         version: 4.6.7
 
   packages/shared: {}
+
+  packages/tools/dev-infra/shell:
+    dependencies:
+      '@omnis/capability-spec':
+        specifier: workspace:*
+        version: link:../../../capability-spec
+      '@omnis/shared':
+        specifier: workspace:*
+        version: link:../../../shared
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+  packages/tools/files-media/crud:
+    dependencies:
+      '@omnis/capability-spec':
+        specifier: workspace:*
+        version: link:../../../capability-spec
+      '@omnis/shared':
+        specifier: workspace:*
+        version: link:../../../shared
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+  packages/tools/files-media/storage:
+    dependencies:
+      '@omnis/capability-spec':
+        specifier: workspace:*
+        version: link:../../../capability-spec
+      '@omnis/shared':
+        specifier: workspace:*
+        version: link:../../../shared
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+  packages/tools/native-os/server: {}
 
   packages/tools/stub:
     dependencies:
