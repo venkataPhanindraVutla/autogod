@@ -542,7 +542,9 @@ describe('T-110 files search', () => {
   })
 
   it('the process runner does not use a shell', async () => {
-    const runner = createProcessRunner(1_000)
+    // The kill timer is only a safety net here: a generous limit means the runner resolves on the
+    // child's exit event, never on the timer, however slow node start-up is under load.
+    const runner = createProcessRunner(60_000)
     const result = await runner.run(process.execPath, ['-e', 'process.stdout.write("a;b")'], undefined)
     expect(result.code).toBe(0)
     expect(result.stdout).toBe('a;b')

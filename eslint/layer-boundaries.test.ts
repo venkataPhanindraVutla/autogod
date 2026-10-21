@@ -12,8 +12,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 type LintResult = Awaited<ReturnType<ESLint['lintText']>>[number]
 
+// One ESLint instance for the whole file: config loading is repeated work otherwise. Only the
+// rule under test runs (ruleFilter), so the whole-repo scan skips every other rule.
+const eslint = new ESLint({ cwd: root, ruleFilter: ({ ruleId }) => ruleId === 'omnis/layer-boundaries' })
+
 async function lint(rel: string, code: string): Promise<LintResult> {
-  const eslint = new ESLint({ cwd: root })
   const [result] = await eslint.lintText(code, { filePath: path.join(root, rel) })
   if (!result) throw new Error(`ESLint returned no result for ${rel}`)
   return result
@@ -243,11 +246,10 @@ describe('layer boundary matrix', () => {
   })
 
   it('scaffold sources have zero boundary violations', async () => {
-    const eslint = new ESLint({ cwd: root })
     const results = await eslint.lintFiles(['packages', 'eslint'])
     const messages = results.flatMap((result) =>
       result.messages.filter((message) => message.ruleId === 'omnis/layer-boundaries'),
     )
     expect(messages).toEqual([])
-  })
+  }, 90_000)
 })

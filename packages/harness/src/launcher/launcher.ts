@@ -269,6 +269,7 @@ export async function startLauncher(options: LauncherOptions): Promise<Launcher>
     if (stopping) return
     entry.restartTimes.push(now())
     entry.restarts += 1
+    log.info('launcher.server_restarting', { server: entry.config.id, attempt: entry.restarts })
     try {
       const listed = await bringUp(entry)
       if (stopping) {

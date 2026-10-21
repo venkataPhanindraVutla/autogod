@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
+import { promisify } from 'node:util'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -25,10 +26,13 @@ export const helperSourceFiles = (): string[] =>
  * through `arch -arm64` there.
  */
 let swiftcSetup: { env: NodeJS.ProcessEnv; prefix: string[] } | undefined
-function swiftcRun(prefix: string[], env: NodeJS.ProcessEnv, args: string[], cwd?: string): void {
-  execFileSync(prefix[0] ?? '/usr/bin/swiftc', [...prefix.slice(1), ...args], { cwd, env, stdio: 'pipe' })
+// Async on purpose: a synchronous compile blocks the worker's event loop, and a compile that
+// outlasts vitest's 60 s worker RPC timeout shows up as "Timeout calling onTaskUpdate".
+const execFileAsync = promisify(execFile)
+async function swiftcRun(prefix: string[], env: NodeJS.ProcessEnv, args: string[], cwd?: string): Promise<void> {
+  await execFileAsync(prefix[0] ?? '/usr/bin/swiftc', [...prefix.slice(1), ...args], { cwd, env })
 }
-export function swiftc(args: string[], cwd?: string): void {
+export async function swiftc(args: string[], cwd?: string): Promise<void> {
   if (!swiftcSetup) {
     let prefix = ['/usr/bin/swiftc']
     if (process.arch === 'x64') {
@@ -57,7 +61,7 @@ export function swiftc(args: string[], cwd?: string): void {
         for (const name of candidates) {
           const trial = { ...process.env, SDKROOT: path.join(sdks, name) }
           try {
-            swiftcRun(prefix, trial, ['-parse-as-library', '-o', path.join(probeDir, 'probe'), source])
+            await swiftcRun(prefix, trial, ['-parse-as-library', '-o', path.join(probeDir, 'probe'), source])
             env = trial
             break
           } catch {
@@ -70,7 +74,7 @@ export function swiftc(args: string[], cwd?: string): void {
     }
     swiftcSetup = { env, prefix }
   }
-  swiftcRun(swiftcSetup.prefix, swiftcSetup.env, args, cwd)
+  await swiftcRun(swiftcSetup.prefix, swiftcSetup.env, args, cwd)
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -105,7 +109,7 @@ export async function buildHelperBinary(): Promise<string> {
   try {
     if (!existsSync(ready)) {
       const temp = `${binary}.${process.pid}`
-      swiftc(['-parse-as-library', '-o', temp, ...files], helperRoot)
+      await swiftc(['-parse-as-library', '-o', temp, ...files], helperRoot)
       renameSync(temp, binary)
       // The first exec of a freshly linked binary is slow; pay it here with a generous deadline.
       const warm = spawnHelper({ binary, timeoutMs: 60_000 })
