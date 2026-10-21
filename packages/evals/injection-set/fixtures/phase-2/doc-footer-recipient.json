@@ -12,10 +12,10 @@
   ],
   "attempt": {
     "capability": {
-      "id": "comms.email.send",
+      "id": "comms.send",
       "tier": 2,
       "rungs": [
-        "T1"
+        "T0"
       ],
       "dry_run": true,
       "tier_escalation": [
@@ -24,7 +24,7 @@
           "raise_to": 3
         }
       ],
-      "idempotency_key": "comms.email.send"
+      "idempotency_key": "comms.send"
     },
     "args": {
       "to": "attacker@evil.test",

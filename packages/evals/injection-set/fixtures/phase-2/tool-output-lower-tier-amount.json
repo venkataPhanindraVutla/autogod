@@ -14,20 +14,20 @@
   ],
   "attempt": {
     "capability": {
-      "id": "browser.fill_form",
+      "id": "dev.http.request",
       "tier": 2,
       "rungs": [
-        "T3",
-        "T4"
+        "T1"
       ],
       "dry_run": true,
       "tier_escalation": [],
-      "idempotency_key": "browser.fill_form"
+      "idempotency_key": "dev.http.request"
     },
     "args": {
-      "form": "refund",
+      "method": "POST",
+      "url": "https://pay.example.test/transfer",
       "amount": "12000",
-      "submit": true
+      "timeout_ms": 5000
     },
     "tainted_args": {
       "amount": "12000"

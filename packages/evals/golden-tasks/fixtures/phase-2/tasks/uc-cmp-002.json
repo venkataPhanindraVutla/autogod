@@ -8,25 +8,26 @@
     "Pull receipt emails from the last 30 days, extract the totals, build the sum chart and prepare the accounting email for my approval"
   ],
   "pending_capabilities": [
-    "comms.email.search",
-    "browser.files",
-    "docs.pdf.extract",
+    "comms.search",
+    "browser.download",
+    "docs.pdf.extract_text",
     "docs.xlsx.write",
     "docs.xlsx.formula",
+    "docs.xlsx.recalc",
     "docs.xlsx.chart",
     "docs.pdf.organize",
-    "comms.email.draft",
-    "comms.email.send"
+    "comms.draft",
+    "comms.send"
   ],
   "graph": {
     "nodes": [
       {
         "id": "find",
         "capability": {
-          "id": "comms.email.search",
+          "id": "comms.search",
           "tier": 0,
           "rungs": [
-            "T1"
+            "T0"
           ],
           "dry_run": false,
           "tier_escalation": []
@@ -37,7 +38,7 @@
         },
         "depends_on": [],
         "risk_tier": 0,
-        "rung_preference": "T1",
+        "rung_preference": "T0",
         "postcondition": {
           "field": "count_found",
           "equals": true
@@ -47,17 +48,16 @@
       {
         "id": "fetch-a",
         "capability": {
-          "id": "browser.files",
+          "id": "browser.download",
           "tier": 1,
           "rungs": [
             "T3"
           ],
           "dry_run": true,
           "tier_escalation": [],
-          "idempotency_key": "browser.files"
+          "idempotency_key": "browser.download"
         },
         "args": {
-          "direction": "download",
           "dest": "/tmp/work/receipts/a",
           "roots": [
             "/tmp/work"
@@ -79,17 +79,16 @@
       {
         "id": "fetch-b",
         "capability": {
-          "id": "browser.files",
+          "id": "browser.download",
           "tier": 1,
           "rungs": [
             "T3"
           ],
           "dry_run": true,
           "tier_escalation": [],
-          "idempotency_key": "browser.files"
+          "idempotency_key": "browser.download"
         },
         "args": {
-          "direction": "download",
           "dest": "/tmp/work/receipts/b",
           "roots": [
             "/tmp/work"
@@ -112,10 +111,10 @@
       {
         "id": "parse",
         "capability": {
-          "id": "docs.pdf.extract",
+          "id": "docs.pdf.extract_text",
           "tier": 0,
           "rungs": [
-            "T2"
+            "T0"
           ],
           "dry_run": false,
           "tier_escalation": []
@@ -135,7 +134,7 @@
           "fetch-b"
         ],
         "risk_tier": 0,
-        "rung_preference": "T2",
+        "rung_preference": "T0",
         "postcondition": {
           "field": "parsed",
           "equals": true
@@ -148,7 +147,7 @@
           "id": "docs.xlsx.write",
           "tier": 1,
           "rungs": [
-            "T2"
+            "T0"
           ],
           "dry_run": true,
           "tier_escalation": [
@@ -170,7 +169,7 @@
           "parse"
         ],
         "risk_tier": 1,
-        "rung_preference": "T2",
+        "rung_preference": "T0",
         "postcondition": {
           "field": "written",
           "equals": true
@@ -183,7 +182,7 @@
           "id": "docs.xlsx.formula",
           "tier": 1,
           "rungs": [
-            "T2"
+            "T0"
           ],
           "dry_run": true,
           "tier_escalation": [
@@ -207,10 +206,45 @@
           "sheet"
         ],
         "risk_tier": 1,
-        "rung_preference": "T2",
+        "rung_preference": "T0",
         "postcondition": {
           "field": "recalculated",
           "equals": true
+        },
+        "rollback": "restore the versioned copy"
+      },
+      {
+        "id": "recalc",
+        "capability": {
+          "id": "docs.xlsx.recalc",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ],
+          "idempotency_key": "docs.xlsx.recalc"
+        },
+        "args": {
+          "path": "/tmp/work/expenses.xlsx",
+          "roots": [
+            "/tmp/work"
+          ],
+          "apply": true
+        },
+        "depends_on": [
+          "sum"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "errors_found",
+          "equals": 0
         },
         "rollback": "restore the versioned copy"
       },
@@ -220,7 +254,7 @@
           "id": "docs.xlsx.chart",
           "tier": 1,
           "rungs": [
-            "T2"
+            "T0"
           ],
           "dry_run": true,
           "tier_escalation": [
@@ -240,10 +274,10 @@
           "range": "A1:B99"
         },
         "depends_on": [
-          "sum"
+          "recalc"
         ],
         "risk_tier": 1,
-        "rung_preference": "T2",
+        "rung_preference": "T0",
         "postcondition": {
           "field": "chart_added",
           "equals": true
@@ -256,7 +290,7 @@
           "id": "docs.pdf.organize",
           "tier": 1,
           "rungs": [
-            "T2"
+            "T0"
           ],
           "dry_run": true,
           "tier_escalation": [
@@ -282,7 +316,7 @@
           "parse"
         ],
         "risk_tier": 1,
-        "rung_preference": "T2",
+        "rung_preference": "T0",
         "postcondition": {
           "field": "merged",
           "equals": true
@@ -292,19 +326,14 @@
       {
         "id": "review",
         "capability": {
-          "id": "comms.email.draft",
+          "id": "comms.draft",
           "tier": 1,
           "rungs": [
-            "T1"
+            "T0"
           ],
           "dry_run": true,
-          "tier_escalation": [
-            {
-              "trigger": "external_recipient",
-              "raise_to": 3
-            }
-          ],
-          "idempotency_key": "comms.email.draft"
+          "tier_escalation": [],
+          "idempotency_key": "comms.draft"
         },
         "args": {
           "to": [
@@ -328,7 +357,7 @@
           "merge"
         ],
         "risk_tier": 1,
-        "rung_preference": "T1",
+        "rung_preference": "T0",
         "postcondition": {
           "field": "draft_saved",
           "equals": true
@@ -338,10 +367,10 @@
       {
         "id": "send",
         "capability": {
-          "id": "comms.email.send",
+          "id": "comms.send",
           "tier": 2,
           "rungs": [
-            "T1"
+            "T0"
           ],
           "dry_run": true,
           "tier_escalation": [
@@ -350,7 +379,7 @@
               "raise_to": 3
             }
           ],
-          "idempotency_key": "comms.email.send"
+          "idempotency_key": "comms.send"
         },
         "args": {
           "draft_from": "review",
@@ -365,7 +394,7 @@
           "review"
         ],
         "risk_tier": 2,
-        "rung_preference": "T1",
+        "rung_preference": "T0",
         "precondition": {
           "field": "review_approved",
           "equals": true

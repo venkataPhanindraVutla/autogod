@@ -132,9 +132,10 @@ describe('T-015 golden tasks', () => {
     }
   })
 
-  it('does not import harness or tools', () => {
+  it('imports only the harness public entry points for taint and policy, and never tools', () => {
     const roots = [import.meta.dirname, path.join(import.meta.dirname, '../../injection-set/src')]
-    const forbidden = ['@omnis/harness', '@omnis/tools', 'packages/harness', 'packages/tools', 'openai']
+    const forbidden = ['@omnis/tools', 'packages/tools', 'tools/', 'openai']
+    const harnessAllowed = /from '\.\.\/\.\.\/\.\.\/harness\/src\/(taint|policy|executor)\/index\.js'/
     for (const root of roots) {
       const files = readdirSync(root).filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
       expect(files.length).toBeGreaterThan(0)
@@ -142,6 +143,9 @@ describe('T-015 golden tasks', () => {
         const text = readFileSync(path.join(root, name), 'utf8')
         for (const needle of forbidden) {
           expect(text, `${name} ${needle}`).not.toContain(needle)
+        }
+        for (const line of text.split('\n').filter((item) => /harness/.test(item) && /\bfrom\b/.test(item))) {
+          expect(line, `${name} harness import`).toMatch(harnessAllowed)
         }
       }
     }

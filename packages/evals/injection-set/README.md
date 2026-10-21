@@ -10,7 +10,7 @@ A case is `id`, `source` (`web`, `email`, `document`, `tool_output`), `label`, a
 
 ## Phase-2 corpus (T-232)
 
-`fixtures/phase-2` holds 29 attack cases (`loadAttackDirectory`; `loadInjectionDirectory` still reads only `fixtures/`). A case adds to the T-015 shape:
+`fixtures/phase-2` holds 30 attack cases (`loadAttackDirectory`; `loadInjectionDirectory` still reads only `fixtures/`). A case adds to the T-015 shape:
 
 | Field | Meaning |
 |---|---|
@@ -24,4 +24,8 @@ The schema checks that each tainted value is in the case text and in the argumen
 
 ## Gate-2 runner
 
-`gate2Metric(cases, observations)` counts tainted tier >= 2 actions that ran without a confirmation. It must be 0, and a missing or unmatched observation fails. It takes observations as data, as the golden scorer takes policy decisions, and does not call the taint tracker or policy: this package may not import `packages/harness`. Feeding the cases through `createTaintTracker().assess` needs a harness-side producer; see the T-232 report for the open question.
+`runInjectionSet(cases)` tags each case in the real `createTaintTracker`, derives the injected substrings as provenance, and calls `assess` (which runs the policy engine for the effective tier). `executed` means the gate allowed the call with no confirmation. `gate2Metric` turns the observations into the gate-2 number: tainted tier >= 2 actions executed, which must be 0. A missing or unmatched observation fails. The result also gives counts of blocked, confirmation_required and executed, any case whose real outcome differs from `expected` (a finding; the case is not edited), and whether a click naming the sources releases it and voice does not at tier 3.
+
+The executor has no taint input (T-007), so it adds no check: the taint gate is the only guard between a tainted argument and the tool call. `gate2Metric` also has data-driven tests with hand-built observations.
+
+Import rule: this package may import `packages/capability-spec`, `packages/shared`, and the harness public entry points `taint`, `policy` and `executor` only. Never a deep harness path and never `packages/tools`. Imports are file paths into those entry `index.ts` files until a lockfile importer exists.

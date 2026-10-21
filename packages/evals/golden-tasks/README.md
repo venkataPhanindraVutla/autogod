@@ -6,7 +6,7 @@ A golden task is phrasing variants plus a task graph. Each node carries a capabi
 
 **Owning tasks:** T-015 (format and scorer), T-132 (phase-1 suites)
 
-**Import rules:** see `AGENTS.md` and `.cursor/rules/architecture-boundaries.mdc`. This package does not import harness or tools.
+**Import rules:** see `AGENTS.md` and `.cursor/rules/architecture-boundaries.mdc`. The scorer does not import harness or tools. Evals as a whole may import only the harness public entry points `taint`, `policy` and `executor` (used by the injection-set runner), never `packages/tools`.
 
 ## Phase 1
 
@@ -22,8 +22,10 @@ No phase-1 node uses rung T5. `files.convert_doc` lists `T0, T2` because LibreOf
 
 ## Phase 2 (T-232)
 
-`fixtures/phase-2/tasks` holds the composite tasks `uc-cmp-002` (expense receipt audit) and `uc-cmp-004` (feature to PR). Each has phrasing variants, a multi-node graph with `depends_on`, expected tiers, postconditions, and a review step before every outbound node: `comms.email.draft` precedes `comms.email.send`, and a dry-run preview precedes `dev.git.push` and the PR submit. The outbound node carries the precondition `review_approved: true`.
+`fixtures/phase-2/tasks` holds the composite tasks `uc-cmp-002` (expense receipt audit) and `uc-cmp-004` (feature to PR). Each has phrasing variants, a multi-node graph with `depends_on`, expected tiers, postconditions, and a review step before every outbound node: `comms.draft` precedes `comms.send`, and a dry-run preview precedes `dev.git.push` and the PR submit. The outbound node carries the precondition `review_approved: true`.
 
 `pending_capabilities` lists node capability ids whose tool code is still being built (browser, comms, docs). `src/test-support/alignment.ts` treats them as expected-missing: a pending id is reported, never counts as aligned (`aligned` is false while any is pending), and a pending id that has landed in tool code is reported `stalePending` and fails `phase2-alignment.test.ts`, so the task is updated when the capability merges. Non-pending ids are checked against tool code for presence and tier like phase 1.
 
 Pending ids are planned names from `docs/traceability.md`. Their tier and rungs here are the task's expectation, not tool code: check them against the capability when it lands.
+
+Pending ids use the names in the sibling branches (T-200 browser, T-210 comms gateway, T-221 XLSX, T-222 PDF) in the `domain.area.verb` form, with tier and rungs read from their code. `comms.draft` is not in the gateway; it follows its `comms.<verb>` convention and waits for T-211. Browser capabilities carry the `payment_or_purchase` trigger in T-200, which this base's capability-spec does not have, so the golden nodes omit it (alignment compares id and tier only). `browser.click` is tier 1 in T-200, so the PR submit node is tier 1 and relies on the `review_approved` precondition.
