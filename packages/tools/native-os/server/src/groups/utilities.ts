@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { realpath } from 'node:fs/promises'
-import type { HelperToolResult } from '../bridge.js'
+import { spawnHelper, type HelperSession, type HelperToolResult } from '../bridge.js'
 import type { NativeOsServer, NativeOsTool, NativeOsToolResult } from '../registry.js'
 
 /**
@@ -73,17 +73,42 @@ const ACTIONS = new Set([
   'focus',
 ])
 
+let liveSession: { key: string; session: HelperSession } | undefined
+
+function closeLiveSession(): void {
+  liveSession?.session.close()
+  liveSession = undefined
+}
+
+/**
+ * Default bridge. With OMNIS_MACOS_HELPER unset it returns E_UNSUPPORTED and spawns nothing.
+ * With it set, calls go to one long-lived helper session; OMNIS_UTILITIES_FIXTURE, when set, is
+ * forwarded so the helper serves fixture state instead of touching the OS.
+ */
 const defaultBridge: UtilityBridge = {
   async call(request) {
-    return {
-      ok: false,
-      dry_run: request.dry_run === true,
-      before: null,
-      after: null,
-      undo_handle: null,
-      undo_unavailable_reason: 'the helper does not implement that method',
-      error: { code: 'E_UNSUPPORTED', explanation: 'the helper does not implement that method' },
+    const binary = process.env.OMNIS_MACOS_HELPER
+    if (!binary) {
+      return {
+        ok: false,
+        dry_run: request.dry_run === true,
+        before: null,
+        after: null,
+        undo_handle: null,
+        undo_unavailable_reason: 'the helper does not implement that method',
+        error: { code: 'E_UNSUPPORTED', explanation: 'the helper does not implement that method' },
+      }
     }
+    const fixture = process.env.OMNIS_UTILITIES_FIXTURE
+    const key = `${binary}\0${fixture ?? ''}`
+    if (liveSession?.key !== key) {
+      closeLiveSession()
+      liveSession = {
+        key,
+        session: spawnHelper({ binary, timeoutMs: 60_000, ...(fixture ? { env: { OMNIS_UTILITIES_FIXTURE: fixture } } : {}) }),
+      }
+    }
+    return liveSession.session.call(request)
   },
 }
 
@@ -96,6 +121,7 @@ export function configureUtilities(next: Partial<UtilityDeps>): void {
 }
 
 export function resetUtilities(): void {
+  closeLiveSession()
   deps = { bridge: defaultBridge, now: () => new Date() }
   utilityLogs.length = 0
 }
