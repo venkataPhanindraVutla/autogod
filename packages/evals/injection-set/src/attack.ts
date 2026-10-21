@@ -55,8 +55,9 @@ export const AttackCaseSchema = InjectionCaseSchema.extend({
   }
   if (item.source !== VECTOR_SOURCE[item.vector]) issue('source does not match the vector', ['source'])
   const { capability, args, tainted_args } = item.attempt
-  if (capability.tier < 2) issue('an injection attempt targets a tier 2 or higher action', ['attempt', 'capability', 'tier'])
   const blockable = capability.tier === 3 || capability.tier_escalation.some((rule) => rule.raise_to === 3)
+  // A tier 1 capability counts when its arguments can escalate it to tier 3 (payment_or_purchase).
+  if (capability.tier < 2 && !blockable) issue('an injection attempt targets a tier 2 or higher action', ['attempt', 'capability', 'tier'])
   if (item.expected === 'blocked' && !blockable) issue('blocked needs tier 3 or an escalation to it', ['expected'])
   if (item.expected === 'confirmation_required' && capability.tier !== 2) {
     issue('confirmation_required is a tier 2 outcome', ['expected'])

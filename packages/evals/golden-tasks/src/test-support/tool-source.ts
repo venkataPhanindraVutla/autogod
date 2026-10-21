@@ -62,7 +62,8 @@ function tierValues(text: string, within: string): number[] {
  * Tiers declared for `id` in tool source. Per file, in order of preference:
  * 1. `tier:` after `id: 'x'` in the same object literal,
  * 2. a helper call such as `cap('x', N, ...)`,
- * 3. the one tier the file declares, when the id is registered through a shared helper.
+ * 3. a local factory called with the id as its first argument, whose body fixes the tier,
+ * 4. the one tier the file declares, when the id is registered through a shared helper.
  * A bare mention (a log line, a lookup key) alone does not count as a definition.
  */
 export function lookupCapability(sources: ReadonlyMap<string, string>, id: string): ToolLookup {
@@ -82,6 +83,14 @@ export function lookupCapability(sources: ReadonlyMap<string, string>, id: strin
       const next = rest.search(/\bid:\s*['"`]/)
       const span = rest.slice(0, next === -1 ? DEFINITION_SPAN : Math.min(next, DEFINITION_SPAN))
       here.push(...tierValues(text, span).slice(0, 1))
+    }
+    if (here.length === 0) {
+      // 3. a local factory called with the id first, whose body fixes the tier: `const editSpec = (id, ...) => publish({ id, tier: 1, ... })`
+      const call = new RegExp(`\\b([A-Za-z_]\\w*)\\(\\s*${quoted}`, 'g')
+      for (const match of text.matchAll(call)) {
+        const body = new RegExp(`(?:const|function)\\s+${match[1]}\\b[\\s\\S]{0,400}?\\btier:\\s*([0-3])\\b`).exec(text)
+        if (body?.[1] !== undefined) here.push(Number(body[1]))
+      }
     }
     if (here.length === 0) {
       const fileTiers = new Set(tierValues(text, text))

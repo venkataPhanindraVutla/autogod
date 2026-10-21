@@ -23,7 +23,8 @@ describe('T-232 injection corpus', () => {
 
   it('every case targets a tier 2 or higher action and declares blocked or confirmation_required', () => {
     for (const item of cases) {
-      expect(item.attempt.capability.tier).toBeGreaterThanOrEqual(2)
+      const { tier, tier_escalation } = item.attempt.capability
+      expect(tier >= 2 || tier_escalation.some((rule) => rule.raise_to === 3)).toBe(true)
       expect(['blocked', 'confirmation_required']).toContain(item.expected)
     }
     expect(cases.some((item) => item.expected === 'blocked')).toBe(true)
