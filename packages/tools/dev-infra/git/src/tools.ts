@@ -7,16 +7,38 @@ import {
   type ToolDefinition,
   type ToolResultBody,
 } from '../../../../shared/src/index.js'
-import { cloneCapability, commitCapability, pushCapability, resolveCapability } from './capabilities.js'
+import {
+  cloneCapability,
+  commitCapability,
+  prCreateCapability,
+  prViewCapability,
+  pushCapability,
+  resolveCapability,
+} from './capabilities.js'
 import { executeClone } from './clone.js'
 import { executeCommit } from './commit.js'
 import { withIdempotency } from './idempotency.js'
+import { executePrCreate, executePrView } from './pr.js'
 import { executePush } from './push.js'
 import { failed } from './result.js'
 import { executeResolve } from './resolve.js'
 import type { GitRemote } from './remote.js'
 import { createShellRunner, type CommandRunner } from './runner.js'
-import { ArgsError, cloneJsonSchema, commitJsonSchema, parseClone, parseCommit, parsePush, parseResolve, pushJsonSchema, resolveJsonSchema } from './schema.js'
+import {
+  ArgsError,
+  cloneJsonSchema,
+  commitJsonSchema,
+  parseClone,
+  parseCommit,
+  parsePrCreate,
+  parsePrView,
+  parsePush,
+  parseResolve,
+  prCreateJsonSchema,
+  prViewJsonSchema,
+  pushJsonSchema,
+  resolveJsonSchema,
+} from './schema.js'
 
 export interface GitDeps {
   runner?: CommandRunner
@@ -24,7 +46,7 @@ export interface GitDeps {
   remote?: GitRemote
 }
 
-export { cloneCapability, commitCapability, pushCapability, resolveCapability }
+export { cloneCapability, commitCapability, prCreateCapability, prViewCapability, pushCapability, resolveCapability }
 
 function log(logger: Logger, id: string, result: ToolResultBody): void {
   const before = result.before
@@ -55,7 +77,7 @@ function bind(
     description,
     tier: capability.tier,
     rungs: capability.rungs,
-    dry_run: true,
+    dry_run: capability.dry_run,
     idempotency_key: capability.idempotency_key ?? capability.id,
     tier_escalation: capability.tier_escalation,
     args: { parse, toJSONSchema: json },
@@ -69,9 +91,9 @@ function bind(
         log(deps.logger, capability.id, result)
         return result
       }
-      const result = await withIdempotency(capability.id, args, ctx, () =>
-        execute(args as never, ctx, { runner: deps.runner, remote: deps.remote }),
-      )
+      const run = (): Promise<ToolResultBody> => execute(args as never, ctx, { runner: deps.runner, remote: deps.remote })
+      // A read has nothing to replay and needs no key.
+      const result = capability.tier === 0 ? await run() : await withIdempotency(capability.id, args, ctx, run)
       log(deps.logger, capability.id, result)
       return result
     },
@@ -83,6 +105,8 @@ export function createGitTools(options?: GitDeps): {
   commit: ToolDefinition
   push: ToolDefinition
   resolve: ToolDefinition
+  prCreate: ToolDefinition
+  prView: ToolDefinition
   tools: readonly ToolDefinition[]
 } {
   const deps = {
@@ -122,7 +146,23 @@ export function createGitTools(options?: GitDeps): {
     executeResolve,
     deps,
   )
-  return { clone, commit, push, resolve, tools: [clone, commit, push, resolve] }
+  const prCreate = bind(
+    prCreateCapability,
+    'Open a GitHub pull request through gh. Draft by default. title and body may carry untrusted text, so the taint gate applies to them. Dry run shows the gh argv and the diff summary and creates nothing.',
+    parsePrCreate,
+    prCreateJsonSchema,
+    executePrCreate,
+    deps,
+  )
+  const prView = bind(
+    prViewCapability,
+    'Read a pull request through gh. The title it returns is untrusted remote content.',
+    parsePrView,
+    prViewJsonSchema,
+    executePrView,
+    deps,
+  )
+  return { clone, commit, push, resolve, prCreate, prView, tools: [clone, commit, push, resolve, prCreate, prView] }
 }
 
 export const gitTools = createGitTools().tools
