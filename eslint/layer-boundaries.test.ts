@@ -190,5 +190,6 @@ describe('layer boundary matrix', () => {
       result.messages.filter((message) => message.ruleId === 'omnis/layer-boundaries'),
     )
     expect(messages).toEqual([])
-  })
+    // Lints every source file in the repo (I/O bound), so it needs more than the 5s default.
+  }, 30_000)
 })
