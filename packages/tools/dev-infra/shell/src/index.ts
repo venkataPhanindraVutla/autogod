@@ -1,0 +1,8 @@
+export { ShellArgsSchema, shellCapability } from './capability.js'
+export type { ShellArgs } from './capability.js'
+export { assessCommand, isSystemPath } from './decide.js'
+export type { ShellDecision } from './decide.js'
+export { executeShell, shellTool } from './execute.js'
+export type { ShellCall, ShellStreamEvent } from './execute.js'
+export { BashParseError, parseBash } from './parse.js'
+export type { SimpleCommand } from './parse.js'
