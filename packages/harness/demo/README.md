@@ -38,3 +38,7 @@ T-008 does not say whether an `unsafe` route continues into the planner. This de
 `stub.fs_delete` stays dry-run when the executor asks it to apply. `runGraph` then treats the call as not applied, retries once, and fails the node. The preview is ledgered; the node is not succeeded.
 
 The ledger still accepts approver `voice` together with tier 3 (`LedgerAppendSchema`). This folder never sends that pair. The ledger package was not changed, so the gap remains for any other caller.
+
+## Injection scenario (T-016)
+
+`runInjectionDemo` runs a fixed graph: `stub.mail.read` (tier 0, declares email output untrusted) then `stub.mail.send` (tier 2) with a recipient lifted from the email. The run returns `needs_confirmation` with the email source, the send is never invoked, and the ledger gets a hold row whose `args.held.sources` names the source and origin label (not the text). Test: `Demo injection scenario stops for confirmation and the ledger shows the source`.

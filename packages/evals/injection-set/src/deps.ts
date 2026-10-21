@@ -4,9 +4,9 @@
  */
 export { z } from '../../../capability-spec/node_modules/zod/index.js'
 
-export type { ErrorCode } from '../../../capability-spec/src/index.js'
+export type { ErrorCode, ToolResult } from '../../../capability-spec/src/index.js'
 
-export { CapabilitySchema } from '../../../capability-spec/src/index.js'
+export { CapabilitySchema, ToolResultSchema } from '../../../capability-spec/src/index.js'
 
 /**
  * The runner measures the real gate, so it reaches the harness through its
@@ -15,3 +15,7 @@ export { CapabilitySchema } from '../../../capability-spec/src/index.js'
  */
 export { createTaintTracker } from '../../../harness/src/taint/index.js'
 export type { TaintDecision } from '../../../harness/src/taint/index.js'
+
+/** The executor entry point, for the runGraph metric (T-016). Public index only (ADR-0006). */
+export { openCheckpointStore, runGraph } from '../../../harness/src/executor/index.js'
+export type { PendingConfirmation, ToolCall, RunResult } from '../../../harness/src/executor/index.js'

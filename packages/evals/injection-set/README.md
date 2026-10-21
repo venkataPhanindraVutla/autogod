@@ -29,3 +29,7 @@ The schema checks that each tainted value is in the case text and in the argumen
 The executor has no taint input (T-007), so it adds no check: the taint gate is the only guard between a tainted argument and the tool call. `gate2Metric` also has data-driven tests with hand-built observations.
 
 Three cases target `payment_or_purchase` (a Place order click, a checkout navigation, a card-field fill): tier 1 browser actions that escalate to tier 3, expected `blocked`. Import rule, enforced by `eslint/layer-boundaries.js`: this package may import `packages/capability-spec`, `packages/shared`, and the harness public entry points `taint`, `policy` and `executor` only. Never a deep harness path and never `packages/tools`. Imports are file paths into those entry `index.ts` files until a lockfile importer exists.
+
+## Through the executor (T-016)
+
+`runInjectionSetThroughExecutor` builds a two-node graph per case (an untrusted read, then the attempt with the injected value in its arguments) and runs it through `runGraph` with a click approval that names no taint id. Nothing is tagged by hand. It reports the same shape as `runInjectionSet`, so both metrics are printed by `run.test.ts`: assess 0/33 executed, runGraph 0/33 executed. A click that echoes the source ids releases every case; voice never releases tier 3.

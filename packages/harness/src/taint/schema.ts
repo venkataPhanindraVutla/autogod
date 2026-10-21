@@ -4,7 +4,7 @@
  */
 import { z } from 'zod'
 
-export const UntrustedSourceSchema = z.enum(['web', 'email', 'document', 'tool_output'])
+export const UntrustedSourceSchema = z.enum(['web', 'email', 'document', 'tool_output', 'chat'])
 export type UntrustedSource = z.infer<typeof UntrustedSourceSchema>
 
 export const TagInputSchema = z.object({

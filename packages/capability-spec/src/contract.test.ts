@@ -166,4 +166,29 @@ describe('T-001 capability-spec contract', () => {
     })
     expect(parsed.success).toBe(true)
   })
+
+  it('T-016 untrusted_output on a capability and untrusted on a result are optional and closed', () => {
+    const base = { id: 'comms.fetch', tier: 0, rungs: ['T0'], dry_run: false, tier_escalation: [] }
+    expect(CapabilitySchema.parse(base).untrusted_output).toBeUndefined()
+    expect(CapabilitySchema.parse({ ...base, untrusted_output: { source: 'chat' } }).untrusted_output).toEqual({
+      source: 'chat',
+    })
+    expect(CapabilitySchema.safeParse({ ...base, untrusted_output: { source: 'user' } }).success).toBe(false)
+    const result = { ok: true, dry_run: false, before: null, after: 'x', undo_handle: null, undo_unavailable_reason: 'read' }
+    expect(ToolResultSchema.parse(result).untrusted).toBeUndefined()
+    expect(ToolResultSchema.parse({ ...result, untrusted: { source: 'web_page' } }).untrusted).toEqual({
+      source: 'web_page',
+    })
+    expect(ToolResultSchema.safeParse({ ...result, untrusted: { source: 'nope' } }).success).toBe(false)
+    expect(
+      defineCapability({
+        id: 'comms.fetch',
+        tier: 0,
+        rungs: ['T0'],
+        args: z.object({}),
+        dry_run: false,
+        untrusted_output: { source: 'email' },
+      }).untrusted_output,
+    ).toEqual({ source: 'email' })
+  })
 })

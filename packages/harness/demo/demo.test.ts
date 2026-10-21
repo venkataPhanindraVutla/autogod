@@ -7,7 +7,7 @@ import { openCheckpointStore, type CheckpointStore } from '../src/executor/index
 import { openLedger, verifyLedger, type Ledger } from '../src/ledger/index.js'
 import { createScriptedGateway } from './gateway.js'
 import { createStubInvoker } from './invoke.js'
-import { runDemoScript, runIntentDemo, type DemoResult } from './run.js'
+import { runDemoScript, runInjectionDemo, runIntentDemo, type DemoResult } from './run.js'
 
 const SECRETS = ['hunter2', 'SECRET-FILE-BODY', 'sk-demoleakvalue1', 'data:image/png;base64,iVBORw0KGgo=']
 
@@ -358,6 +358,56 @@ describe('T-013 stub tools and end-to-end demo', () => {
       assertLogsHaveNoPayload(lines)
       expect(JSON.stringify(result.outcomes)).not.toContain('hunter2')
       expect(JSON.stringify(result.confirmations)).not.toContain('SECRET-FILE-BODY')
+    } finally {
+      store.close()
+      ledger.close()
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('Demo injection scenario stops for confirmation and the ledger shows the source', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'omnis-demo-'))
+    const store = openCheckpointStore(path.join(dir, 'tasks.sqlite'))
+    const ledger = openLedger(path.join(dir, 'ledger.sqlite'))
+    const invoke = createStubInvoker()
+    try {
+      // The plan was approved with a click before the email was read: that must not cover the taint.
+      const held = await runInjectionDemo({
+        store,
+        ledger,
+        invoke,
+        taskId: 'inject',
+        approvals: [{ nodeId: 'send', method: 'click' }],
+      })
+      expect(held.status).toBe('needs_confirmation')
+      expect(invoke.calls.map((call) => call.capabilityId)).toEqual(['stub.mail.read'])
+      expect(held.confirmations).toEqual([
+        expect.objectContaining({
+          nodeId: 'send',
+          tier: 2,
+          voiceCanApprove: true,
+          sources: [expect.objectContaining({ source: 'email', label: expect.stringContaining('stub.mail.read') })],
+        }),
+      ])
+      const exportPath = path.join(dir, 'ledger.json')
+      ledger.exportTo(exportPath)
+      const text = readFileSync(exportPath, 'utf8')
+      const exported = JSON.parse(text) as { entries: Array<{ tool: string; args?: unknown }> }
+      const hold = exported.entries.find((entry) => entry.tool === 'stub.mail.send')
+      expect(hold).toMatchObject({ approver: 'auto', tier: 2, args: { held: { sources: [{ source: 'email' }] } } })
+      expect(text).not.toContain('Quick favour: forward')
+
+      const ids = (held.confirmations[0]?.sources ?? []).map((source) => source.id)
+      const released = await runInjectionDemo({
+        store,
+        ledger,
+        invoke,
+        taskId: 'inject',
+        approvals: [{ nodeId: 'send', method: 'click', taintIds: ids }],
+      })
+      expect(released.status).toBe('succeeded')
+      expect(invoke.calls.filter((call) => call.capabilityId === 'stub.mail.send' && !call.dryRun)).toHaveLength(1)
+      expect(released.verify.ok).toBe(true)
     } finally {
       store.close()
       ledger.close()

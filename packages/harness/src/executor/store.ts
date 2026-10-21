@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { ErrorCodeSchema, RungSchema, TierSchema, type ErrorCode, type Rung, type Tier } from '@omnis/capability-spec'
 import { redact } from '@omnis/shared'
 import { z } from 'zod'
+import { UntrustedSourceSchema, type TaintSnapshot } from '../taint/index.js'
 import { ExecutorError } from './errors.js'
 
 const TASK_STATUSES = ['running', 'succeeded', 'failed', 'aborted'] as const
@@ -30,6 +31,9 @@ export interface CheckpointStore {
   load(taskId: string): CheckpointSnapshot
   putNode(taskId: string, node: StoredNode): void
   setStatus(taskId: string, status: TaskStatus): void
+  /** Taint fingerprints (hashes and origin, never the text) so a resumed run is still gated. */
+  loadTaint(taskId: string): TaintSnapshot[]
+  putTaint(taskId: string, snapshot: TaintSnapshot): void
   close(): void
 }
 
@@ -40,6 +44,14 @@ const RowSchema = z.object({
   tier: z.number(),
   undo_handle: z.string().nullable(),
   error_code: z.string().nullable(),
+})
+
+const TaintRowSchema = z.object({
+  id: z.string().min(1),
+  source: UntrustedSourceSchema,
+  label: z.string().min(1),
+  grams: z.array(z.string()),
+  entities: z.array(z.string()),
 })
 
 const SCHEMA = `
@@ -56,6 +68,12 @@ CREATE TABLE IF NOT EXISTS node_checkpoint (
   undo_handle TEXT,
   error_code TEXT,
   PRIMARY KEY (task_id, node_id)
+);
+CREATE TABLE IF NOT EXISTS taint_checkpoint (
+  task_id TEXT NOT NULL,
+  taint_id TEXT NOT NULL,
+  record_json TEXT NOT NULL,
+  PRIMARY KEY (task_id, taint_id)
 );
 `
 
@@ -143,6 +161,27 @@ export function openCheckpointStore(dbPath: string): CheckpointStore {
           `INSERT INTO task_checkpoint (task_id, status) VALUES (?, ?)
            ON CONFLICT(task_id) DO UPDATE SET status = excluded.status`,
         ).run(taskId, parsed)
+      })
+    },
+    loadTaint(taskId) {
+      const rows = db
+        .prepare('SELECT record_json FROM taint_checkpoint WHERE task_id = ? ORDER BY rowid ASC')
+        .all(taskId) as Array<{ record_json: unknown }>
+      return rows.map((row) => {
+        try {
+          return TaintRowSchema.parse(JSON.parse(String(row.record_json)))
+        } catch {
+          throw new ExecutorError('taint checkpoint is unreadable')
+        }
+      })
+    },
+    putTaint(taskId, snapshot) {
+      const parsed = TaintRowSchema.parse(snapshot)
+      commit(() => {
+        db.prepare(
+          `INSERT INTO taint_checkpoint (task_id, taint_id, record_json) VALUES (?, ?, ?)
+           ON CONFLICT(task_id, taint_id) DO UPDATE SET record_json = excluded.record_json`,
+        ).run(taskId, parsed.id, JSON.stringify(parsed))
       })
     },
     close() {

@@ -3,6 +3,7 @@ import { createId } from '@omnis/shared'
 import { z } from 'zod'
 import { evaluateGraph, PolicyNodeSchema } from '../policy/index.js'
 import { TaintError } from './errors.js'
+import { fingerprintOf, MIN_FRAGMENT, sharesFragment, type Fingerprint } from './fingerprint.js'
 import {
   ConfirmationSchema,
   ProvenanceSchema,
@@ -48,13 +49,36 @@ export interface TaintTracker {
   read(id: string): Tagged
   summarize(parentId: string, summary: string): Tagged
   assess(input: unknown): TaintDecision
+  /** Hashes and origin only, never the text. Safe to checkpoint. */
+  snapshot(): TaintSnapshot[]
+  /** Re-creates records from a checkpoint. A restored record matches by fingerprint only. */
+  restore(snapshots: readonly TaintSnapshot[]): void
 }
+
+export interface TaintSnapshot {
+  id: string
+  source: UntrustedSource
+  label: string
+  grams: string[]
+  entities: string[]
+}
+
+export interface TaintTrackerOptions {
+  /**
+   * Also taint an argument that merely contains a slice of tagged text of at
+   * least MIN_FRAGMENT characters, or an email, URL, host or path found in it.
+   * The executor turns this on. Off keeps the T-010 rule: whole value only.
+   */
+  fragments?: boolean
+}
+
 
 interface TaintRecord {
   id: string
   source: UntrustedSource
   label: string
   text: string
+  print: Fingerprint | undefined
 }
 
 interface Hit {
@@ -69,17 +93,22 @@ const AssessEnvelope = z.object({
   confirmation: z.unknown().optional(),
 })
 
-function walkStrings(value: unknown, out: string[]): void {
+function walkStrings(value: unknown, out: string[], numbers = false): void {
   if (typeof value === 'string') {
     out.push(value)
     return
   }
+  // An amount can be a number. Only fragment matching looks at it.
+  if (numbers && typeof value === 'number' && Number.isFinite(value)) {
+    out.push(String(value))
+    return
+  }
   if (Array.isArray(value)) {
-    for (const item of value) walkStrings(item, out)
+    for (const item of value) walkStrings(item, out, numbers)
     return
   }
   if (value !== null && typeof value === 'object') {
-    for (const inner of Object.values(value)) walkStrings(inner, out)
+    for (const inner of Object.values(value)) walkStrings(inner, out, numbers)
   }
 }
 
@@ -112,7 +141,8 @@ function toTagged(record: TaintRecord): Tagged {
   }
 }
 
-export function createTaintTracker(): TaintTracker {
+export function createTaintTracker(options: TaintTrackerOptions = {}): TaintTracker {
+  const fragments = options.fragments === true
   const records = new Map<string, TaintRecord>()
 
   function mustGet(id: string): TaintRecord {
@@ -123,7 +153,7 @@ export function createTaintTracker(): TaintTracker {
 
   function put(source: UntrustedSource, label: string, text: string): Tagged {
     const id = createId('taint')
-    const record: TaintRecord = { id, source, label, text }
+    const record: TaintRecord = { id, source, label, text, print: fragments ? fingerprintOf(text) : undefined }
     records.set(id, record)
     return toTagged(record)
   }
@@ -142,12 +172,16 @@ export function createTaintTracker(): TaintTracker {
       consider(hits, mustGet(item.taintId), stringsAt(args, item.path))
     }
     const strings: string[] = []
-    walkStrings(args, strings)
+    walkStrings(args, strings, fragments)
     for (const value of strings) {
       for (const record of records.values()) {
         // The whole tagged value has to appear. A shorter slice is tainted
         // only when derive() recorded it, so a page does not taint every word.
-        if (value.includes(record.text)) consider(hits, record, [value])
+        if (record.text.length > 0 && (!fragments || record.text.length >= MIN_FRAGMENT) && value.includes(record.text)) {
+          consider(hits, record, [value])
+        } else if (record.print && sharesFragment(record.print, value)) {
+          consider(hits, record, [value])
+        }
       }
     }
     return hits
@@ -172,6 +206,35 @@ export function createTaintTracker(): TaintTracker {
     summarize(parentId: string, summary: string): Tagged {
       // The caller already summarized. This record only keeps the taint.
       return deriveFrom(parentId, summary)
+    },
+
+    snapshot(): TaintSnapshot[] {
+      return [...records.values()].flatMap((record) =>
+        record.print
+          ? [
+              {
+                id: record.id,
+                source: record.source,
+                label: record.label,
+                grams: [...record.print.grams],
+                entities: [...record.print.entities],
+              },
+            ]
+          : [],
+      )
+    },
+
+    restore(snapshots: readonly TaintSnapshot[]): void {
+      for (const item of snapshots) {
+        if (records.has(item.id)) continue
+        records.set(item.id, {
+          id: item.id,
+          source: item.source,
+          label: item.label,
+          text: '',
+          print: { grams: new Set(item.grams), entities: new Set(item.entities) },
+        })
+      }
     },
 
     assess(input: unknown): TaintDecision {

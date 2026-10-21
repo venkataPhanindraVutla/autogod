@@ -34,6 +34,11 @@ export const ToolErrorSchema = z.object({
 })
 export type ToolError = z.infer<typeof ToolErrorSchema>
 
+/** Where untrusted content came from (ARCHITECTURE §6). Not a tier, rung or error code. */
+export const UNTRUSTED_OUTPUT_SOURCES = ['email', 'chat', 'web_page', 'document', 'tool_output'] as const
+export const UntrustedOutputSchema = z.object({ source: z.enum(UNTRUSTED_OUTPUT_SOURCES) })
+export type UntrustedOutput = z.infer<typeof UntrustedOutputSchema>
+
 export const ToolResultSchema = z
   .object({
     ok: z.boolean(),
@@ -47,6 +52,8 @@ export const ToolResultSchema = z
      */
     undo_unavailable_reason: z.string().min(1).optional(),
     error: ToolErrorSchema.optional(),
+    /** Set when the content in before/after came from an untrusted origin. */
+    untrusted: UntrustedOutputSchema.optional(),
   })
   .superRefine((result, ctx) => {
     if (result.ok && result.error) {
@@ -109,6 +116,8 @@ export const CapabilitySchema = z
     dry_run: z.boolean(),
     idempotency_key: z.string().min(1).optional(),
     tier_escalation: z.array(TierEscalationSchema),
+    /** Declares that every result of this capability is untrusted content. */
+    untrusted_output: UntrustedOutputSchema.optional(),
   })
   .superRefine((capability, ctx) => {
     for (let i = 1; i < capability.rungs.length; i += 1) {
@@ -161,6 +170,7 @@ export function defineCapability<TArgs extends z.ZodType>(spec: {
   dry_run: boolean
   idempotency_key?: string
   tier_escalation?: readonly TierEscalation[]
+  untrusted_output?: UntrustedOutput
 }): DefinedCapability<TArgs> {
   const meta = CapabilitySchema.parse({
     id: spec.id,
@@ -169,6 +179,7 @@ export function defineCapability<TArgs extends z.ZodType>(spec: {
     dry_run: spec.dry_run,
     idempotency_key: spec.idempotency_key,
     tier_escalation: [...(spec.tier_escalation ?? [])],
+    untrusted_output: spec.untrusted_output,
   })
   return { ...meta, args: spec.args }
 }

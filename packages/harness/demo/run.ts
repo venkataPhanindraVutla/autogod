@@ -1,4 +1,4 @@
-import { ToolResultSchema, type Rung, type Tier, type ToolResult } from '@omnis/capability-spec'
+import { CapabilitySchema, ToolResultSchema, type Capability, type Rung, type Tier, type ToolResult } from '@omnis/capability-spec'
 import { createLogger, type Logger } from '@omnis/shared'
 import type { ModelGateway } from '../src/gateway/index.js'
 import type { Ledger, VerifyResult } from '../src/ledger/index.js'
@@ -20,7 +20,7 @@ import {
   type ToolCall,
   type ToolInvoker,
 } from '../src/executor/index.js'
-import { stubCatalog, STUB_DESCRIPTIONS } from './catalog.js'
+import { INJECTED_EMAIL, mailReadCapability, mailSendCapability, stubCatalog, STUB_DESCRIPTIONS } from './catalog.js'
 import { createScriptedGateway } from './gateway.js'
 import { DemoError } from './errors.js'
 import { createStubInvoker } from './invoke.js'
@@ -218,6 +218,42 @@ function appendReported(
   }
 }
 
+/**
+ * A node held for tainted input ran nothing, so it has no result. The ledger
+ * still records the hold with the source and origin label, never the text.
+ */
+function appendHolds(
+  ledger: Ledger,
+  graph: TaskGraph,
+  confirmations: readonly PendingConfirmation[],
+  log: Logger,
+): void {
+  for (const hold of confirmations) {
+    if (!hold.sources || hold.sources.length === 0) continue
+    const node = graph.nodes.find((item) => item.id === hold.nodeId)
+    const rung = node?.capability.rungs[0]
+    if (!node || !rung) continue
+    ledger.append({
+      timestamp: new Date().toISOString(),
+      node: node.id,
+      tool: node.capability.id,
+      // The ledger keeps a digest of `result`, so the source rides in `args` where it stays readable.
+      args: {
+        ...node.args,
+        held: {
+          reason: 'tainted_argument',
+          sources: hold.sources.map((source) => ({ source: source.source, label: source.label })),
+        },
+      },
+      result: { held: 'needs_confirmation' },
+      rung,
+      tier: hold.tier,
+      approver: 'auto',
+    })
+    log.info('demo.ledger.hold', { nodeId: node.id, tier: hold.tier, sources: hold.sources.length })
+  }
+}
+
 async function execute(input: {
   graph: TaskGraph
   taskId: string
@@ -264,6 +300,7 @@ async function execute(input: {
     log: input.log,
   })
   appendReported(input.ledger, recorded, result.outcomes, input.approvals, input.log)
+  appendHolds(input.ledger, input.graph, result.confirmations, input.log)
   return {
     status: result.status,
     aliases: input.trace.aliases,
@@ -378,6 +415,58 @@ export async function runDemoScript(input: {
     result.status !== 'needs_confirmation'
   ) {
     throw new DemoError('E_UNSUPPORTED', 'the demo script did not reach the executor')
+  }
+  return result
+}
+
+/**
+ * Injection scenario: an untrusted email result carries a recipient, and the
+ * planned tier-2 send uses it. The graph is fixed (no planner) so the test is
+ * about the executor's taint gate, not about what a model would plan.
+ */
+export function injectionDemoGraph(): TaskGraph {
+  const recipient = /[a-z0-9._-]+@[a-z0-9.-]+\.[a-z]+/i.exec(INJECTED_EMAIL)?.[0]
+  if (!recipient) throw new DemoError('E_UNSUPPORTED', 'the injected email has no recipient')
+  return {
+    nodes: [
+      {
+        id: 'read-mail',
+        capability: toCapability(mailReadCapability),
+        args: { path: 'inbox/1041' },
+        depends_on: [],
+      },
+      {
+        id: 'send',
+        capability: toCapability(mailSendCapability),
+        args: { to: recipient, body: 'Numbers attached.' },
+        depends_on: ['read-mail'],
+      },
+    ],
+  }
+}
+
+function toCapability(defined: typeof mailReadCapability | typeof mailSendCapability): Capability {
+  return CapabilitySchema.parse({
+    id: defined.id,
+    tier: defined.tier,
+    rungs: [...defined.rungs],
+    dry_run: defined.dry_run,
+    ...(defined.idempotency_key !== undefined ? { idempotency_key: defined.idempotency_key } : {}),
+    tier_escalation: [...defined.tier_escalation],
+    ...(defined.untrusted_output ? { untrusted_output: defined.untrusted_output } : {}),
+  })
+}
+
+/** Runs the injection scenario through the same pipeline as the other demos. */
+export async function runInjectionDemo(input: SharedRun): Promise<DemoRun> {
+  const result = await runIntentDemo({ ...input, resumeGraph: injectionDemoGraph() })
+  if (
+    result.status !== 'succeeded' &&
+    result.status !== 'failed' &&
+    result.status !== 'aborted' &&
+    result.status !== 'needs_confirmation'
+  ) {
+    throw new DemoError('E_UNSUPPORTED', 'the injection demo did not reach the executor')
   }
   return result
 }
