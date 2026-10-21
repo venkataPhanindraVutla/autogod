@@ -18,8 +18,13 @@ const CANDIDATES = [
 ].filter((p): p is string => typeof p === 'string' && p.length > 0)
 const executable = CANDIDATES.find((p) => existsSync(p))
 
-// Skips with a stated reason when no Chromium executable is installed.
-describe.skipIf(!executable)(`T-200 real Chromium (${executable ?? 'skipped: no Chromium executable found'})`, () => {
+const enabled = process.env.OMNIS_BROWSER_INTEGRATION === '1'
+const label = !enabled
+  ? 'skipped: set OMNIS_BROWSER_INTEGRATION=1 to run against a real browser'
+  : (executable ?? 'skipped: no Chromium executable found')
+
+// Opt-in: it launches a real browser, so local and CI runs stay identical by default.
+describe.skipIf(!enabled || !executable)(`T-200 real Chromium (${label})`, () => {
   it('snapshots, clicks by ref and captures a screenshot from a loopback page', async () => {
     const server = createServer((_req, res) => {
       res.setHeader('content-type', 'text/html')

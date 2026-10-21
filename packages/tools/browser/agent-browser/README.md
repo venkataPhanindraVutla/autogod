@@ -27,4 +27,4 @@
 
 ## Structure
 
-`driver.ts` is the interface tests fake. `playwright-driver.ts` is the thin real driver (`playwright-core`, an explicit Chromium `executablePath`, nothing is downloaded). `page-scripts.ts` holds the in-page snapshot script. `integration.test.ts` runs only if a Chromium/Chrome executable is found (or `OMNIS_CHROMIUM_PATH`), using a temp profile and a loopback page.
+`driver.ts` is the interface tests fake. `playwright-driver.ts` is the thin real driver (`playwright-core`, an explicit Chromium `executablePath`, nothing is downloaded). `page-scripts.ts` holds the in-page snapshot script. `integration.test.ts` is opt-in: it runs only when `OMNIS_BROWSER_INTEGRATION=1` is set and a Chromium/Chrome executable is found (or `OMNIS_CHROMIUM_PATH`), using a temp profile and a loopback page.
