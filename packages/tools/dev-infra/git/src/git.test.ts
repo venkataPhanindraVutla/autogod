@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { beforeAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createLogger, type ToolContext, type ToolResultBody } from '../../../../shared/src/index.js'
 import { cloneCapability, commitCapability, pushCapability, resolveCapability } from './capabilities.js'
 import { executeClone } from './clone.js'
@@ -25,6 +25,12 @@ import type { GitRemote, GitRemoteRequest } from './remote.js'
 import { GIT_ENV, createShellRunner, type CommandRunner } from './runner.js'
 import { parseClone, parseCommit, parsePush, parseResolve } from './schema.js'
 import { createGitTools } from './tools.js'
+import { useHelperPty } from '../../shell/src/testing/helper-binary.js'
+
+// T-127: the PTY comes from the compiled helper, not /usr/bin/python3.
+beforeAll(() => {
+  useHelperPty()
+}, 240_000)
 
 const TOKEN = 'ghp_PlantedSecretValue123'
 const CANARY = 'CANARY_BODY_SHOULD_NOT_LOG'

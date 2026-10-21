@@ -3,6 +3,9 @@ import Darwin
 @main
 enum HelperMain {
   static func main() {
+    if let pty = ptyInvocation(CommandLine.arguments) {
+      exit(runPty(program: pty.program, arguments: pty.arguments))
+    }
     let bridge = HelperBridge(source: sourceFromProcess())
     var buffer: [UInt8] = []
     var discarded = false

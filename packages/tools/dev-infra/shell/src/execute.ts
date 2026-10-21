@@ -10,7 +10,9 @@ const PYTHON = '/usr/bin/python3'
 const ZSH = '/bin/zsh'
 
 /**
- * node-pty is not a dependency. /usr/bin/python3's stdlib pty allocates the
+ * node-pty is not a dependency. The PTY comes from the Omnis helper's `--pty` mode (Pty.swift,
+ * launched as a thin native binary, so it does not inherit Node's architecture); the same
+ * contract is kept by this python bridge, which remains only as a fallback. Python's stdlib pty allocates the
  * master; stdout stays on that pty and stderr stays on a pipe so the two
  * streams can be captured separately. zsh -f skips the user rc files.
  * setsid makes the shell its own session, so a timeout has to signal that
@@ -88,6 +90,10 @@ export interface ShellCall {
   signal?: AbortSignal
   onStream?: (event: ShellStreamEvent) => void
   logger?: Logger
+  /** Test seam: the PTY helper binary. Defaults to OMNIS_MACOS_HELPER. */
+  helper?: string
+  /** Test seam: the python fallback. Defaults to /usr/bin/python3. */
+  python?: string
 }
 
 interface Cached {
@@ -247,8 +253,22 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
   if (!existsSync(ZSH)) {
     return finish(rejected('/bin/zsh is not available', false, before, 'E_UNSUPPORTED'), true)
   }
-  if (!existsSync(PYTHON)) {
-    return finish(rejected('the PTY bridge needs /usr/bin/python3', false, before, 'E_UNSUPPORTED'), true)
+  // The signed Omnis helper provides the PTY; python is only a fallback for when it is not configured.
+  const helperPath = call.helper ?? process.env.OMNIS_MACOS_HELPER
+  const pythonPath = call.python ?? PYTHON
+  const useHelper = Boolean(helperPath) && existsSync(helperPath as string)
+  if (!useHelper && !existsSync(pythonPath)) {
+    return finish(
+      rejected(
+        helperPath
+          ? `the PTY helper ${helperPath} does not exist and /usr/bin/python3 is not available; reinstall Omnis or install the Xcode Command Line Tools (xcode-select --install)`
+          : 'no PTY bridge is available: set OMNIS_MACOS_HELPER to the Omnis macOS helper binary, or install the Xcode Command Line Tools (xcode-select --install) for /usr/bin/python3',
+        false,
+        before,
+        'E_UNSUPPORTED',
+      ),
+      true,
+    )
   }
   let directory = false
   try {
@@ -260,7 +280,10 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
     return finish(rejected('cwd is not a directory', false, before, 'E_UNSUPPORTED'), true)
   }
 
-  const child = spawn(PYTHON, ['-c', PTY_BRIDGE, args.command], {
+  const [bridge, bridgeArgs] = useHelper
+    ? [helperPath as string, ['--pty', '--', ZSH, '-f', '-c', args.command]]
+    : [pythonPath, ['-c', PTY_BRIDGE, args.command]]
+  const child = spawn(bridge, bridgeArgs, {
     cwd: args.cwd,
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
