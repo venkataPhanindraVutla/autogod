@@ -1,4 +1,5 @@
 import type { HelperSession, HelperToolResult } from '../bridge.js'
+import { liveHelperSession } from '../helper-session.js'
 import type { NativeOsServer, NativeOsTool, NativeOsToolResult } from '../registry.js'
 
 /**
@@ -951,7 +952,7 @@ export function createDisplayTools(host: DisplayHost, clock: DisplayClock = syst
 
 export function addDisplayCapabilities(
   server: NativeOsServer,
-  host: DisplayHost = unconfiguredDisplayHost(),
+  host: DisplayHost = defaultDisplayHost(),
   clock?: DisplayClock,
 ): void {
   for (const item of createDisplayTools(host, clock)) server.add(item)
@@ -963,6 +964,30 @@ export function register(server: NativeOsServer, host?: DisplayHost, clock?: Dis
 
 function unconfigured(limitation: DisplayLimitation = 'unconfigured'): DisplayValue<never> {
   return { ok: false, code: codeFor(limitation), limitation }
+}
+
+/**
+ * The default host follows `OMNIS_MACOS_HELPER` on every call: set binds to the live helper
+ * session, unset keeps the unconfigured E_UNSUPPORTED host.
+ */
+export function defaultDisplayHost(): DisplayHost {
+  const unbound = unconfiguredDisplayHost()
+  let bound: { session: HelperSession; host: DisplayHost } | undefined
+  function current(): DisplayHost {
+    const session = liveHelperSession()
+    if (!session) return unbound
+    if (bound?.session !== session) bound = { session, host: createHelperDisplayHost(session) }
+    return bound.host
+  }
+  return {
+    readBrightness: (input) => current().readBrightness(input),
+    setBrightness: (input) => current().setBrightness(input),
+    readNightShift: () => current().readNightShift(),
+    setNightShift: (input) => current().setNightShift(input),
+    readMode: (input) => current().readMode(input),
+    setMode: (input) => current().setMode(input),
+    revertMode: (input) => current().revertMode(input),
+  }
 }
 
 export function unconfiguredDisplayHost(): DisplayHost {
