@@ -1,0 +1,410 @@
+{
+  "id": "uc-cmp-002",
+  "uc": "UC-CMP-002",
+  "phrasings": [
+    "Audit last month's unread receipts, total them in a spreadsheet with a chart, and send the pack to accounting",
+    "Collect the receipts from my inbox for the past month, sum the amounts into Excel, merge the PDFs and email accounting",
+    "Do the expense run: unread receipts since last month, totals in a workbook with a chart, then mail it to accounting after I review",
+    "Pull receipt emails from the last 30 days, extract the totals, build the sum chart and prepare the accounting email for my approval"
+  ],
+  "pending_capabilities": [
+    "comms.search",
+    "browser.download",
+    "docs.pdf.extract_text",
+    "docs.xlsx.write",
+    "docs.xlsx.formula",
+    "docs.xlsx.recalc",
+    "docs.xlsx.chart",
+    "docs.pdf.organize",
+    "comms.draft",
+    "comms.send"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "find",
+        "capability": {
+          "id": "comms.search",
+          "tier": 0,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": false,
+          "tier_escalation": []
+        },
+        "args": {
+          "query": "is:unread has:attachment receipt newer_than:1m",
+          "max_results": 50
+        },
+        "depends_on": [],
+        "risk_tier": 0,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "count_found",
+          "equals": true
+        },
+        "rollback": "read only, nothing to undo"
+      },
+      {
+        "id": "fetch-a",
+        "capability": {
+          "id": "browser.download",
+          "tier": 1,
+          "rungs": [
+            "T3"
+          ],
+          "dry_run": true,
+          "tier_escalation": [],
+          "idempotency_key": "browser.download"
+        },
+        "args": {
+          "dest": "/tmp/work/receipts/a",
+          "roots": [
+            "/tmp/work"
+          ],
+          "match": "*.pdf",
+          "from_messages": "find"
+        },
+        "depends_on": [
+          "find"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T3",
+        "postcondition": {
+          "field": "downloaded",
+          "equals": true
+        },
+        "rollback": "move the downloaded files to Trash"
+      },
+      {
+        "id": "fetch-b",
+        "capability": {
+          "id": "browser.download",
+          "tier": 1,
+          "rungs": [
+            "T3"
+          ],
+          "dry_run": true,
+          "tier_escalation": [],
+          "idempotency_key": "browser.download"
+        },
+        "args": {
+          "dest": "/tmp/work/receipts/b",
+          "roots": [
+            "/tmp/work"
+          ],
+          "match": "*.pdf",
+          "from_messages": "find",
+          "batch": "second half"
+        },
+        "depends_on": [
+          "find"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T3",
+        "postcondition": {
+          "field": "downloaded",
+          "equals": true
+        },
+        "rollback": "move the downloaded files to Trash"
+      },
+      {
+        "id": "parse",
+        "capability": {
+          "id": "docs.pdf.extract_text",
+          "tier": 0,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": false,
+          "tier_escalation": []
+        },
+        "args": {
+          "sources": [
+            "/tmp/work/receipts/a",
+            "/tmp/work/receipts/b"
+          ],
+          "roots": [
+            "/tmp/work"
+          ],
+          "schema": "receipt_total"
+        },
+        "depends_on": [
+          "fetch-a",
+          "fetch-b"
+        ],
+        "risk_tier": 0,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "parsed",
+          "equals": true
+        },
+        "rollback": "read only, nothing to undo"
+      },
+      {
+        "id": "sheet",
+        "capability": {
+          "id": "docs.xlsx.write",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ],
+          "idempotency_key": "docs.xlsx.write"
+        },
+        "args": {
+          "path": "/tmp/work/expenses.xlsx",
+          "roots": [
+            "/tmp/work"
+          ],
+          "rows_from": "parse"
+        },
+        "depends_on": [
+          "parse"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "written",
+          "equals": true
+        },
+        "rollback": "restore the versioned copy"
+      },
+      {
+        "id": "sum",
+        "capability": {
+          "id": "docs.xlsx.formula",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ],
+          "idempotency_key": "docs.xlsx.formula"
+        },
+        "args": {
+          "path": "/tmp/work/expenses.xlsx",
+          "roots": [
+            "/tmp/work"
+          ],
+          "cell": "B100",
+          "formula": "=SUM(B2:B99)",
+          "recalc": true
+        },
+        "depends_on": [
+          "sheet"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "recalculated",
+          "equals": true
+        },
+        "rollback": "restore the versioned copy"
+      },
+      {
+        "id": "recalc",
+        "capability": {
+          "id": "docs.xlsx.recalc",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ],
+          "idempotency_key": "docs.xlsx.recalc"
+        },
+        "args": {
+          "path": "/tmp/work/expenses.xlsx",
+          "roots": [
+            "/tmp/work"
+          ],
+          "apply": true
+        },
+        "depends_on": [
+          "sum"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "errors_found",
+          "equals": 0
+        },
+        "rollback": "restore the versioned copy"
+      },
+      {
+        "id": "chart",
+        "capability": {
+          "id": "docs.xlsx.chart",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ],
+          "idempotency_key": "docs.xlsx.chart"
+        },
+        "args": {
+          "path": "/tmp/work/expenses.xlsx",
+          "roots": [
+            "/tmp/work"
+          ],
+          "kind": "bar",
+          "range": "A1:B99"
+        },
+        "depends_on": [
+          "recalc"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "chart_added",
+          "equals": true
+        },
+        "rollback": "restore the versioned copy"
+      },
+      {
+        "id": "merge",
+        "capability": {
+          "id": "docs.pdf.organize",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ],
+          "idempotency_key": "docs.pdf.organize"
+        },
+        "args": {
+          "operation": "merge",
+          "sources": [
+            "/tmp/work/receipts/a",
+            "/tmp/work/receipts/b"
+          ],
+          "dest": "/tmp/work/receipts-merged.pdf",
+          "roots": [
+            "/tmp/work"
+          ]
+        },
+        "depends_on": [
+          "parse"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "merged",
+          "equals": true
+        },
+        "rollback": "move the merged file to Trash"
+      },
+      {
+        "id": "review",
+        "capability": {
+          "id": "comms.draft",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "tier_escalation": [],
+          "idempotency_key": "comms.draft"
+        },
+        "args": {
+          "to": [
+            "accounting@example.test"
+          ],
+          "org_domains": [
+            "example.test"
+          ],
+          "subject": "Expense receipts",
+          "attachments": [
+            "/tmp/work/expenses.xlsx",
+            "/tmp/work/receipts-merged.pdf"
+          ],
+          "roots": [
+            "/tmp/work"
+          ],
+          "show_review_table": true
+        },
+        "depends_on": [
+          "chart",
+          "merge"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "draft_saved",
+          "equals": true
+        },
+        "rollback": "delete the draft"
+      },
+      {
+        "id": "send",
+        "capability": {
+          "id": "comms.send",
+          "tier": 2,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "tier_escalation": [
+            {
+              "trigger": "external_recipient",
+              "raise_to": 3
+            }
+          ],
+          "idempotency_key": "comms.send"
+        },
+        "args": {
+          "draft_from": "review",
+          "to": [
+            "accounting@example.test"
+          ],
+          "org_domains": [
+            "example.test"
+          ]
+        },
+        "depends_on": [
+          "review"
+        ],
+        "risk_tier": 2,
+        "rung_preference": "T0",
+        "precondition": {
+          "field": "review_approved",
+          "equals": true
+        },
+        "postcondition": {
+          "field": "sent",
+          "equals": true
+        },
+        "rollback": "a sent message is not recalled automatically"
+      }
+    ]
+  }
+}

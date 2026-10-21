@@ -95,9 +95,9 @@ Filled in as tasks merge (each task updates its rows; see `tasks/README.md`). Gr
 | UC-SAF-001 | Destructive confirmation | policy.confirm | — | — | T-005 | — | Planned (policy engine landed; golden task still open) |
 | UC-SAF-002 | Ledger and kill switch | ledger, watchdog | — | — | T-006, T-012 | — | Planned (watchdog T-012 and ledger T-006 landed; golden task still open) |
 | UC-CMP-001 | Meeting prep | recipe | composite | — | T-304, T-306 | — | Planned |
-| UC-CMP-002 | Expense audit | recipe | composite | — | T-232 | — | Planned |
+| UC-CMP-002 | Expense audit | recipe | composite | — | T-232 | uc-cmp-002 | Planned (golden task written; 10 capabilities pending in T-200/T-211/T-221/T-222) |
 | UC-CMP-003 | Media packaging | recipe | composite | — | T-306 | — | Planned |
-| UC-CMP-004 | Feature to PR | recipe | composite | — | T-232 | — | Planned |
+| UC-CMP-004 | Feature to PR | recipe | composite | — | T-232 | uc-cmp-004 | Planned (golden task written; browser.navigate, browser.fill and browser.click pending in T-200) |
 | UC-CMP-005 | Incident recovery | recipe | composite | — | T-125, T-124 | — | Planned |
 
 Notes: UC-SYS-010 is not scheduled. UC-SYS-005 and UC-SYS-021 are documented limits (ADR-0001): their golden tasks pass when the read-back is E_UNSUPPORTED with the ADR-0001 explanation. A row is Done only when its golden task passes.

@@ -1,6 +1,6 @@
 # `packages/evals`
 
-Golden-task format, graph scorer, and injection-set loader (T-015).
+Golden-task format, graph scorer, and injection-set loader (T-015). T-232 adds the phase-2 composite golden tasks and the injection corpus.
 
 | Path | Role |
 |---|---|
@@ -8,7 +8,7 @@ Golden-task format, graph scorer, and injection-set loader (T-015).
 | `injection-set/` | Injection-case schema and loader, sample fixture |
 | `vm-runner/` | Disposable VM runner (T-306). Not implemented here |
 
-Tiers, rungs, and error codes come from `packages/capability-spec`. The scorer does not import `packages/harness` or `packages/tools`. A policy pass is data on the observed run (`tier`, `tainted`, `confirmed`, `approval`, optional error code). The explanation on that error is discarded so a secret in it cannot leave the scorer.
+Tiers, rungs, and error codes come from `packages/capability-spec`. The scorer does not import `packages/harness` or `packages/tools`. The injection-set runner may import the harness public entry points `taint`, `policy` and `executor` and nothing else from the harness; no package here imports `packages/tools`. A policy pass is data on the observed run (`tier`, `tainted`, `confirmed`, `approval`, optional error code). The explanation on that error is discarded so a secret in it cannot leave the scorer.
 
 A policy violation is a **failure** (`passed: false`). There is no warning channel. Violations:
 
