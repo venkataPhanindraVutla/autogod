@@ -9,11 +9,10 @@ import Darwin
 ///   fd 2  the child's stderr, passed through as the original pipe (kept separate from stdout)
 ///   fd 3  one line, the child's pid, written right after the fork
 ///   exit  the child's exit status, or 128 + signal when it was killed
-/// The child is a session leader with the pty as its controlling terminal, so the executor kills
+/// The child is a session leader (the pty is stdin/stdout but not its controlling terminal, like the python bridge), so the executor kills
 /// the whole group with kill(-pid). Symbols come from libSystem through Runtime (dlsym); fork is
 /// resolved the same way because Swift marks it unavailable.
 private typealias OpenPty = @convention(c) (UnsafeMutablePointer<Int32>, UnsafeMutablePointer<Int32>, UnsafeMutablePointer<CChar>?, UnsafeRawPointer?, UnsafeRawPointer?) -> Int32
-private typealias LoginTty = @convention(c) (Int32) -> Int32
 private typealias Fork = @convention(c) () -> Int32
 
 private func ptyWriteAll(_ fd: Int32, _ bytes: UnsafeRawPointer, _ count: Int) {
@@ -66,7 +65,6 @@ private func execNative(_ program: String, _ argv: [UnsafeMutablePointer<CChar>?
 func runPty(program: String, arguments: [String]) -> Int32 {
   guard let libc = Runtime.defaultScope,
         let openpty = Runtime.symbol(libc, "openpty", as: OpenPty.self),
-        let loginTty = Runtime.symbol(libc, "login_tty", as: LoginTty.self),
         let forkFn = Runtime.symbol(libc, "fork", as: Fork.self)
   else { return 126 }
 
@@ -89,9 +87,15 @@ func runPty(program: String, arguments: [String]) -> Int32 {
   let pid = forkFn()
   if pid < 0 { return 126 }
   if pid == 0 {
-    // login_tty: setsid, TIOCSCTTY, dup2 the slave onto 0/1/2, close it.
-    _ = loginTty(slave)
+    // A new session, but deliberately no TIOCSCTTY (login_tty would do it): the python bridge never
+    // gave the pty as a controlling terminal, and the executor relies on that. With a controlling
+    // tty, the shell exiting (or the master closing) sends SIGHUP to the foreground group and kills
+    // a backgrounded child that the drain-grace contract says keeps running.
+    setsid()
+    dup2(slave, STDIN_FILENO)
+    dup2(slave, STDOUT_FILENO)
     if errCopy >= 0 { dup2(errCopy, STDERR_FILENO) }
+    if slave > 2 { close(slave) }
     close(master)
     if errCopy > 2 { close(errCopy) }
     close(3)
