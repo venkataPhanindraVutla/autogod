@@ -54,8 +54,8 @@ const dry = { dryRun: true, idempotencyKey: undefined, signal: undefined }
 const base = { connector: 'mock', account: 'work' }
 
 describe('capability contract', () => {
-  it('declares send, search, label, react, draft, status with valid metadata', () => {
-    expect(gateway.tools.map((t) => t.id).sort()).toEqual(['comms.account.status', 'comms.message.draft', 'comms.message.label', 'comms.message.react', 'comms.message.search', 'comms.message.send'])
+  it('declares send, search, label, react, draft, status and presence with valid metadata', () => {
+    expect(gateway.tools.map((t) => t.id).sort()).toEqual(['comms.account.status', 'comms.message.draft', 'comms.message.label', 'comms.message.react', 'comms.message.search', 'comms.message.send', 'comms.presence.set'])
     for (const t of gateway.tools) {
       expect(() =>
         CapabilitySchema.parse({ id: t.id, tier: t.tier, rungs: t.rungs, dry_run: t.dry_run, idempotency_key: t.idempotency_key, tier_escalation: t.tier_escalation }),
@@ -63,6 +63,22 @@ describe('capability contract', () => {
       expect(() => t.args.toJSONSchema()).not.toThrow()
       if (t.tier >= 1) expect(t.dry_run).toBe(true)
     }
+  })
+
+  it('presence.set is tier 1 on rung T1 with dry_run and an idempotency key; a connector without presence is E_UNSUPPORTED', async () => {
+    const p = tool('comms.presence.set')
+    expect(p).toMatchObject({ tier: 1, rungs: ['T1'], dry_run: true })
+    await connect()
+    const out = await p.run({ ...base, status_text: 'hi' }, { dryRun: false, idempotencyKey: 'pk', signal: undefined })
+    expect(out).toMatchObject({ ok: false, error: { code: 'E_UNSUPPORTED' } })
+  })
+
+  it('presence.set is tier 1 on rung T1 with dry_run and an idempotency key; a connector without presence is E_UNSUPPORTED', async () => {
+    const p = tool('comms.presence.set')
+    expect(p).toMatchObject({ tier: 1, rungs: ['T1'], dry_run: true })
+    await connect()
+    const out = await p.run({ ...base, status_text: 'hi' }, { dryRun: false, idempotencyKey: 'pk', signal: undefined })
+    expect(out).toMatchObject({ ok: false, error: { code: 'E_UNSUPPORTED' } })
   })
 
   it('send is tier 2 and escalates to tier 3 on external_recipient', () => {

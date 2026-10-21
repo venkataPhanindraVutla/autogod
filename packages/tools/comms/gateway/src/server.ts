@@ -1,5 +1,7 @@
 import { createEmailConnectors } from '../../email/src/register.js'
 import { gmailProvider, graphMailProvider, imapProvider } from '../../email/src/providers.js'
+import { createSlackConnector, slackProvider } from '../../chat/src/slack.js'
+import { createTeamsConnector, teamsProvider } from '../../chat/src/teams.js'
 import path from 'node:path'
 import { runStdioToolServer } from '../../../../shared/src/index.js'
 import { createGateway } from './capabilities.js'
@@ -19,11 +21,14 @@ const providers = createProviderRegistry([
   imapProvider(),
   ...(process.env.OMNIS_GMAIL_CLIENT_ID ? [gmailProvider(process.env.OMNIS_GMAIL_CLIENT_ID)] : []),
   ...(process.env.OMNIS_GRAPH_CLIENT_ID ? [graphMailProvider(process.env.OMNIS_GRAPH_CLIENT_ID)] : []),
+  // T-212: Slack and Teams.
+  ...(process.env.OMNIS_SLACK_CLIENT_ID ? [slackProvider({ client_id: process.env.OMNIS_SLACK_CLIENT_ID })] : []),
+  ...(process.env.OMNIS_TEAMS_CLIENT_ID ? [teamsProvider({ client_id: process.env.OMNIS_TEAMS_CLIENT_ID })] : []),
 ])
 
 const gateway = createGateway({
   // gmail, graph_mail, imap_smtp (T-211). IMAP account settings are supplied by the app layer.
-  connectors: createConnectorRegistry(createEmailConnectors()),
+  connectors: createConnectorRegistry([...createEmailConnectors(), createSlackConnector(), createTeamsConnector()]),
   // Keychain through the helper when OMNIS_MACOS_HELPER is set, otherwise E_UNSUPPORTED (T-108).
   tokens: new TokenManager({ store: createSecureStoreFromEnv(process.env), providers }),
   recipientContext: () => ({ orgDomains, knownRecipients: [] }),

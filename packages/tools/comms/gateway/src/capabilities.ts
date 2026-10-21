@@ -17,6 +17,7 @@ import {
 import { resolveAttachments } from './attachments.js'
 import { createDraftTool, type GatewayHelpers, type JournalPlan, type Outcome } from './draft.js'
 import { GatewayError, isAbortError } from './errors.js'
+import { createPresenceCapability } from './presence.js'
 import type { SendJournal } from './send-journal.js'
 import { newExternalRecipients, type RecipientContext } from './recipients.js'
 import type { TokenManager } from './tokens.js'
@@ -26,6 +27,8 @@ export interface GatewayDeps {
   tokens: TokenManager
   recipientContext: () => RecipientContext
   logger?: Logger
+  /** Epoch ms; injected so tests can control status expiry. */
+  now?: () => number
   /**
    * Durable send journal (B10). Sends, reactions and drafts are recorded here
    * before the connector is called. Without it they fall back to an in-memory
@@ -238,7 +241,11 @@ export function createGateway(deps: GatewayDeps): Gateway {
         async () => {
           const c = connector()
           const all = [...request.recipients, ...(request.cc ?? []), ...(request.bcc ?? [])]
-          const external = newExternalRecipients(all, deps.recipientContext())
+          // A chat connector resolves names to ids and knows guests and other tenants; its answer replaces the domain heuristic.
+          const targets = c.resolveTargets
+            ? await c.resolveTargets({ account: request.account, recipients: all }, connectorContext(c, request.account, ctx))
+            : null
+          const external = targets ? targets.filter((t) => t.external).map((t) => t.input) : newExternalRecipients(all, deps.recipientContext())
           const files = attachments()
           if (ctx.dryRun) {
             return result({
@@ -252,6 +259,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
                 bcc: request.bcc ?? [],
                 new_external_recipients: external,
                 subject: request.subject ?? null,
+                ...(targets ? { targets } : {}),
                 attachments: files.map((f) => ({ name: f.name, size: f.size })),
               },
               undo_handle: null,
@@ -437,7 +445,16 @@ export function createGateway(deps: GatewayDeps): Gateway {
   }
   const draft = createDraftTool(helpers)
 
-  const tools = [send, search, label, react, status, draft]
+  const presence = createPresenceCapability({
+    connectors: deps.connectors,
+    now: deps.now ?? Date.now,
+    connectorContext,
+    mutation,
+    guarded,
+    result: (r) => result(r),
+  })
+
+  const tools = [send, search, label, react, status, draft, presence.tool]
   for (const tool of tools) {
     // Same check the stub runs: the contract package validates the metadata.
     CapabilitySchema.parse({
@@ -453,6 +470,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
   return {
     tools,
     async undo(handle, signal) {
+      if (presence.handles(handle)) return presence.undo(handle, signal)
       const entry = undoJournal.get(handle)
       if (!entry) return failure(false, 'E_UNSUPPORTED', 'unknown or already-used undo handle')
       return guarded('comms.undo', false, entry.connector, async () => {

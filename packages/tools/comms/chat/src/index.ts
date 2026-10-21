@@ -1,0 +1,5 @@
+export { createSlackConnector, slackProvider, SLACK_SCOPES } from './slack.js'
+export type { SlackOptions } from './slack.js'
+export { createTeamsConnector, teamsProvider, TEAMS_SCOPES } from './teams.js'
+export type { TeamsOptions } from './teams.js'
+export type { HttpOptions } from './http.js'

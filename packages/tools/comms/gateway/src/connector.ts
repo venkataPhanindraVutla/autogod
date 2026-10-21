@@ -1,8 +1,9 @@
 import { z } from 'zod'
 import { GatewayError } from './errors.js'
+import type { PresenceRequest, PresenceState } from './presence.js'
 import { AccountSchema } from './providers.js'
 
-type Account = z.infer<typeof AccountSchema>
+export type Account = z.infer<typeof AccountSchema>
 
 const Label = z.string().min(1).max(128)
 
@@ -63,6 +64,16 @@ export interface SearchHit {
   /** Plain text, capped. Present only when the request asked for bodies. */
   body?: string
 }
+/** A recipient after a read-only lookup, shown on the confirm sheet. */
+export interface ResolvedTarget {
+  /** The recipient string as given. */
+  input: string
+  id: string
+  display_name: string
+  workspace: string
+  /** Slack Connect channel, guest, or another tenant: raises send to tier 3. */
+  external: boolean
+}
 export interface ConnectorStatus {
   connected: boolean
   scopes: string[]
@@ -100,6 +111,11 @@ export interface Connector {
   label(request: LabelRequest, ctx: ConnectorContext): Promise<{ before: string[]; after: string[] }>
   react(request: ReactRequest, ctx: ConnectorContext): Promise<{ applied: boolean }>
   status(request: StatusRequest, ctx: ConnectorContext): Promise<ConnectorStatus>
+  /** Read-only lookup of recipients (names to ids, display name, workspace, external flag). */
+  resolveTargets?(request: { account: Account; recipients: string[] }, ctx: ConnectorContext): Promise<ResolvedTarget[]>
+  /** Current user status, read before a change so it can be restored. */
+  getPresence?(request: { account: Account }, ctx: ConnectorContext): Promise<PresenceState>
+  setPresence?(request: PresenceRequest, ctx: ConnectorContext): Promise<void>
   /**
    * False when a `findByClientId` miss cannot prove the message was not sent (IMAP/SMTP without a
    * server-filed Sent copy). The journal then refuses an automatic retry. Default true.
