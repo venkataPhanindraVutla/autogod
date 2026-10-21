@@ -17,7 +17,7 @@ const ZSH = '/bin/zsh'
  * process group as well as python's.
  */
 const PTY_BRIDGE = `
-import os, pty, sys
+import os, pty, select, sys
 cmd = sys.argv[1]
 master, slave = pty.openpty()
 pid = os.fork()
@@ -33,21 +33,46 @@ if pid == 0:
     if slave > 2:
         os.close(slave)
     os.execv(${JSON.stringify(ZSH)}, ["zsh", "-f", "-c", cmd])
-os.close(slave)
 os.write(3, str(pid).encode() + b"\\n")
-try:
+# The parent keeps its slave fd open until the shell has exited and the master
+# is drained. macOS discards output still queued in the pty when the last
+# slave fd closes, and the master then reads EOF, so closing early loses the
+# tail of a fast command's output (observed: printf returning "").
+# Holding it also means a backgrounded child that inherits the slave cannot
+# keep this bridge alive after the shell is gone.
+status = None
+def pump(wait):
     while True:
-        data = os.read(master, 4096)
+        ready, _, _ = select.select([master], [], [], wait)
+        if not ready:
+            return
+        try:
+            data = os.read(master, 65536)
+        except OSError:
+            return
         if not data:
-            break
+            return
         os.write(1, data)
-except OSError:
-    pass
-_, status = os.waitpid(pid, 0)
+while status is None:
+    pump(0.02)
+    done, st = os.waitpid(pid, os.WNOHANG)
+    if done:
+        status = st
+pump(0)
 if os.WIFSIGNALED(status):
     sys.exit(128 + os.WTERMSIG(status))
 sys.exit(os.WEXITSTATUS(status))
 `
+
+/**
+ * `exit` can fire before the stdout/stderr pipes have delivered their last
+ * chunks, so resolving on it alone can drop or truncate output. After exit we
+ * wait for both streams to end, but only this long: a backgrounded child
+ * (`sleep 30 &`) inherits the bridge's stderr pipe and can hold it open
+ * indefinitely, and a call must not hang on that. When the grace elapses we
+ * resolve with what was captured and destroy the streams.
+ */
+const DRAIN_GRACE_MS = 250
 
 const NO_UNDO = 'a shell command has no general undo'
 const REJECTED = 'the call was rejected before it ran'
@@ -273,16 +298,22 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
     call.onStream?.({ stream: 'stderr', chunk: text })
   })
 
+  // Listeners attach at spawn so a stream that ends before `exit` is not missed.
+  const drained = (stream: Readable | null): Promise<void> =>
+    new Promise((resolve) => {
+      if (!stream || stream.destroyed) {
+        resolve()
+        return
+      }
+      stream.once('end', resolve)
+      stream.once('close', resolve)
+      stream.once('error', () => resolve())
+    })
+  const outputDrained = Promise.all([drained(child.stdout), drained(child.stderr)])
+
   const pidStream = child.stdio[3]
   const reap = new Promise<ToolResult>((resolve) => {
-    child.on('error', () => {
-      clearTimeout(timer)
-      call.signal?.removeEventListener('abort', onAbort)
-      resolve(rejected('the PTY bridge could not be started', false, before, 'E_UNSUPPORTED'))
-    })
-    child.on('exit', (code) => {
-      clearTimeout(timer)
-      call.signal?.removeEventListener('abort', onAbort)
+    const settle = (code: number | null): void => {
       if (timedOut) {
         resolve({
           ok: false,
@@ -306,6 +337,25 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
         after: { stdout, stderr, exit_code: code ?? 0 },
         undo_handle: null,
         undo_unavailable_reason: NO_UNDO,
+      })
+    }
+    child.on('error', () => {
+      clearTimeout(timer)
+      call.signal?.removeEventListener('abort', onAbort)
+      resolve(rejected('the PTY bridge could not be started', false, before, 'E_UNSUPPORTED'))
+    })
+    child.on('exit', (code) => {
+      clearTimeout(timer)
+      call.signal?.removeEventListener('abort', onAbort)
+      let graceTimer: NodeJS.Timeout | undefined
+      const grace = new Promise<void>((done) => {
+        graceTimer = setTimeout(done, DRAIN_GRACE_MS)
+      })
+      void Promise.race([outputDrained, grace]).then(() => {
+        clearTimeout(graceTimer)
+        child.stdout?.destroy()
+        child.stderr?.destroy()
+        settle(code)
       })
     })
   })
