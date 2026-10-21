@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+  <testsuite name="pytest" tests="3" failures="1" errors="0" skipped="1">
+    <testcase classname="test_math" name="test_adds" file="test_math.py" line="4"></testcase>
+    <testcase classname="test_math" name="test_subtracts" file="test_math.py" line="9">
+      <failure message="assert 1 == 2">test_math.py:10: AssertionError: assert 1 == 2</failure>
+    </testcase>
+    <testcase classname="test_math" name="test_skip" file="test_math.py" line="14">
+      <skipped message="later"></skipped>
+    </testcase>
+  </testsuite>
+</testsuites>
