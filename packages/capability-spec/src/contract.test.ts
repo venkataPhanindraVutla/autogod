@@ -143,4 +143,27 @@ describe('T-001 capability-spec contract', () => {
     expect(defined.args.parse({ path: '/tmp/a' })).toEqual({ path: '/tmp/a' })
     expect(ESCALATION_TRIGGERS).toContain('git_force_push')
   })
+
+  it('names every escalation trigger the policy engine knows', () => {
+    expect([...ESCALATION_TRIGGERS].sort()).toEqual(
+      [
+        'docker_prune',
+        'external_recipient',
+        'git_force_push',
+        'glob_delete',
+        'path_outside_root',
+        'payment_or_purchase',
+        'prod_cloud_profile',
+      ].sort(),
+    )
+    const parsed = CapabilitySchema.safeParse({
+      id: 'browser.click',
+      tier: 1,
+      rungs: ['T3'],
+      dry_run: true,
+      idempotency_key: 'browser.click',
+      tier_escalation: [{ trigger: 'payment_or_purchase', raise_to: 3 }],
+    })
+    expect(parsed.success).toBe(true)
+  })
 })
