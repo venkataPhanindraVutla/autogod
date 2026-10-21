@@ -27,7 +27,7 @@ const PIN_FILES = ['.tool-versions', 'mise.toml', '.mise.toml', '.python-version
 
 export async function executeRuntime(args: RuntimeArgs, ctx: ToolContext, runner: CommandRunner): Promise<ToolResultBody> {
   if (ctx.signal?.aborted) return failed(ctx.dryRun, 'E_DENIED', 'the call was aborted')
-  if (args.global) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'global runtime installs are not performed by dev.runtime')
+  if (args.global) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'global runtime installs are not performed by dev.env.runtime')
   if (args.manager && REFUSED[args.manager]) return failed(ctx.dryRun, 'E_UNSUPPORTED', REFUSED[args.manager]!)
   if (args.action === 'undo') return undo(args, ctx)
   const project = await projectDir(args.roots, args.cwd, args.journal_dir, ctx.dryRun, 1, args.policy, !ctx.dryRun && args.action !== 'inspect')
@@ -172,7 +172,7 @@ async function runCaptured(
 async function undo(args: RuntimeArgs, ctx: ToolContext): Promise<ToolResultBody> {
   if (!args.undo_handle) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'an undo handle is required')
   const id = handleId('rt', args.undo_handle)
-  if (!id) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'the undo handle is not from dev.runtime')
+  if (!id) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'the undo handle is not from dev.env.runtime')
   const project = await projectDir(args.roots, args.cwd, args.journal_dir, ctx.dryRun, 1, args.policy, true)
   if ('result' in project) return project.result
   if (!project.journal) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'a mutation needs a journal directory')

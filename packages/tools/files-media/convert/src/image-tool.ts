@@ -23,7 +23,7 @@ import {
 } from './support.js'
 import type { CacheEntry } from './support.js'
 
-const IDEMPOTENCY = 'files.convert_image'
+const IDEMPOTENCY = 'files.convert.image'
 
 export function createConvertImageTool(options?: {
   adapter?: ImageAdapter
@@ -31,7 +31,7 @@ export function createConvertImageTool(options?: {
   roots?: readonly string[]
 }) {
   const capability = CapabilitySchema.parse({
-    id: 'files.convert_image',
+    id: 'files.convert.image',
     tier: 1,
     rungs: ['T0'],
     dry_run: true,

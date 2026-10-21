@@ -104,16 +104,16 @@ describe('T-007 task graph and durable executor', () => {
     const store = openCheckpointStore(dbPath)
     const graph = {
       nodes: [
-        { id: 'a', capability: capability({ id: 'files.read_a', tier: 0 }), args: { path: '/tmp/work/a.txt' } },
+        { id: 'a', capability: capability({ id: 'test.fixture.read_a', tier: 0 }), args: { path: '/tmp/work/a.txt' } },
         {
           id: 'b',
-          capability: capability({ id: 'files.read_b', tier: 0 }),
+          capability: capability({ id: 'test.fixture.read_b', tier: 0 }),
           args: { path: '/tmp/work/b.txt' },
           depends_on: ['a'],
         },
         {
           id: 'c',
-          capability: capability({ id: 'files.read_c', tier: 0 }),
+          capability: capability({ id: 'test.fixture.read_c', tier: 0 }),
           args: { path: '/tmp/work/c.txt' },
           depends_on: ['b'],
         },
@@ -190,7 +190,7 @@ describe('T-007 task graph and durable executor', () => {
         nodes: [
           {
             id: 'read',
-            capability: capability({ id: 'files.search', tier: 0 }),
+            capability: capability({ id: 'files.search.query', tier: 0 }),
             args: { path: '/tmp/work/a.txt' },
             postcondition: { field: 'ok', equals: true },
           },
@@ -244,8 +244,8 @@ describe('T-007 task graph and durable executor', () => {
     const run = runCase(
       {
         nodes: [
-          { id: 'left', capability: capability({ id: 'files.read_left', tier: 0 }), args: { path: '/tmp/work/l.txt' } },
-          { id: 'right', capability: capability({ id: 'files.read_right', tier: 0 }), args: { path: '/tmp/work/r.txt' } },
+          { id: 'left', capability: capability({ id: 'test.fixture.read_left', tier: 0 }), args: { path: '/tmp/work/l.txt' } },
+          { id: 'right', capability: capability({ id: 'test.fixture.read_right', tier: 0 }), args: { path: '/tmp/work/r.txt' } },
         ],
       },
       async () => {
@@ -312,7 +312,7 @@ describe('T-007 task graph and durable executor', () => {
         nodes: [
           {
             id: 'wipe',
-            capability: capability({ id: 'files.remove', tier: 1 }),
+            capability: capability({ id: 'test.fixture.remove', tier: 1 }),
             args: { path: '/tmp/work/a.txt' },
           },
         ],
@@ -342,7 +342,7 @@ describe('T-007 task graph and durable executor', () => {
     const { result } = await runCase(
       {
         nodes: [
-          { id: 'batch', capability: capability({ id: 'files.rename_batch', tier: 1 }), args: { path: '/tmp/work' } },
+          { id: 'batch', capability: capability({ id: 'files.crud.rename_batch', tier: 1 }), args: { path: '/tmp/work' } },
         ],
       },
       async () => {
@@ -365,7 +365,7 @@ describe('T-007 task graph and durable executor', () => {
     const calls: Rung[] = []
     const { result } = await runCase(
       {
-        nodes: [{ id: 'read', capability: capability({ id: 'files.search', tier: 0 }), args: { path: '/tmp/work/a.txt' } }],
+        nodes: [{ id: 'read', capability: capability({ id: 'files.search.query', tier: 0 }), args: { path: '/tmp/work/a.txt' } }],
       },
       async (call) => {
         calls.push(call.rung)
@@ -410,7 +410,7 @@ describe('T-007 task graph and durable executor', () => {
     let calls = 0
     const { result } = await runCase(
       {
-        nodes: [{ id: 'read', capability: capability({ id: 'files.search', tier: 0 }), args: { path: '/tmp/work/a.txt' } }],
+        nodes: [{ id: 'read', capability: capability({ id: 'files.search.query', tier: 0 }), args: { path: '/tmp/work/a.txt' } }],
       },
       async () => {
         calls += 1
@@ -431,7 +431,7 @@ describe('T-007 task graph and durable executor', () => {
   it('a thrown tool error calls the re-plan hook without echoing the message', async () => {
     const { result, lines, file } = await runCase(
       {
-        nodes: [{ id: 'read', capability: capability({ id: 'files.search', tier: 0 }), args: { path: '/tmp/work/a.txt' } }],
+        nodes: [{ id: 'read', capability: capability({ id: 'files.search.query', tier: 0 }), args: { path: '/tmp/work/a.txt' } }],
       },
       async () => {
         throw new Error('SENTINEL_PASSWORD from the tool')
@@ -457,7 +457,7 @@ describe('T-007 task graph and durable executor', () => {
         nodes: [
           {
             id: 'set',
-            capability: capability({ id: 'files.crud', tier: 1 }),
+            capability: capability({ id: 'files.crud.run', tier: 1 }),
             args: { path: '/tmp/work/a.txt' },
             precondition: { field: 'exists', equals: true },
           },
@@ -484,7 +484,7 @@ describe('T-007 task graph and durable executor', () => {
     const { result } = await runCase(
       {
         nodes: [
-          { id: 'read', capability: capability({ id: 'files.search', tier: 0 }), args: { path: '/tmp/work/a.txt' } },
+          { id: 'read', capability: capability({ id: 'files.search.query', tier: 0 }), args: { path: '/tmp/work/a.txt' } },
           {
             id: 'set',
             capability: capability({ id: 'native.display.set_brightness', tier: 1 }),
@@ -503,8 +503,8 @@ describe('T-007 task graph and durable executor', () => {
         replan: () =>
           Promise.resolve({
             nodes: [
-              { id: 'read', capability: capability({ id: 'files.search', tier: 0 }), args: { path: '/tmp/work/a.txt' } },
-              { id: 'alt', capability: capability({ id: 'files.read_alt', tier: 0 }), args: { path: '/tmp/work/b.txt' } },
+              { id: 'read', capability: capability({ id: 'files.search.query', tier: 0 }), args: { path: '/tmp/work/a.txt' } },
+              { id: 'alt', capability: capability({ id: 'test.fixture.read_alt', tier: 0 }), args: { path: '/tmp/work/b.txt' } },
             ],
           }),
       },
@@ -521,8 +521,8 @@ describe('T-007 task graph and durable executor', () => {
     const { result } = await runCase(
       {
         nodes: [
-          { id: 'read', capability: capability({ id: 'files.search', tier: 0 }), args: { path: '/tmp/work/a.txt' } },
-          { id: 'wipe', capability: capability({ id: 'files.remove', tier: 3 }), args: { path: '/tmp/work/a.txt' } },
+          { id: 'read', capability: capability({ id: 'files.search.query', tier: 0 }), args: { path: '/tmp/work/a.txt' } },
+          { id: 'wipe', capability: capability({ id: 'test.fixture.remove', tier: 3 }), args: { path: '/tmp/work/a.txt' } },
         ],
       },
       async (call) => {
@@ -541,7 +541,7 @@ describe('T-007 task graph and durable executor', () => {
     await expect(
       runCase(
         {
-          nodes: [{ id: 'wipe', capability: capability({ id: 'files.remove', tier: 3 }), args: { path: '/tmp/work/a.txt' } }],
+          nodes: [{ id: 'wipe', capability: capability({ id: 'test.fixture.remove', tier: 3 }), args: { path: '/tmp/work/a.txt' } }],
         },
         async (call) => {
           calls.push(call.nodeId)
@@ -553,7 +553,7 @@ describe('T-007 task graph and durable executor', () => {
     await expect(
       runCase(
         {
-          nodes: [{ id: 'wipe', capability: capability({ id: 'files.remove', tier: 3 }), args: { path: '/tmp/work/a.txt' } }],
+          nodes: [{ id: 'wipe', capability: capability({ id: 'test.fixture.remove', tier: 3 }), args: { path: '/tmp/work/a.txt' } }],
         },
         async () => applied({ ok: true }),
         { approvals: [{ nodeId: 'wipe', method: 'voice' }] },
@@ -565,7 +565,7 @@ describe('T-007 task graph and durable executor', () => {
   it('a click approves tier 3 and voice approves tier 2 ask', async () => {
     const tier3 = await runCase(
       {
-        nodes: [{ id: 'wipe', capability: capability({ id: 'files.remove', tier: 3 }), args: { path: '/tmp/work/a.txt' } }],
+        nodes: [{ id: 'wipe', capability: capability({ id: 'test.fixture.remove', tier: 3 }), args: { path: '/tmp/work/a.txt' } }],
       },
       async () => applied({ ok: true }),
       { approvals: [{ nodeId: 'wipe', method: 'click' }] },
@@ -608,7 +608,7 @@ describe('T-007 task graph and durable executor', () => {
         nodes: [
           {
             id: 'wipe',
-            capability: capability({ id: 'files.remove', tier: 3 }),
+            capability: capability({ id: 'test.fixture.remove', tier: 3 }),
             args: { path: '/tmp/work/a.txt', tier: 0 },
             risk_tier: 0,
           },
@@ -629,10 +629,10 @@ describe('T-007 task graph and durable executor', () => {
     const { result } = await runCase(
       {
         nodes: [
-          { id: 'read', capability: capability({ id: 'files.search', tier: 0 }), args: { path: '/tmp/work/a.txt' } },
+          { id: 'read', capability: capability({ id: 'files.search.query', tier: 0 }), args: { path: '/tmp/work/a.txt' } },
           {
             id: 'wipe',
-            capability: capability({ id: 'files.remove', tier: 1, trigger: 'glob_delete', raiseTo: 3 }),
+            capability: capability({ id: 'test.fixture.remove', tier: 1, trigger: 'glob_delete', raiseTo: 3 }),
             args: { path: '/tmp/work/*' },
           },
         ],
@@ -834,7 +834,7 @@ describe('T-007 task graph and durable executor', () => {
         nodes: [
           {
             id: 'read',
-            capability: capability({ id: 'files.search', tier: 0 }),
+            capability: capability({ id: 'files.search.query', tier: 0 }),
             args: {
               path: '/tmp/work/a.txt',
               password: 'SENTINEL_PASSWORD',
@@ -885,13 +885,13 @@ describe('T-007 task graph and durable executor', () => {
           nodes: [
             {
               id: 'a',
-              capability: capability({ id: 'files.read_a', tier: 0 }),
+              capability: capability({ id: 'test.fixture.read_a', tier: 0 }),
               args: {},
               depends_on: ['b'],
             },
             {
               id: 'b',
-              capability: capability({ id: 'files.read_b', tier: 0 }),
+              capability: capability({ id: 'test.fixture.read_b', tier: 0 }),
               args: {},
               depends_on: ['a'],
             },
@@ -913,7 +913,7 @@ describe('T-007 task graph and durable executor', () => {
         nodes: [
           {
             id: 'read',
-            capability: capability({ id: 'files.search', tier: 0, rungs: ['T0', 'T5'] }),
+            capability: capability({ id: 'files.search.query', tier: 0, rungs: ['T0', 'T5'] }),
             args: { path: '/tmp/work/a.txt' },
             rung_preference: 'T5',
             rollback: 'files.restore',
@@ -926,14 +926,14 @@ describe('T-007 task graph and durable executor', () => {
       },
     )
     expect(result.status).toBe('succeeded')
-    expect(calls).toEqual([{ id: 'files.search', rung: 'T0' }])
+    expect(calls).toEqual([{ id: 'files.search.query', rung: 'T0' }])
   })
 
   it('a failed task does not apply again on resume', async () => {
     const { dir, dbPath } = tempDir()
     const store = openCheckpointStore(dbPath)
     const graph = {
-      nodes: [{ id: 'wipe', capability: capability({ id: 'files.remove', tier: 1 }), args: { path: '/tmp/work/a.txt' } }],
+      nodes: [{ id: 'wipe', capability: capability({ id: 'test.fixture.remove', tier: 1 }), args: { path: '/tmp/work/a.txt' } }],
     }
     let calls = 0
     try {

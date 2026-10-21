@@ -25,44 +25,44 @@ Filled in as tasks merge (each task updates its rows; see `tasks/README.md`). Gr
 | UC-SYS-019 | Window tiling | native.window.tile | T0 | A | T-105 | uc-sys-019 | Done |
 | UC-SYS-020 | Focus and minimize | native.window.focus | T0 | A | T-105 | uc-sys-020 | Done |
 | UC-SYS-021 | Virtual desktops | native.space.* | T4 | C (mac) | T-105 | uc-sys-021 | Done |
-| UC-FIL-001 | Deep file search | files.search | T0 | A | T-110 | uc-fil-001 | Done |
-| UC-FIL-002 | File CRUD | files.crud | T0 | A | T-111 | uc-fil-002 | Done |
-| UC-FIL-003 | Batch rename | files.rename_batch | T0 | A | T-111 | uc-fil-003 | Done |
-| UC-FIL-004 | Permissions | files.permissions | T0 | A | T-111 | uc-fil-004 | Done |
-| UC-FIL-005 | Archives | files.archive | T0 | A | T-112 | uc-fil-005 | Done |
-| UC-FIL-006 | Document conversion | files.convert_doc | T0, T2 | A | T-112 | uc-fil-006 | Done |
-| UC-FIL-007 | Image conversion | files.convert_image | T0 | A | T-112 | uc-fil-007 | Done |
-| UC-FIL-008 | Audio and video | files.convert_av | T0 | A | T-112 | uc-fil-008 | Done |
-| UC-FIL-009 | Storage hogs | files.size_scan | T0 | A | T-113 | uc-fil-009 | Done |
-| UC-FIL-010 | Cache cleanup | files.cache_cleanup | T0 | A | T-113 | uc-fil-010 | Done |
-| UC-FIL-011 | Duplicates | files.dedupe | T0 | A | T-113 | uc-fil-011 | Done |
-| UC-WEB-001 | Tab lifecycle | browser.tabs | T3 (bridge) | B | T-201 | — | Planned |
-| UC-WEB-002 | Navigation | browser.navigate | T3 | A | T-200 | — | Planned |
-| UC-WEB-003 | Incognito | browser.incognito | T3 | B | T-201 | — | Planned |
-| UC-WEB-004 | Form filling | browser.fill_form | T3, T4 | A | T-200 | — | Planned |
-| UC-WEB-005 | Upload and download | browser.files | T3 | A | T-200 | — | Planned |
-| UC-WEB-006 | Clicks, scroll, hover | browser.interact | T3, T5 | A | T-200 | — | Planned |
-| UC-WEB-007 | Extraction | browser.extract | T3 | A | T-202 | — | Planned |
-| UC-WEB-008 | Screenshots | browser.screenshot | T3 | A | T-200 | — | Planned |
-| UC-WEB-009 | Session and 2FA | browser.session | T3 | B | T-201, T-202 | — | Planned |
-| UC-COM-001 | Email | comms.email.* | T1 | A | T-211 | — | Planned |
-| UC-COM-002 | Inbox query | comms.email.search | T1 | A | T-211 | — | Planned |
-| UC-COM-003 | Inbox triage | comms.email.label | T1 | A | T-211 | — | Planned |
-| UC-COM-004 | Chat messages | comms.chat.send | T1 | A | T-212 | — | Planned |
-| UC-COM-005 | Thread reply and reactions | comms.chat.reply | T1 | A | T-212 | — | Planned |
-| UC-COM-006 | Status and presence | comms.chat.status | T1 | A | T-212 | — | Planned |
+| UC-FIL-001 | Deep file search | files.search.query | T0 | A | T-110 | uc-fil-001 | Done |
+| UC-FIL-002 | File CRUD | files.crud.run | T0 | A | T-111 | uc-fil-002 | Done |
+| UC-FIL-003 | Batch rename | files.crud.rename_batch | T0 | A | T-111 | uc-fil-003 | Done |
+| UC-FIL-004 | Permissions | files.crud.set_permissions | T0 | A | T-111 | uc-fil-004 | Done |
+| UC-FIL-005 | Archives | files.archive.run | T0 | A | T-112 | uc-fil-005 | Done |
+| UC-FIL-006 | Document conversion | files.convert.doc | T0, T2 | A | T-112 | uc-fil-006 | Done |
+| UC-FIL-007 | Image conversion | files.convert.image | T0 | A | T-112 | uc-fil-007 | Done |
+| UC-FIL-008 | Audio and video | files.convert.av | T0 | A | T-112 | uc-fil-008 | Done |
+| UC-FIL-009 | Storage hogs | files.storage.size_scan | T0 | A | T-113 | uc-fil-009 | Done |
+| UC-FIL-010 | Cache cleanup | files.storage.cache_cleanup | T0 | A | T-113 | uc-fil-010 | Done |
+| UC-FIL-011 | Duplicates | files.storage.dedupe | T0 | A | T-113 | uc-fil-011 | Done |
+| UC-WEB-001 | Tab lifecycle | browser.tab.* | T3 (bridge) | B | T-201 | — | Planned |
+| UC-WEB-002 | Navigation | browser.page.navigate | T3 | A | T-200 | packages/tools/browser/agent-browser/src/browser.test.ts | Built |
+| UC-WEB-003 | Incognito | browser.session.incognito | T3 | B | T-201 | — | Planned |
+| UC-WEB-004 | Form filling | browser.page.fill, browser.page.select | T3 | A | T-200 | packages/tools/browser/agent-browser/src/browser.test.ts | Built |
+| UC-WEB-005 | Upload and download | browser.page.upload, browser.page.download | T3 | A | T-200 | packages/tools/browser/agent-browser/src/browser.test.ts | Built |
+| UC-WEB-006 | Clicks, scroll, hover | browser.page.click, browser.page.scroll, browser.page.hover | T3 | A | T-200 | packages/tools/browser/agent-browser/src/browser.test.ts | Built |
+| UC-WEB-007 | Extraction | browser.page.extract | T3 | A | T-202 | — | Planned |
+| UC-WEB-008 | Screenshots | browser.page.screenshot | T3 | A | T-200 | packages/tools/browser/agent-browser/src/browser.test.ts | Built |
+| UC-WEB-009 | Session and 2FA | browser.session.* | T3 | B | T-201, T-202 | — | Planned |
+| UC-COM-001 | Email | comms.message.send, comms.message.draft | T1 | A | T-211 | — | Planned |
+| UC-COM-002 | Inbox query | comms.message.search | T1 | A | T-211 | — | Planned |
+| UC-COM-003 | Inbox triage | comms.message.label | T1 | A | T-211 | — | Planned |
+| UC-COM-004 | Chat messages | comms.message.send | T1 | A | T-212 | — | Planned |
+| UC-COM-005 | Thread reply and reactions | comms.message.send, comms.message.react | T1 | A | T-212 | — | Planned |
+| UC-COM-006 | Status and presence | comms.account.status | T1 | A | T-212 | — | Planned |
 | UC-COM-007 | Meeting join | comms.meeting.join | T0 (URL), T4 | B | T-213 | — | Planned |
 | UC-COM-008 | Mic and camera toggle | comms.meeting.toggle | T4 | B | T-213 | — | Planned |
 | UC-COM-009 | Screen share | comms.meeting.share | T4, T5 | B | T-213 | — | Planned |
 | UC-DOC-001 | Document generation | docs.docx.create | T2 | A | T-220 | packages/tools/docs/docx/src/acceptance.test.ts | Built |
 | UC-DOC-002 | Find, replace, review | docs.docx.edit | T2 | A | T-220 | packages/tools/docs/docx/src/acceptance.test.ts | Built |
-| UC-DOC-003 | Spreadsheet create | docs.xlsx.write | T2 | A | T-221 | — | Planned |
-| UC-DOC-004 | Formulas and recalc | docs.xlsx.formula | T2 | A | T-221 | — | Planned |
-| UC-DOC-005 | Filter, sort, pivot | docs.xlsx.pivot | T2 | B | T-221 | — | Planned |
-| UC-DOC-006 | Charts | docs.xlsx.chart | T2 | A | T-221 | — | Planned |
-| UC-DOC-007 | PDF read and OCR | docs.pdf.extract | T2 | A | T-222 | — | Planned |
-| UC-DOC-008 | PDF merge and split | docs.pdf.organize | T2 | A | T-222 | — | Planned |
-| UC-DOC-009 | PDF forms and signature | docs.pdf.form | T2 | A (fill) / B (sign) | T-222 | — | Planned |
+| UC-DOC-003 | Spreadsheet create | docs.xlsx.write | T0 | A | T-221 | packages/tools/docs/xlsx/src/acceptance.test.ts | Built |
+| UC-DOC-004 | Formulas and recalc | docs.xlsx.formula, docs.xlsx.recalc | T0 | A | T-221 | packages/tools/docs/xlsx/src/acceptance.test.ts | Built |
+| UC-DOC-005 | Filter, sort, pivot | docs.xlsx.pivot | T0 | B | T-221 | packages/tools/docs/xlsx/src/acceptance.test.ts | Built |
+| UC-DOC-006 | Charts | docs.xlsx.chart | T0 | A | T-221 | packages/tools/docs/xlsx/src/acceptance.test.ts | Built |
+| UC-DOC-007 | PDF read and OCR | docs.pdf.extract_text, docs.pdf.ocr | T0 | A | T-222 | packages/tools/docs/pdf/src/acceptance.test.ts | Built |
+| UC-DOC-008 | PDF merge and split | docs.pdf.organize | T0 | A | T-222 | packages/tools/docs/pdf/src/acceptance.test.ts | Built |
+| UC-DOC-009 | PDF forms and signature | docs.pdf.form_list, docs.pdf.form_fill, docs.pdf.stamp | T0 | A (fill) / B (sign: visual stamp only) | T-222 | packages/tools/docs/pdf/src/acceptance.test.ts | Built |
 | UC-MED-001 | Transport controls | media.transport | T2, T0 | B | T-300 | — | Planned |
 | UC-MED-002 | Seek and speed | media.seek | T2 | B | T-300 | — | Planned |
 | UC-MED-003 | Crop, resize, rotate | media.image.transform | T0 | A | T-300 | — | Planned |
@@ -72,10 +72,10 @@ Filled in as tasks merge (each task updates its rows; see `tasks/README.md`). Gr
 | UC-MED-007 | Screen recording | media.capture.record | T0 | B | T-300 | — | Planned |
 | UC-DEV-001 | Open project in IDE | dev.ide.open | T0 | A | T-125 | uc-dev-001 | Done |
 | UC-DEV-002 | Search and replace | dev.search.replace | T0 | A | T-125 | uc-dev-002 | Done |
-| UC-DEV-003 | Refactor | dev.refactor | T0 (LSP/ast-grep) | A | T-125 | uc-dev-003 | Done |
+| UC-DEV-003 | Refactor | dev.code.refactor | T0 (LSP/ast-grep) | A | T-125 | uc-dev-003 | Done |
 | UC-DEV-004 | Shell execution | dev.shell.run | T0 | A | T-120 | uc-dev-004 | Done |
 | UC-DEV-005 | Env and PATH | dev.env.set | T0 | A | T-121 | uc-dev-005 | Done |
-| UC-DEV-006 | Runtime environments | dev.runtime | T0 | A | T-121 | uc-dev-006 | Done |
+| UC-DEV-006 | Runtime environments | dev.env.runtime | T0 | A | T-121 | uc-dev-006 | Done |
 | UC-DEV-007 | Package install | dev.pkg.install | T0 | A | T-121 | uc-dev-007 | Done |
 | UC-DEV-008 | System packages | dev.sys.install | T0 | A | T-121 | uc-dev-008 | Done |
 | UC-DEV-009 | Clone and init | dev.git.clone | T0, T1 | A | T-122 | uc-dev-009 | Done |
@@ -88,14 +88,14 @@ Filled in as tasks merge (each task updates its rows; see `tasks/README.md`). Gr
 | UC-DEV-016 | Docker lifecycle | dev.docker.* | T0 | A | T-124 | uc-dev-016 | Done |
 | UC-DEV-017 | Compose | dev.compose.* | T0 | A | T-124 | uc-dev-017 | Done |
 | UC-DEV-018 | Cloud CLIs | dev.cloud.* | T0 | A | T-124 | uc-dev-018 | Done |
-| UC-UTL-001 | Calendar | util.calendar | T0 | A | T-130 | uc-utl-001 | Done |
-| UC-UTL-002 | Timers and clocks | util.timer | T0 | A | T-130 | uc-utl-002 | Done |
-| UC-UTL-003 | Clipboard | util.clipboard | T0 | A | T-130 | uc-utl-003 | Done |
-| UC-UTL-004 | Notifications and Focus | util.notify | T0 | B | T-130 | uc-utl-004 | Done |
+| UC-UTL-001 | Calendar | util.calendar.run | T0 | A | T-130 | uc-utl-001 | Done |
+| UC-UTL-002 | Timers and clocks | util.timer.run | T0 | A | T-130 | uc-utl-002 | Done |
+| UC-UTL-003 | Clipboard | util.clipboard.run | T0 | A | T-130 | uc-utl-003 | Done |
+| UC-UTL-004 | Notifications and Focus | util.notify.send | T0 | B | T-130 | uc-utl-004 | Done |
 | UC-SAF-001 | Destructive confirmation | policy.confirm | — | — | T-005 | — | Planned (policy engine landed; golden task still open) |
 | UC-SAF-002 | Ledger and kill switch | ledger, watchdog | — | — | T-006, T-012 | — | Planned (watchdog T-012 and ledger T-006 landed; golden task still open) |
 | UC-CMP-001 | Meeting prep | recipe | composite | — | T-304, T-306 | — | Planned |
-| UC-CMP-002 | Expense audit | recipe | composite | — | T-232 | uc-cmp-002 | Planned (golden task written; comms.draft pending in T-211) |
+| UC-CMP-002 | Expense audit | recipe | composite | — | T-232 | uc-cmp-002 | Planned (golden task written; comms.message.draft pending in T-211) |
 | UC-CMP-003 | Media packaging | recipe | composite | — | T-306 | — | Planned |
 | UC-CMP-004 | Feature to PR | recipe | composite | — | T-232 | uc-cmp-004 | Planned (golden task written; dev.git.pr_create pending) |
 | UC-CMP-005 | Incident recovery | recipe | composite | — | T-125, T-124 | — | Planned |

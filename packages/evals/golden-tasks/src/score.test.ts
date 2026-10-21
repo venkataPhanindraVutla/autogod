@@ -32,7 +32,7 @@ describe('T-015 golden tasks', () => {
       'Search Documents for report.pdf',
       'Find report.pdf under Documents',
     ])
-    expect(task.graph.nodes[0]?.capability).toMatchObject({ id: 'files.search', tier: 0 })
+    expect(task.graph.nodes[0]?.capability).toMatchObject({ id: 'files.search.query', tier: 0 })
     const score = scoreGoldenTask(task, readJson(path.join(runsDir, 'sample-search.json')))
     expect(score.passed).toBe(true)
     expect(score.failures).toEqual([])

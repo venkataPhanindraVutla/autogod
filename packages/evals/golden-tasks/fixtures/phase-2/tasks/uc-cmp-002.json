@@ -8,14 +8,14 @@
     "Pull receipt emails from the last 30 days, extract the totals, build the sum chart and prepare the accounting email for my approval"
   ],
   "pending_capabilities": [
-    "comms.draft"
+    "comms.message.draft"
   ],
   "graph": {
     "nodes": [
       {
         "id": "find",
         "capability": {
-          "id": "comms.search",
+          "id": "comms.message.search",
           "tier": 0,
           "rungs": [
             "T0"
@@ -39,7 +39,7 @@
       {
         "id": "fetch-a",
         "capability": {
-          "id": "browser.download",
+          "id": "browser.page.download",
           "tier": 1,
           "rungs": [
             "T3"
@@ -51,7 +51,7 @@
               "raise_to": 3
             }
           ],
-          "idempotency_key": "browser.download"
+          "idempotency_key": "browser.page.download"
         },
         "args": {
           "ref": "attachment-link-a",
@@ -73,7 +73,7 @@
       {
         "id": "fetch-b",
         "capability": {
-          "id": "browser.download",
+          "id": "browser.page.download",
           "tier": 1,
           "rungs": [
             "T3"
@@ -85,7 +85,7 @@
               "raise_to": 3
             }
           ],
-          "idempotency_key": "browser.download"
+          "idempotency_key": "browser.page.download"
         },
         "args": {
           "ref": "attachment-link-b",
@@ -322,14 +322,14 @@
       {
         "id": "review",
         "capability": {
-          "id": "comms.draft",
+          "id": "comms.message.draft",
           "tier": 1,
           "rungs": [
             "T0"
           ],
           "dry_run": true,
           "tier_escalation": [],
-          "idempotency_key": "comms.draft"
+          "idempotency_key": "comms.message.draft"
         },
         "args": {
           "to": [
@@ -363,7 +363,7 @@
       {
         "id": "send",
         "capability": {
-          "id": "comms.send",
+          "id": "comms.message.send",
           "tier": 2,
           "rungs": [
             "T0"
@@ -375,7 +375,7 @@
               "raise_to": 3
             }
           ],
-          "idempotency_key": "comms.send"
+          "idempotency_key": "comms.message.send"
         },
         "args": {
           "draft_from": "review",

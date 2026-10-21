@@ -53,12 +53,12 @@ describe('T-121 dev environment', () => {
     expect(envSetTool.dry_run).toBe(true)
   })
 
-  it('dev.runtime keeps the capability contract', () => {
-    expect(runtimeCapability.id).toBe('dev.runtime')
+  it('dev.env.runtime keeps the capability contract', () => {
+    expect(runtimeCapability.id).toBe('dev.env.runtime')
     expect(runtimeCapability.tier).toBe(1)
     expect(runtimeCapability.rungs).toEqual(['T0'])
     expect(runtimeCapability.dry_run).toBe(true)
-    expect(runtimeCapability.idempotency_key).toBe('dev.runtime')
+    expect(runtimeCapability.idempotency_key).toBe('dev.env.runtime')
     expect(runtimeCapability.tier_escalation).toEqual([{ trigger: 'path_outside_root', raise_to: 3 }])
     expect(runtimeTool.dry_run).toBe(true)
   })
@@ -160,7 +160,7 @@ describe('T-121 dev environment', () => {
     await expect(readFile(profile, 'utf8')).rejects.toThrow()
   })
 
-  it('dev.runtime returns E_UNSUPPORTED for nvm', async () => {
+  it('dev.env.runtime returns E_UNSUPPORTED for nvm', async () => {
     const dir = await scratch()
     const fake = recorder()
     const tools = toolsWith(fake.runner)
@@ -174,7 +174,7 @@ describe('T-121 dev environment', () => {
     expect(fake.commands).toEqual([])
   })
 
-  it('dev.runtime dry_run does not invoke the executor', async () => {
+  it('dev.env.runtime dry_run does not invoke the executor', async () => {
     const dir = await scratch()
     const fake = recorder()
     const tools = toolsWith(fake.runner)

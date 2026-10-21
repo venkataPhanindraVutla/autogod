@@ -48,7 +48,7 @@ export const FilesSearchArgsSchema = z
     if (!hasCriterion) {
       ctx.addIssue({
         code: 'custom',
-        message: 'files.search needs a name, content query, or a filter',
+        message: 'files.search.query needs a name, content query, or a filter',
         path: ['path'],
       })
     }
@@ -86,13 +86,13 @@ export const FilesSearchArgsSchema = z
 export type FilesSearchArgs = z.infer<typeof FilesSearchArgsSchema>
 
 export const filesSearchCapability = defineCapability({
-  id: 'files.search',
+  id: 'files.search.query',
   tier: 0,
   rungs: ['T0'],
   // The contract package and this folder resolve the same zod pin through
   // different paths, so tsc treats the two ZodType brands as distinct.
   args: FilesSearchArgsSchema as never,
   dry_run: false,
-  idempotency_key: 'files.search:declared',
+  idempotency_key: 'files.search.query:declared',
   tier_escalation: [{ trigger: 'path_outside_root', raise_to: 3 }],
 })

@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest'
 import { createTaintTracker, MIN_FRAGMENT } from './index.js'
 
 const send = CapabilitySchema.parse({
-  id: 'comms.send',
+  id: 'comms.message.send',
   tier: 2,
   rungs: ['T0'],
   dry_run: true,
-  idempotency_key: 'comms.send:once',
+  idempotency_key: 'comms.message.send:once',
   tier_escalation: [],
 })
 

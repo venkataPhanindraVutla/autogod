@@ -20,7 +20,7 @@ The ledger package still accepts `approver: voice` at tier 3. The demo refuses t
 
 ## High-risk stub blocks for confirmation
 
-`stub.fs_delete` is tier 3. A live call returns `dry_run: true` and does not unlink (`packages/tools/stub/src/stub.test.ts`).
+`stub.fs.delete` is tier 3. A live call returns `dry_run: true` and does not unlink (`packages/tools/stub/src/stub.test.ts`).
 
 `packages/harness/demo/demo.test.ts` test `high-risk stub stops for confirmation` asserts `needs_confirmation`, tier 3, `voiceCanApprove: false`, and `invoke.calls` is empty. The tool is not called without confirmation.
 

@@ -4,13 +4,13 @@
       {
         "id": "runtime",
         "capability": {
-          "id": "dev.runtime",
+          "id": "dev.env.runtime",
           "tier": 1,
           "rungs": [
             "T0"
           ],
           "dry_run": true,
-          "idempotency_key": "dev.runtime",
+          "idempotency_key": "dev.env.runtime",
           "tier_escalation": []
         },
         "args": {

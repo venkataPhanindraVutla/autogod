@@ -106,7 +106,9 @@ export const TierEscalationSchema = z.object({
 })
 export type TierEscalation = z.infer<typeof TierEscalationSchema>
 
-const capabilityId = z.string().regex(/^[a-z][a-z0-9]*(\.[a-z][a-z0-9_]*)+$/)
+/** ADR-0005 amendment 1: domain.area.verb, underscores only inside a segment. */
+export const CAPABILITY_ID_PATTERN = /^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/
+const capabilityId = z.string().regex(CAPABILITY_ID_PATTERN)
 
 export const CapabilitySchema = z
   .object({

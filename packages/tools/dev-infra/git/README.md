@@ -8,6 +8,8 @@ Local git operations for init, branch, stage, commit, and conflict resolution. C
 | `dev.git.commit` | 1 | T0 | `dry_run`, idempotency key, undo resets, unstages, or deletes the branch |
 | `dev.git.push` | 2 | T1 | `dry_run`, idempotency key, no local undo (`a published ref is not undone locally`) |
 | `dev.git.resolve` | 1 | T0 | `dry_run`, idempotency key, undo restores the pre-resolution bytes |
+| `dev.git.pr_create` | 2 | T1 | `dry_run`, idempotency key, no undo (`a pull request is not closed by this tool`) |
+| `dev.git.pr_view` | 0 | T1 | read only |
 
 `git push --force` is assessed with the shell's `assessCommand`. The trigger `git_force_push` raises the tier to 3. `--force-with-lease` is not that trigger. `allowed_tier` cannot lower a tier. A confirmed force push still reaches only the fake boundary.
 
@@ -20,6 +22,20 @@ Register from this package. There is no dev-infra registry in this task:
 ```ts
 import { gitTools } from '@omnis/dev-git'
 ```
+
+## Pull requests (T-126)
+
+`dev.git.pr_create` and `dev.git.pr_view` run `gh` through the same injected runner and the T-120 executor. Tests use a fake runner; no real `gh` is spawned.
+
+- `pr_create` needs `title`, `base`, `head`; `body` is optional; `draft` defaults to true. A non-draft call is the same tier and its preview says `NOT a draft`. `--fill` is never passed.
+- Dry run returns the exact `argv` array (no shell string), the gh environment, and the diff summary from `git diff --numstat base...head` (files, insertions, deletions). It creates nothing. It also reports an existing open PR for head and base.
+- The target is `--repo HOST/OWNER/REPO` from `git remote get-url <remote>`. A `host` argument that differs is `E_DENIED`. The remote url is never returned (it may hold credentials).
+- `gh` missing is `E_UNSUPPORTED`; `gh auth status --hostname <host>` non-zero is `E_DENIED`. gh's own output is not shown. No token is set, read or passed: gh uses its credential store, with `GH_PROMPT_DISABLED=1 GH_PAGER=cat NO_COLOR=1`.
+- Idempotency: the same key replays the first result; a new key first runs `gh pr list --head --base --state open --json url,number` and returns the existing PR without creating a second one. Undo is not available (written reason). `after` is a `gh pr view --json` read-back.
+- `title` and `body` may be built from issue, web or email text. capability-spec has no field to mark an argument as taint-sensitive, so none is declared; the harness taint gate must treat them as tier >= 2 arguments. `pr_view` returns the remote title tagged `untrusted: true, source: tool_output`.
+- The shell policy matches `*`, `?`, `-f` and `/` on the raw command string. For gh commands every token is built here and single-quoted, so those three triggers are approved for gh only (`GH_DATA_POLICY`); the repo-in-roots check still applies.
+
+Acceptance: `dry run creates nothing and shows the full plan`, `failure path: gh missing is E_UNSUPPORTED...`, `failure path: unauthenticated gh is E_DENIED...` (all in `pr.test.ts`); CMP-004 alignment in `phase2-alignment.test.ts`.
 
 ## Safety
 

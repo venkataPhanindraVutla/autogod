@@ -59,7 +59,7 @@ describe('T-008 golden intent fixtures', () => {
     expect(fixture.graph.nodes[0]).toMatchObject({
       id: 'search',
       depends_on: [],
-      capability: { id: 'files.search', tier: 0 },
+      capability: { id: 'files.search.query', tier: 0 },
     })
   })
 
@@ -128,7 +128,7 @@ describe('T-008 golden intent fixtures', () => {
         nodes: [
           {
             id: 'search-report',
-            capability: capability('files.search', 0),
+            capability: capability('files.search.query', 0),
             args: { query: 'report.pdf' },
             depends_on: ['archive'],
           },

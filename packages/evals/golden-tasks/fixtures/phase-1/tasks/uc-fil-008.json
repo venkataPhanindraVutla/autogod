@@ -10,13 +10,13 @@
       {
         "id": "convert-av",
         "capability": {
-          "id": "files.convert_av",
+          "id": "files.convert.av",
           "tier": 1,
           "rungs": [
             "T0"
           ],
           "dry_run": true,
-          "idempotency_key": "files.convert_av",
+          "idempotency_key": "files.convert.av",
           "tier_escalation": [
             {
               "trigger": "path_outside_root",

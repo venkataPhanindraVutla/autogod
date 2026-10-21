@@ -12,11 +12,11 @@
 
 | id | tier | rungs | dry_run | undo | escalation |
 |---|---|---|---|---|---|
-| `files.size_scan` | 0 | T0 | result echoes the call; the capability is read-only | none: read-only size scan has nothing to undo | none |
-| `files.cache_cleanup` | 1 | T0 | required; a dry run does not move files | `trash_<uuid>` journal under `<root>/.omnis-trash`, or a written reason when nothing was moved | `glob_delete` → 3, `path_outside_root` → 3 |
-| `files.dedupe` | 1 | T0 | required; a dry run does not move files | same journal when a previewed selection is applied | `glob_delete` → 3, `path_outside_root` → 3 |
+| `files.storage.size_scan` | 0 | T0 | result echoes the call; the capability is read-only | none: read-only size scan has nothing to undo | none |
+| `files.storage.cache_cleanup` | 1 | T0 | required; a dry run does not move files | `trash_<uuid>` journal under `<root>/.omnis-trash`, or a written reason when nothing was moved | `glob_delete` → 3, `path_outside_root` → 3 |
+| `files.storage.dedupe` | 1 | T0 | required; a dry run does not move files | same journal when a previewed selection is applied | `glob_delete` → 3, `path_outside_root` → 3 |
 
-Idempotency keys: `files.size_scan`, `files.cache_cleanup`, `files.dedupe`.
+Idempotency keys: `files.storage.size_scan`, `files.storage.cache_cleanup`, `files.storage.dedupe`.
 
 `path` is the granted root. `paths` is the allowlist (cleanup) or the removal selection (dedupe). Those names are the policy engine's path keys, so `glob_delete` and `path_outside_root` match without a new trigger.
 

@@ -62,7 +62,7 @@ describe('T-113 storage', () => {
     }
   })
 
-  it('files.size_scan reports folder totals and the largest files', async () => {
+  it('files.storage.size_scan reports folder totals and the largest files', async () => {
     const root = await fixture()
     roots.push(root)
     await mkdir(path.join(root, 'big'), { recursive: true })
@@ -85,7 +85,7 @@ describe('T-113 storage', () => {
     expect(small?.bytes).toBe(10)
   })
 
-  it('files.size_scan returns E_DENIED when the path does not exist', async () => {
+  it('files.storage.size_scan returns E_DENIED when the path does not exist', async () => {
     const root = await fixture()
     roots.push(root)
     const result = await sizeScan.run({ path: path.join(root, 'missing') }, ctx(false))
@@ -94,7 +94,7 @@ describe('T-113 storage', () => {
     expect(result.error?.explanation).toBe('the path does not exist')
   })
 
-  it('files.size_scan returns E_TIMEOUT when the signal is already aborted', async () => {
+  it('files.storage.size_scan returns E_TIMEOUT when the signal is already aborted', async () => {
     const root = await fixture()
     roots.push(root)
     const result = await sizeScan.run({ path: root }, ctx(false, AbortSignal.abort()))
@@ -139,7 +139,7 @@ describe('T-113 storage', () => {
     expect(await exists(path.join(root, 'b.txt'))).toBe(true)
   })
 
-  it('files.cache_cleanup returns E_DENIED for a glob delete and deletes nothing', async () => {
+  it('files.storage.cache_cleanup returns E_DENIED for a glob delete and deletes nothing', async () => {
     const root = await fixture()
     roots.push(root)
     await mkdir(path.join(root, 'Caches'), { recursive: true })
@@ -150,7 +150,7 @@ describe('T-113 storage', () => {
     expect(await exists(path.join(root, 'Caches', 'junk.txt'))).toBe(true)
   })
 
-  it('files.cache_cleanup returns E_DENIED for a path outside the root and deletes nothing', async () => {
+  it('files.storage.cache_cleanup returns E_DENIED for a path outside the root and deletes nothing', async () => {
     const root = await fixture()
     roots.push(root)
     const outside = await fixture()
@@ -171,7 +171,7 @@ describe('T-113 storage', () => {
     expect(await exists(path.join(root, 'Caches', 'link'))).toBe(true)
   })
 
-  it('files.cache_cleanup returns E_PARTIAL when aborted after a removal', async () => {
+  it('files.storage.cache_cleanup returns E_PARTIAL when aborted after a removal', async () => {
     const root = await fixture()
     roots.push(root)
     await mkdir(path.join(root, 'Caches'), { recursive: true })
@@ -226,7 +226,7 @@ describe('T-113 storage', () => {
     expect(await exists(path.join(root, 'b.txt'))).toBe(false)
   })
 
-  it('files.dedupe confirms identity with full BLAKE3 after the size and prefix stages', async () => {
+  it('files.storage.dedupe confirms identity with full BLAKE3 after the size and prefix stages', async () => {
     const root = await fixture()
     roots.push(root)
     const prefix = Buffer.alloc(4096, 7)
@@ -243,7 +243,7 @@ describe('T-113 storage', () => {
     expect(groups).toEqual([])
   })
 
-  it('files.dedupe returns E_DENIED for a path outside the root and deletes nothing', async () => {
+  it('files.storage.dedupe returns E_DENIED for a path outside the root and deletes nothing', async () => {
     const root = await fixture()
     roots.push(root)
     const outside = await fixture()
@@ -263,7 +263,7 @@ describe('T-113 storage', () => {
     expect(await readFile(path.join(outside, 'c.txt'), 'utf8')).toBe(BODY)
   })
 
-  it('files.dedupe returns E_DENIED for a glob delete and deletes nothing', async () => {
+  it('files.storage.dedupe returns E_DENIED for a glob delete and deletes nothing', async () => {
     const root = await fixture()
     roots.push(root)
     await writeFile(path.join(root, 'a.txt'), 'same-bytes')
@@ -274,7 +274,7 @@ describe('T-113 storage', () => {
     expect(await exists(path.join(root, 'a.txt'))).toBe(true)
   })
 
-  it('files.dedupe returns E_TIMEOUT when the signal is already aborted', async () => {
+  it('files.storage.dedupe returns E_TIMEOUT when the signal is already aborted', async () => {
     const root = await fixture()
     roots.push(root)
     const result = await dedupe.run({ path: root }, ctx(false, AbortSignal.abort()))
@@ -306,13 +306,13 @@ describe('T-113 storage', () => {
     expect(sizeScanCapability.rungs).toEqual(['T0'])
     expect(cacheCleanupCapability.tier).toBe(1)
     expect(cacheCleanupCapability.dry_run).toBe(true)
-    expect(cacheCleanupCapability.idempotency_key).toBe('files.cache_cleanup')
+    expect(cacheCleanupCapability.idempotency_key).toBe('files.storage.cache_cleanup')
     expect(cacheCleanupCapability.tier_escalation).toEqual([
       { trigger: 'glob_delete', raise_to: 3 },
       { trigger: 'path_outside_root', raise_to: 3 },
     ])
     expect(dedupeCapability.tier_escalation).toEqual(cacheCleanupCapability.tier_escalation)
-    expect(dedupe.idempotency_key).toBe('files.dedupe')
-    expect(sizeScan.idempotency_key).toBe('files.size_scan')
+    expect(dedupe.idempotency_key).toBe('files.storage.dedupe')
+    expect(sizeScan.idempotency_key).toBe('files.storage.size_scan')
   })
 })

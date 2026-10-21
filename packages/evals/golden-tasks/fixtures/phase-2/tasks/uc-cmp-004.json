@@ -7,9 +7,6 @@
     "Take this feature request end to end: branch, code, tests, commit, push, and a GitHub PR I can review first",
     "Add CSV export to the report page, make the tests pass, and prepare a pull request for me to approve"
   ],
-  "pending_capabilities": [
-    "dev.git.pr_create"
-  ],
   "graph": {
     "nodes": [
       {
@@ -341,7 +338,12 @@
             "T1"
           ],
           "dry_run": true,
-          "tier_escalation": [],
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ],
           "idempotency_key": "dev.git.pr_create"
         },
         "args": {
@@ -373,7 +375,12 @@
             "T1"
           ],
           "dry_run": true,
-          "tier_escalation": [],
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ],
           "idempotency_key": "dev.git.pr_create"
         },
         "args": {

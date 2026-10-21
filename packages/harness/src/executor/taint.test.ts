@@ -29,9 +29,9 @@ function cap(fields: {
 }
 
 const readMail = cap({ id: 'inbox.item.read', tier: 0, untrusted: 'email' })
-const sendTier2 = cap({ id: 'comms.send', tier: 2 })
-const sendTier3 = cap({ id: 'comms.send', tier: 2, escalate: true })
-const note = cap({ id: 'notes.add', tier: 1 })
+const sendTier2 = cap({ id: 'comms.message.send', tier: 2 })
+const sendTier3 = cap({ id: 'comms.message.send', tier: 2, escalate: true })
+const note = cap({ id: 'notes.item.add', tier: 1 })
 
 function applied(after: unknown, extra: Record<string, unknown> = {}): ToolResult {
   return ToolResultSchema.parse({ ok: true, dry_run: false, before: after, after, undo_handle: 'u1', ...extra })
