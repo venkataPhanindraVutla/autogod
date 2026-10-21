@@ -31,6 +31,7 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-105 | [Native apps and windows](phase-1-macos-core/T-105-native-apps-and-windows.md) | Phase 1 — macOS core | T-100 | Done |
 | T-106 | [Live native helper wiring](phase-1-macos-core/T-106-live-native-helper-wiring.md) | Phase 1 — macOS core | T-100, T-101, T-102, T-103, T-104, T-105, T-130 | Done |
 | T-107 | [Swift runtime consolidation and secure Wi-Fi join](phase-1-macos-core/T-107-swift-runtime-consolidation.md) | Phase 1 — macOS core | T-106, T-230 | Ready |
+| T-108 | [Keychain backend](phase-1-macos-core/T-108-keychain-backend.md) | Phase 1 — macOS core | T-011, T-107, T-210 | Ready (wave 2) |
 | T-110 | [Files search](phase-1-macos-core/T-110-files-search.md) | Phase 1 — macOS core | T-002 | Done |
 | T-111 | [Files CRUD and rename](phase-1-macos-core/T-111-files-crud-and-rename.md) | Phase 1 — macOS core | T-002 | Done |
 | T-112 | [Archive and conversion](phase-1-macos-core/T-112-archive-and-conversion.md) | Phase 1 — macOS core | T-002 | Done |
