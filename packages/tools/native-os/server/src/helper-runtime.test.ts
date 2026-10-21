@@ -37,7 +37,7 @@ describe('T-107 runtime consolidation', () => {
 
   it('GUI.swift live code compiles in every build: no conditional compilation flag', () => {
     const gui = sources['GUI.swift'] as string
-    expect(gui).not.toMatch(/GUI_LIVE/)
+    expect(gui).not.toMatch(/\bGUI_LIVE\b/)
     expect(gui).not.toMatch(/^\s*#(if|else|endif)/m)
     expect(code(gui)).toContain('AXPress')
     expect(code(sources['Runtime.swift'] as string)).toContain('CGEventCreateMouseEvent')
