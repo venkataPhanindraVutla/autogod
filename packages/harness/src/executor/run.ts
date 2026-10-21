@@ -17,7 +17,7 @@ import { evaluateGraph, PolicyContextSchema, type PolicyContext } from '../polic
 import { createTaintTracker, type TaintTracker, type UntrustedSource } from '../taint/index.js'
 import { ExecutorError } from './errors.js'
 import { ApprovalSchema, parseGraph, type Check, type TaskGraph, type TaskNode } from './graph.js'
-import type { CheckpointStore } from './store.js'
+import type { CheckpointStore, NeedsHuman } from './store.js'
 
 const NEXT_TIER: Record<Tier, Tier> = { 0: 1, 1: 2, 2: 3, 3: 3 }
 
@@ -76,16 +76,32 @@ export interface PendingConfirmation {
 
 export interface NodeOutcome {
   nodeId: string
-  status: 'succeeded' | 'failed' | 'not_run'
+  status: 'succeeded' | 'failed' | 'not_run' | 'waiting_human'
   rung: Rung | null
   tier: Tier
   undoHandle: string | null
   errorCode: ErrorCode | null
 }
 
+/** Sent over IPC when a node pauses for the user (2FA, CAPTCHA, hardware key, login). */
+export interface HumanWaitEvent {
+  taskId: string
+  nodeId: string
+  reason: NeedsHuman['reason']
+  detail: string
+}
+
+/** The user's answer to a pause. One per wait; drop it from the next call once the node has moved on. */
+export interface HumanSignal {
+  nodeId: string
+  action: 'resume' | 'cancel'
+}
+
 export interface RunResult {
   taskId: string
-  status: 'succeeded' | 'failed' | 'aborted' | 'needs_confirmation'
+  status: 'succeeded' | 'failed' | 'aborted' | 'needs_confirmation' | 'waiting_human'
+  /** Present when status is `waiting_human`. */
+  waiting?: Array<{ nodeId: string; reason: NeedsHuman['reason']; detail: string }>
   outcomes: NodeOutcome[]
   confirmations: PendingConfirmation[]
   notifications: Array<{ nodeId: string; tier: Tier }>
@@ -101,6 +117,10 @@ export interface RunGraphInput {
   approvals?: readonly unknown[]
   replan?: ReplanHook
   signal?: AbortSignal
+  /** The user's resume or cancel for nodes paused in `waiting_human`. */
+  humanSignals?: readonly HumanSignal[]
+  /** Called each time a run returns with a node waiting for the user. */
+  onNeedsHuman?: (event: HumanWaitEvent) => void
   /** Delay before a same-rung retry. Default 0; the caller supplies the backoff. */
   backoffMs?: number
   /** One replacement graph. A failure of that graph does not call the hook again. */
@@ -122,6 +142,7 @@ type NodeFinish =
   | { kind: 'succeeded' }
   | { kind: 'aborted' }
   | { kind: 'needs_confirmation'; tier: Tier; sources?: readonly ConfirmationSource[] }
+  | { kind: 'waiting_human'; needsHuman: NeedsHuman; rung: Rung; tier: Tier }
   | { kind: 'replan'; reason: ReplanReason; errorCode: ErrorCode | null; rung: Rung | null; tier: Tier }
 
 function tierForRung(tier: Tier, rung: Rung): Tier {
@@ -385,6 +406,8 @@ export async function runGraph(input: RunGraphInput): Promise<RunResult> {
       policy: input.policy,
       approvals: input.approvals,
       signal,
+      humanSignals: input.humanSignals ?? [],
+      onNeedsHuman: input.onNeedsHuman,
       backoffMs,
       sleep,
       log,
@@ -447,6 +470,8 @@ interface OnceArgs {
   policy: unknown
   approvals: readonly unknown[] | undefined
   signal: AbortSignal
+  humanSignals: readonly HumanSignal[]
+  onNeedsHuman: ((event: HumanWaitEvent) => void) | undefined
   backoffMs: number
   sleep: (ms: number, signal: AbortSignal) => Promise<void>
   log: Logger
@@ -492,6 +517,38 @@ async function runOnce(args: OnceArgs): Promise<OnceStep> {
       confirmation: confirmationFor(tier, context.tier2Mode),
       targets: decision.targets,
     })
+  }
+
+  // A node paused for the user stays paused until the user answers. No tool runs meanwhile.
+  const waits = args.store.loadWaits(args.taskId)
+  if (waits.length > 0) {
+    if (args.signal.aborted) {
+      args.store.setStatus(args.taskId, 'aborted')
+      return { kind: 'done', result: abortedResult(args.taskId, args.graph, args.store, plans, []) }
+    }
+    const cancelled = waits.filter((wait) =>
+      args.humanSignals.some((item) => item.nodeId === wait.nodeId && item.action === 'cancel'),
+    )
+    if (cancelled.length > 0) {
+      for (const wait of cancelled) {
+        args.store.putNode(args.taskId, {
+          nodeId: wait.nodeId,
+          status: 'failed',
+          rung: null,
+          tier: plans.get(wait.nodeId)?.tier ?? 0,
+          undoHandle: null,
+          errorCode: null,
+        })
+        args.store.clearWait(args.taskId, wait.nodeId)
+      }
+      args.store.setStatus(args.taskId, 'aborted')
+      return { kind: 'done', result: abortedResult(args.taskId, args.graph, args.store, plans, []) }
+    }
+    const unresolved = waits.filter(
+      (wait) => !args.humanSignals.some((item) => item.nodeId === wait.nodeId && item.action === 'resume'),
+    )
+    if (unresolved.length > 0) return { kind: 'done', result: waitingResult(args, plans, unresolved) }
+    for (const wait of waits) args.store.clearWait(args.taskId, wait.nodeId)
   }
 
   const approvals = approvalsOf(args.approvals)
@@ -578,6 +635,31 @@ async function runOnce(args: OnceArgs): Promise<OnceStep> {
       args.store.setStatus(args.taskId, 'aborted')
       return { kind: 'done', result: abortedResult(args.taskId, args.graph, args.store, plans, notifications) }
     }
+    const paused = finished.flatMap((step, index) =>
+      step.kind === 'waiting_human' && ready[index] ? [{ node: ready[index], step }] : [],
+    )
+    if (paused.length > 0) {
+      for (const { node, step } of paused) {
+        args.store.putNode(args.taskId, {
+          nodeId: node.id,
+          status: 'waiting_human',
+          rung: step.rung,
+          tier: step.tier,
+          undoHandle: null,
+          errorCode: null,
+        })
+        args.store.putWait(args.taskId, { nodeId: node.id, ...step.needsHuman })
+      }
+      return {
+        kind: 'done',
+        result: waitingResult(
+          args,
+          plans,
+          paused.map(({ node, step }) => ({ nodeId: node.id, ...step.needsHuman })),
+          notifications,
+        ),
+      }
+    }
     const confirmationIndex = finished.findIndex((step) => step.kind === 'needs_confirmation')
     if (confirmationIndex >= 0) {
       const confirmation = finished[confirmationIndex]
@@ -644,6 +726,28 @@ async function runOnce(args: OnceArgs): Promise<OnceStep> {
       notifications,
       replanCount: 0,
     },
+  }
+}
+
+function waitingResult(
+  args: OnceArgs,
+  plans: Map<string, NodePlan>,
+  waits: ReadonlyArray<{ nodeId: string; reason: NeedsHuman['reason']; detail: string }>,
+  notifications: RunResult['notifications'] = [],
+): RunResult {
+  args.store.setStatus(args.taskId, 'waiting_human')
+  for (const wait of waits) {
+    args.log.info('executor.node.waiting_human', { nodeId: wait.nodeId, reason: wait.reason })
+    args.onNeedsHuman?.({ taskId: args.taskId, ...wait })
+  }
+  return {
+    taskId: args.taskId,
+    status: 'waiting_human',
+    waiting: waits.map((wait) => ({ ...wait })),
+    outcomes: outcomesOf(args.taskId, args.graph, args.store, plans),
+    confirmations: [],
+    notifications,
+    replanCount: 0,
   }
 }
 
@@ -907,6 +1011,10 @@ async function callTool(
     const parsed = ToolResultSchema.safeParse(raw)
     if (!parsed.success) return { kind: 'stopped', finish: replanFinish('invoke_failed', null, rung, tier) }
     registerResult(node, parsed.data, args)
+    // Checked before ok: a wall stops the node whatever else the result says.
+    if (parsed.data.needs_human) {
+      return { kind: 'stopped', finish: { kind: 'waiting_human', needsHuman: parsed.data.needs_human, rung, tier } }
+    }
     return { kind: 'result', result: parsed.data }
   } catch {
     if (args.signal.aborted) return { kind: 'stopped', finish: { kind: 'aborted' } }

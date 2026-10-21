@@ -3,6 +3,7 @@ export type { BrowserDeps, BrowserTools } from './tools.js'
 export {
   clickCapability,
   downloadCapability,
+  extractCapability,
   fillCapability,
   hoverCapability,
   navigateCapability,

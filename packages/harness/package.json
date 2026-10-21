@@ -15,7 +15,8 @@
     "./retriever": "./src/retriever/index.ts",
     "./launcher": "./src/launcher/index.ts",
     "./daemon": "./src/daemon/index.ts",
-    "./agents": "./src/agents/index.ts"
+    "./agents": "./src/agents/index.ts",
+    "./extract": "./src/extract/index.ts"
   },
   "dependencies": {
     "@omnis/capability-spec": "workspace:*",

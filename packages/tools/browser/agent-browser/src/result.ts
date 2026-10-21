@@ -6,6 +6,7 @@ import {
 import { redact, type ToolResultBody } from '../../../../shared/src/index.js'
 import { BrowserDriverError } from './driver.js'
 
+const WEB = { source: 'web_page' } as const
 export const NOT_APPLIED = 'the action was not applied'
 export const DRY_RUN = 'dry run applies nothing'
 export const NO_UNDO_PAGE = 'a page action cannot be rolled back by this tool'
@@ -21,6 +22,24 @@ export function finish(result: ToolResult): ToolResultBody {
     ...result,
     before: redact(result.before),
     after: redact(result.after),
+  })
+}
+
+/** A successful read that hit a wall only the user can pass. */
+export function waiting(
+  after: unknown,
+  needsHuman: NonNullable<ToolResult['needs_human']>,
+  untrusted = false,
+): ToolResultBody {
+  return finish({
+    ok: true,
+    dry_run: false,
+    before: null,
+    after,
+    undo_handle: null,
+    undo_unavailable_reason: READ_ONLY,
+    needs_human: needsHuman,
+    ...(untrusted ? { untrusted: WEB } : {}),
   })
 }
 
@@ -41,8 +60,10 @@ export function done(
   before: unknown,
   after: unknown,
   undoReason: string,
+  untrusted = false,
 ): ToolResultBody {
   return finish({
+    ...(untrusted ? { untrusted: WEB } : {}),
     ok: true,
     dry_run: dryRun,
     before,

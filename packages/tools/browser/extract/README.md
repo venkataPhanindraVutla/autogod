@@ -1,7 +1,5 @@
 # `packages/tools/browser/extract`
 
-**Responsibility:** Readability-based extraction into structured JSON or CSV.
+**Status:** placeholder. Readable-content extraction (`browser.page.extract`) lives in `packages/tools/browser/agent-browser/src/readable.ts`, because it needs the agent browser's page. Structured extraction to JSON/CSV is model work and lives in the harness (`packages/harness/src/extract`). Nothing is built here.
 
 **Owning tasks:** T-202
-
-**Import rules:** see `AGENTS.md` and `.cursor/rules/architecture-boundaries.mdc`.

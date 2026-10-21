@@ -1,12 +1,14 @@
 import { StrictMode, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { shellFixture } from './fixtures/shell'
+import { createMockIpc, shellFixture } from './fixtures/shell'
 import './index.css'
 import { Shell } from './panels/Shell'
 
+const ipc = createMockIpc()
+
 function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>('light')
-  return <Shell fixture={shellFixture} theme={theme} onThemeChange={setTheme} />
+  return <Shell fixture={shellFixture} theme={theme} onThemeChange={setTheme} send={ipc.send} />
 }
 
 const root = document.getElementById('root')
