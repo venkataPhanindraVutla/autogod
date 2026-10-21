@@ -1,0 +1,141 @@
+{
+  "version": 1,
+  "watchdog": {
+    "enabled": true,
+    "command": "omnis-watchdog",
+    "args": [],
+    "timeoutMs": 3000
+  },
+  "servers": [
+    {
+      "id": "native-os",
+      "command": "node",
+      "args": [
+        "--disable-warning=ExperimentalWarning",
+        "--experimental-transform-types",
+        "--import",
+        "./config/ts-register.mjs",
+        "packages/tools/native-os/server/src/server.ts"
+      ],
+      "cwd": "..",
+      "enabled": true,
+      "requiredEnv": [
+        "OMNIS_MACOS_HELPER"
+      ],
+      "env": {}
+    },
+    {
+      "id": "files-media",
+      "command": "node",
+      "args": [
+        "--disable-warning=ExperimentalWarning",
+        "--experimental-transform-types",
+        "--import",
+        "./config/ts-register.mjs",
+        "packages/tools/files-media/server.ts"
+      ],
+      "cwd": "..",
+      "enabled": true,
+      "grantedRoots": [
+        "~/Documents",
+        "~/Downloads",
+        "~/Desktop"
+      ]
+    },
+    {
+      "id": "dev-infra",
+      "command": "node",
+      "args": [
+        "--disable-warning=ExperimentalWarning",
+        "--experimental-transform-types",
+        "--import",
+        "./config/ts-register.mjs",
+        "packages/tools/dev-infra/server.ts"
+      ],
+      "cwd": "..",
+      "enabled": true
+    },
+    {
+      "id": "browser",
+      "command": "node",
+      "args": [
+        "--disable-warning=ExperimentalWarning",
+        "--experimental-transform-types",
+        "--import",
+        "./config/ts-register.mjs",
+        "packages/tools/browser/agent-browser/src/server.ts"
+      ],
+      "cwd": "..",
+      "enabled": true,
+      "requiredEnv": [
+        "OMNIS_CHROMIUM_PATH"
+      ],
+      "grantedRoots": [
+        "~/.omnis/browser"
+      ]
+    },
+    {
+      "id": "comms",
+      "command": "node",
+      "args": [
+        "--disable-warning=ExperimentalWarning",
+        "--experimental-transform-types",
+        "--import",
+        "./config/ts-register.mjs",
+        "packages/tools/comms/gateway/src/server.ts"
+      ],
+      "cwd": "..",
+      "enabled": true
+    },
+    {
+      "id": "docs",
+      "command": "node",
+      "args": [
+        "--disable-warning=ExperimentalWarning",
+        "--experimental-transform-types",
+        "--import",
+        "./config/ts-register.mjs",
+        "packages/tools/docs/server.ts"
+      ],
+      "cwd": "..",
+      "enabled": true,
+      "grantedRoots": [
+        "~/Documents",
+        "~/Downloads",
+        "~/Desktop"
+      ]
+    },
+    {
+      "id": "gui-automation",
+      "command": "node",
+      "args": [
+        "--disable-warning=ExperimentalWarning",
+        "--experimental-transform-types",
+        "--import",
+        "./config/ts-register.mjs",
+        "packages/tools/gui-automation/server.ts"
+      ],
+      "cwd": "..",
+      "enabled": true,
+      "requiredEnv": [
+        "OMNIS_MACOS_HELPER"
+      ],
+      "env": {
+        "OMNIS_GUI_LIVE": "1"
+      }
+    },
+    {
+      "id": "stub",
+      "command": "node",
+      "args": [
+        "--disable-warning=ExperimentalWarning",
+        "--experimental-transform-types",
+        "--import",
+        "./config/ts-register.mjs",
+        "packages/tools/stub/src/server.ts"
+      ],
+      "cwd": "..",
+      "enabled": false
+    }
+  ]
+}
