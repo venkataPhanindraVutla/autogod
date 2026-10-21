@@ -41,7 +41,8 @@ export async function rig(opts: {
   const connector = opts.make(loop.baseUrl, http)
   const providers = createProviderRegistry([opts.provider])
   const tokens = new TokenManager({ store: createMemorySecureStore(), providers })
-  await tokens.saveGrant(opts.provider.id, 'work', { access_token: opts.token, token_type: 'bearer' })
+  const grant = { access_token: opts.token, token_type: 'bearer' }
+  await tokens.saveGrant(opts.provider.id, 'work', opts.provider.token_path ? { [opts.provider.token_path]: grant } : grant)
   const gateway = createGateway({
     connectors: createConnectorRegistry([connector]),
     tokens,

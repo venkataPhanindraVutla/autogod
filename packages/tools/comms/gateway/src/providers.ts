@@ -34,6 +34,8 @@ export const ProviderSchema = z.object({
   client_secret_cred: z.string().min(1).optional(),
   scopes: z.array(z.string().min(1)).min(1),
   scope_separator: z.string().min(1).default(' '),
+  /** Key holding the grant inside the token response, e.g. Slack's `authed_user`. Absent means the top level. */
+  token_path: z.string().regex(/^[a-z_]{1,32}$/).optional(),
   extra_authorization_params: z.record(z.string(), z.string()).default({}),
 })
 export type Provider = z.infer<typeof ProviderSchema>

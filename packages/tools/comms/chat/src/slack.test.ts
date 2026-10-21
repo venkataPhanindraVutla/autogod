@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { ToolResultSchema } from '@omnis/capability-spec'
+import { createMemorySecureStore, createProviderRegistry, TokenManager } from '@omnis/comms-gateway'
 import { createSlackConnector, slackProvider } from './slack.js'
 import { createFakeSlack } from './testing/fake-slack.js'
 import { dry, live, NOW_MS, rig, type Rig } from './testing/setup.js'
@@ -154,6 +155,17 @@ describe('slack: rate limits', () => {
     const out = await r.tool('comms.message.send').run({ ...base, recipients: ['#general'], body: 'x' }, live('t3'))
     expect(out).toMatchObject({ ok: false, error: { code: 'E_TIMEOUT' } })
     expect(r.sleeps).toEqual([2000, 2000])
+  })
+})
+
+describe('slack: token grant', () => {
+  it('reads the user token from authed_user in the OAuth v2 response, and rejects a response without it', async () => {
+    const providers = createProviderRegistry([slackProvider()])
+    const tokens = new TokenManager({ store: createMemorySecureStore(), providers })
+    await tokens.saveGrant('slack', 'work', { ok: true, access_token: 'xoxb-bot', authed_user: { id: 'U1', access_token: 'xoxp-user-token-1', scope: 'chat:write,users:read' } })
+    expect(await tokens.accessToken('slack', 'work')).toBe('xoxp-user-token-1')
+    expect(await tokens.scopes('slack', 'work')).toEqual(['chat:write,users:read'])
+    await expect(tokens.saveGrant('slack', 'other', { ok: true, access_token: 'xoxb-bot' })).rejects.toMatchObject({ code: 'E_UNSUPPORTED' })
   })
 })
 

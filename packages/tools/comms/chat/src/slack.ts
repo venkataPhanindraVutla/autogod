@@ -27,6 +27,7 @@ export function slackProvider(overrides: Partial<ProviderInput> = {}): ProviderI
     client_id: 'set-from-config',
     scopes: [...SLACK_SCOPES],
     scope_separator: ',',
+    token_path: 'authed_user',
     extra_authorization_params: { user_scope: SLACK_SCOPES.join(',') },
     ...overrides,
   }

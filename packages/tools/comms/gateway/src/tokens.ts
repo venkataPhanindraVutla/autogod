@@ -90,7 +90,7 @@ export class TokenManager {
 
   /** Store the result of a code exchange. Used by the authorization flow. */
   async saveGrant(providerId: string, account: string, rawGrant: unknown, signal?: AbortSignal): Promise<void> {
-    const bundle = this.bundleFromGrant(rawGrant, undefined)
+    const bundle = this.bundleFromGrant(this.unwrap(providerId, rawGrant), undefined)
     await this.store.set(this.key(providerId, account), JSON.stringify(bundle), signal)
     this.logger?.info('gateway.tokens.stored', { provider: providerId, account })
   }
@@ -151,7 +151,7 @@ export class TokenManager {
       throw error
     }
     // Providers may rotate the refresh token; if they do not, keep the old one.
-    const next = this.bundleFromGrant(grant, bundle)
+    const next = this.bundleFromGrant(this.unwrap(providerId, grant), bundle)
     await this.store.set(this.key(providerId, account), JSON.stringify(next), signal)
     this.logger?.info('gateway.tokens.refreshed', { provider: providerId, account })
     return next.access_token
@@ -192,6 +192,15 @@ export class TokenManager {
       throw new GatewayError('E_DENIED', `token endpoint refused the request (${label})`)
     }
     return json
+  }
+
+  /** Providers such as Slack nest the user grant under a key; that grant has no token_type, which is bearer by definition there. */
+  private unwrap(providerId: string, raw: unknown): unknown {
+    const path = this.providers.get(providerId).token_path
+    if (!path) return raw
+    const inner = (raw as Record<string, unknown> | null)?.[path]
+    if (typeof inner !== 'object' || inner === null) return null
+    return { token_type: 'bearer', ...(inner as Record<string, unknown>) }
   }
 
   private bundleFromGrant(raw: unknown, previous: Bundle | undefined): Bundle {
