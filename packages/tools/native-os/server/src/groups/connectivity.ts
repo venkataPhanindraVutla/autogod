@@ -1346,9 +1346,12 @@ export function createConnectivityTools(deps?: ConnectivityDeps): ConnectivityTo
   return { wifi, bluetooth, hotspot, airplane, input, eject, all: [wifi, bluetooth, hotspot, airplane, input, eject] }
 }
 
-/**
- * Left empty on purpose. `registry.test.ts` is integrator-owned and still
- * expects no capabilities. The integrator adds one `server.add` per tool
- * from `createConnectivityTools`.
- */
-export function register(_server: NativeOsServer): void {}
+export function register(server: NativeOsServer, deps?: ConnectivityDeps): void {
+  const tools = createConnectivityTools(deps)
+  server.add(tools.wifi)
+  server.add(tools.bluetooth)
+  server.add(tools.hotspot)
+  server.add(tools.airplane)
+  server.add(tools.input)
+  server.add(tools.eject)
+}
