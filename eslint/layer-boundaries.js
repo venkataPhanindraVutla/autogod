@@ -14,6 +14,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SPECIFIERS = [
   ['@omnis/harness/src/ipc', 'packages/harness/src/ipc'],
   ['@omnis/harness/ipc', 'packages/harness/src/ipc'],
+  ['@omnis/harness/taint', 'packages/harness/src/taint'],
+  ['@omnis/harness/policy', 'packages/harness/src/policy'],
+  ['@omnis/harness/executor', 'packages/harness/src/executor'],
   ['@omnis/capability-spec', 'packages/capability-spec'],
   ['@omnis/shared', 'packages/shared'],
   ['@omnis/harness', 'packages/harness'],
@@ -29,7 +32,11 @@ const POLICED = new Set([
   'capability-spec',
   'shared',
   'apps',
+  'evals',
 ])
+
+/** The harness public entry points evals may measure (T-232). Nothing deeper. */
+const EVALS_HARNESS = /^packages\/harness\/src\/(taint|policy|executor)(\/index(\.[cm]?[jt]s)?)?$/
 
 function toPosix(value) {
   return value.split(path.sep).join('/')
@@ -169,6 +176,16 @@ export function boundaryViolation(fromRel, specifier) {
     if (to.kind === 'evals') return 'harness does not import evals'
     if (to.kind === 'services') return 'harness does not import services'
     return `harness cannot import ${to.kind}`
+  }
+
+  if (from.kind === 'evals') {
+    if (to.kind === 'capability-spec' || to.kind === 'shared' || to.kind === 'evals') return null
+    if (to.kind === 'harness') {
+      if (EVALS_HARNESS.test(target.rel.replace(/\/+$/, ''))) return null
+      return 'evals may import only the harness taint, policy and executor entry points'
+    }
+    if (to.kind === 'tools') return 'evals never import tools; read tool source as text'
+    return `evals cannot import ${to.kind}`
   }
 
   if (from.kind === 'apps') {

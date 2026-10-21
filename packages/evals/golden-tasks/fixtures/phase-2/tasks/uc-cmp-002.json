@@ -8,16 +8,7 @@
     "Pull receipt emails from the last 30 days, extract the totals, build the sum chart and prepare the accounting email for my approval"
   ],
   "pending_capabilities": [
-    "comms.search",
-    "browser.download",
-    "docs.pdf.extract_text",
-    "docs.xlsx.write",
-    "docs.xlsx.formula",
-    "docs.xlsx.recalc",
-    "docs.xlsx.chart",
-    "docs.pdf.organize",
-    "comms.draft",
-    "comms.send"
+    "comms.draft"
   ],
   "graph": {
     "nodes": [
@@ -54,16 +45,19 @@
             "T3"
           ],
           "dry_run": true,
-          "tier_escalation": [],
+          "tier_escalation": [
+            {
+              "trigger": "payment_or_purchase",
+              "raise_to": 3
+            }
+          ],
           "idempotency_key": "browser.download"
         },
         "args": {
-          "dest": "/tmp/work/receipts/a",
-          "roots": [
-            "/tmp/work"
-          ],
-          "match": "*.pdf",
-          "from_messages": "find"
+          "ref": "attachment-link-a",
+          "page_url": "https://mail.example.test/inbox",
+          "action_label": "Download attachment",
+          "directory": "/tmp/work/receipts/a"
         },
         "depends_on": [
           "find"
@@ -85,17 +79,19 @@
             "T3"
           ],
           "dry_run": true,
-          "tier_escalation": [],
+          "tier_escalation": [
+            {
+              "trigger": "payment_or_purchase",
+              "raise_to": 3
+            }
+          ],
           "idempotency_key": "browser.download"
         },
         "args": {
-          "dest": "/tmp/work/receipts/b",
-          "roots": [
-            "/tmp/work"
-          ],
-          "match": "*.pdf",
-          "from_messages": "find",
-          "batch": "second half"
+          "ref": "attachment-link-b",
+          "page_url": "https://mail.example.test/inbox",
+          "action_label": "Download attachment",
+          "directory": "/tmp/work/receipts/b"
         },
         "depends_on": [
           "find"

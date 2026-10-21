@@ -8,9 +8,7 @@
     "Add CSV export to the report page, make the tests pass, and prepare a pull request for me to approve"
   ],
   "pending_capabilities": [
-    "browser.navigate",
-    "browser.fill",
-    "browser.click"
+    "dev.git.pr_create"
   ],
   "graph": {
     "nodes": [
@@ -335,89 +333,68 @@
         "rollback": "the remote update is not undone automatically"
       },
       {
-        "id": "open-pr",
+        "id": "pr-preview",
         "capability": {
-          "id": "browser.navigate",
-          "tier": 1,
+          "id": "dev.git.pr_create",
+          "tier": 2,
           "rungs": [
-            "T3"
+            "T1"
           ],
           "dry_run": true,
           "tier_escalation": [],
-          "idempotency_key": "browser.navigate"
+          "idempotency_key": "dev.git.pr_create"
         },
         "args": {
-          "url": "https://github.com/example-org/example-repo/compare/feat/csv-export"
+          "path": "/tmp/work/repo",
+          "remote": "origin",
+          "head": "feat/csv-export",
+          "base": "main",
+          "title": "Add CSV export",
+          "body_from": "retest",
+          "dry_run": true
         },
         "depends_on": [
           "push"
         ],
-        "risk_tier": 1,
-        "rung_preference": "T3",
+        "risk_tier": 2,
+        "rung_preference": "T1",
         "postcondition": {
-          "field": "loaded",
+          "field": "planned",
           "equals": true
         },
-        "rollback": "read only, nothing to undo"
-      },
-      {
-        "id": "pr-preview",
-        "capability": {
-          "id": "browser.fill",
-          "tier": 1,
-          "rungs": [
-            "T3"
-          ],
-          "dry_run": true,
-          "tier_escalation": [],
-          "idempotency_key": "browser.fill"
-        },
-        "args": {
-          "ref": "pr-body",
-          "value_from": "retest",
-          "page_url": "https://github.com/example-org/example-repo/compare/feat/csv-export",
-          "field_purpose": "pull request description",
-          "dry_run": true
-        },
-        "depends_on": [
-          "open-pr"
-        ],
-        "risk_tier": 1,
-        "rung_preference": "T3",
-        "postcondition": {
-          "field": "filled",
-          "equals": true
-        },
-        "rollback": "the draft form is discarded"
+        "rollback": "nothing was created"
       },
       {
         "id": "pr-submit",
         "capability": {
-          "id": "browser.click",
-          "tier": 1,
+          "id": "dev.git.pr_create",
+          "tier": 2,
           "rungs": [
-            "T3"
+            "T1"
           ],
           "dry_run": true,
           "tier_escalation": [],
-          "idempotency_key": "browser.click"
+          "idempotency_key": "dev.git.pr_create"
         },
         "args": {
-          "ref": "create-pull-request",
-          "page_url": "https://github.com/example-org/example-repo/compare/feat/csv-export",
-          "action_label": "Create pull request"
+          "path": "/tmp/work/repo",
+          "remote": "origin",
+          "head": "feat/csv-export",
+          "base": "main",
+          "title": "Add CSV export",
+          "body_from": "retest"
         },
         "depends_on": [
           "pr-preview"
         ],
-        "risk_tier": 1,
-        "rung_preference": "T3",
+        "risk_tier": 2,
+        "rung_preference": "T1",
         "precondition": {
           "field": "review_approved",
           "equals": true
         },
         "postcondition": {
-          "field": "submitted",
+          "field": "created",
           "equals": true
         },
         "rollback": "close the pull request"

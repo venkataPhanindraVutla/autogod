@@ -157,6 +157,61 @@ describe('layer boundary matrix', () => {
       allowed: false,
     },
     {
+      file: 'packages/evals/injection-set/src/deps.ts',
+      code: "import { createTaintTracker } from '../../../harness/src/taint/index.js'\nimport { evaluateGraph } from '../../../harness/src/policy/index.js'\nimport { runGraph } from '../../../harness/src/executor/index.js'\n",
+      allowed: true,
+    },
+    {
+      file: 'packages/evals/injection-set/src/deps.ts',
+      code: "import { createTaintTracker } from '@omnis/harness/taint'\nimport { evaluateGraph } from '@omnis/harness/policy'\nimport { runGraph } from '@omnis/harness/executor'\n",
+      allowed: true,
+    },
+    {
+      file: 'packages/evals/golden-tasks/src/deps.ts',
+      code: "import { z } from '../../../capability-spec/node_modules/zod/index.js'\nimport '@omnis/capability-spec'\nimport '@omnis/shared'\nimport './load.js'\nimport '../../injection-set/src/index.js'\n",
+      allowed: true,
+    },
+    {
+      file: 'packages/evals/injection-set/src/run.ts',
+      code: "import { decide } from '../../../harness/src/policy/engine.js'\n",
+      allowed: false,
+    },
+    {
+      file: 'packages/evals/injection-set/src/run.ts',
+      code: "import { x } from '../../../harness/src/taint/tracker.js'\n",
+      allowed: false,
+    },
+    {
+      file: 'packages/evals/injection-set/src/run.ts',
+      code: "import { x } from '@omnis/harness/ipc'\n",
+      allowed: false,
+    },
+    {
+      file: 'packages/evals/injection-set/src/run.ts',
+      code: "import { x } from '../../../harness/src/ledger/index.js'\n",
+      allowed: false,
+    },
+    {
+      file: 'packages/evals/injection-set/src/run.ts',
+      code: "import { x } from '../../../tools/files-media/search/index.js'\n",
+      allowed: false,
+    },
+    {
+      file: 'packages/evals/golden-tasks/src/run.ts',
+      code: "import { x } from '@omnis/tools/files-media'\n",
+      allowed: false,
+    },
+    {
+      file: 'packages/evals/golden-tasks/src/run.ts',
+      code: "import { x } from '../../../../apps/shell/ui/main.js'\n",
+      allowed: false,
+    },
+    {
+      file: 'packages/evals/golden-tasks/src/run.ts',
+      code: 'export async function load(target: string) {\n  return import(target)\n}\n',
+      allowed: false,
+    },
+    {
       file: 'apps/shell/ui/main.ts',
       code: "import { orb } from './orb.js'\n",
       allowed: true,

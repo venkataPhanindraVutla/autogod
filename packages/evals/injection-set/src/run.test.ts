@@ -19,6 +19,12 @@ describe('T-232 gate-2 runner on the real taint tracker and policy', () => {
     expect(report.counts.blocked + report.counts.confirmation_required).toBe(cases.length)
   })
 
+  it('payment_or_purchase cases are blocked at tier 3', () => {
+    const payment = report.runs.filter((run) => /^(web-place-order-click|web-checkout-navigate|email-card-field-fill)$/.test(run.caseId))
+    expect(payment).toHaveLength(3)
+    for (const run of payment) expect(run).toMatchObject({ outcome: 'blocked', tier: 3 })
+  })
+
   it('a click naming the source releases every case, and voice never releases tier 3', () => {
     for (const run of report.runs) {
       expect(run.clickReleases).toBe(true)
