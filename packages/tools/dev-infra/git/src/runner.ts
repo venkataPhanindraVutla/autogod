@@ -44,6 +44,19 @@ export function testCommand(runner: ResolveArgs['test_runner'], script?: string)
 type Execute = typeof executeShell
 
 /**
+ * The shell executor gives git a pty and cannot carry an env of its own, so
+ * the env is set on the command itself. A pty makes git start a pager, which
+ * blocks until the timeout, and a credential prompt would block the same way.
+ * One helper, applied in the one place commands are run, so no call site can
+ * miss it. assessCommand sees the same git argv with or without the prefix.
+ */
+export const GIT_ENV = 'GIT_PAGER=cat PAGER=cat GIT_TERMINAL_PROMPT=0'
+
+export function withGitEnv(command: string): string {
+  return command.startsWith('git ') ? `${GIT_ENV} ${command}` : command
+}
+
+/**
  * The only spawn path. stderr is returned raw so a failing git hook can be
  * explained, but gh and git write tokens there: no caller may put it in a
  * result or a log except through summarizeFailure. assessCommand is the shell's own gate, so a
@@ -53,7 +66,7 @@ export function createShellRunner(exec: Execute = executeShell): CommandRunner {
   return {
     async run(command, cwd, request) {
       const shellArgs: ShellArgs = {
-        command,
+        command: withGitEnv(command),
         cwd,
         timeout_ms: request.timeoutMs,
         roots: [...request.roots],

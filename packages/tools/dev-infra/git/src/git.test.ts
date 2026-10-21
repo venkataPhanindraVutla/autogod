@@ -8,6 +8,7 @@ import { cloneCapability, commitCapability, pushCapability, resolveCapability } 
 import { executeClone } from './clone.js'
 import { executeCommit } from './commit.js'
 import { undoGit } from './journal.js'
+import type { ToolResult } from '../../../../capability-spec/src/index.js'
 import { executePush } from './push.js'
 import {
   COMMIT_REJECTED,
@@ -21,7 +22,7 @@ import {
 } from './result.js'
 import { executeResolve } from './resolve.js'
 import type { GitRemote, GitRemoteRequest } from './remote.js'
-import { createShellRunner, type CommandRunner } from './runner.js'
+import { GIT_ENV, createShellRunner, type CommandRunner } from './runner.js'
 import { parseClone, parseCommit, parsePush, parseResolve } from './schema.js'
 import { createGitTools } from './tools.js'
 
@@ -429,14 +430,66 @@ describe('dev.git.resolve', () => {
   })
 })
 
-const IDENTITY_ENV = ['HOME', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'EMAIL', 'GIT_PAGER']
+describe('git runner environment', () => {
+  it('every git call runs with the pager and credential prompts off', async () => {
+    const root = scratch()
+    const repo = path.join(root, 'repo')
+    mkdirSync(repo)
+    gitDir(repo)
+    writeFileSync(path.join(repo, 'notes.txt'), 'hello\n')
+    writeFileSync(path.join(repo, 'app.js'), '<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> feature\n')
+    const seen: string[] = []
+    // A pty-like executor stand-in: records exactly what would reach the shell.
+    const exec = async (args: { command: string }): Promise<ToolResult> => {
+      seen.push(args.command)
+      const stdout = args.command.includes('config user.name')
+        ? 'Ada\n'
+        : args.command.includes('config user.email')
+          ? 'ada@example.test\n'
+          : args.command.includes('diff --cached')
+            ? 'notes.txt\n'
+            : args.command.includes('rev-parse --abbrev-ref')
+              ? 'main\n'
+              : ''
+      return {
+        ok: true,
+        dry_run: false,
+        before: null,
+        after: { stdout, stderr: '', exit_code: 0 },
+        undo_handle: null,
+        undo_unavailable_reason: 'a shell command has no general undo',
+      }
+    }
+    const runner = createShellRunner(exec as never)
+    const base = { repo, roots: [root] }
+    await executeCommit(parseCommit({ action: 'status', ...base }), ctx('env-status'), { runner })
+    await executeCommit(parseCommit({ action: 'branch', ...base, name: 'topic' }), ctx('env-branch'), { runner })
+    await executeCommit(parseCommit({ action: 'stage', ...base, paths: ['notes.txt'] }), ctx('env-stage'), { runner })
+    await executeCommit(parseCommit({ action: 'commit', ...base, message: 'add notes' }), ctx('env-commit'), { runner })
+    await executeResolve(
+      parseResolve({ ...base, paths: ['app.js'], rule: 'theirs', test_runner: 'pnpm', finalize: true }),
+      ctx('env-resolve'),
+      { runner },
+    )
+    const gitCalls = seen.filter((command) => command.includes('git '))
+    expect(gitCalls.length).toBeGreaterThanOrEqual(10)
+    for (const command of gitCalls) expect(command.startsWith(`${GIT_ENV} git `)).toBe(true)
+    expect(GIT_ENV).toContain('GIT_PAGER=cat')
+    expect(GIT_ENV).toContain('PAGER=cat')
+    expect(GIT_ENV).toContain('GIT_TERMINAL_PROMPT=0')
+    // Non-git commands such as the test runner are left alone.
+    expect(seen.some((command) => command === 'pnpm test')).toBe(true)
+  })
+})
+
+const IDENTITY_ENV = ['HOME', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'EMAIL']
 
 /**
  * Real git in a temp repo. HOME and the global config point at an empty temp
  * location so the host's identity, hooks path and config cannot leak in. The
  * identity, when a test wants one, goes in the temp repo's LOCAL config only.
  */
-describe.skipIf(process.platform !== 'darwin')('dev.git.commit with real git', () => {
+describe.skipIf(process.platform !== 'darwin')('dev.git.commit with real git', { timeout: 20_000 }, () => {
   const saved = new Map<string, string | undefined>()
 
   beforeEach(() => {
@@ -445,8 +498,6 @@ describe.skipIf(process.platform !== 'darwin')('dev.git.commit with real git', (
     process.env.HOME = home
     process.env.GIT_CONFIG_GLOBAL = path.join(home, 'gitconfig')
     process.env.GIT_CONFIG_NOSYSTEM = '1'
-    // The shell executor gives git a pty, and git starts a pager on a tty.
-    process.env.GIT_PAGER = 'cat'
     for (const key of ['GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'EMAIL']) {
       delete process.env[key]
     }
