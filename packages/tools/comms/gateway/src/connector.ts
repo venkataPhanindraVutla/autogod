@@ -1,6 +1,9 @@
 import { z } from 'zod'
 import { GatewayError } from './errors.js'
+import type { PresenceRequest, PresenceState } from './presence.js'
 import { AccountSchema } from './providers.js'
+
+export type Account = z.infer<typeof AccountSchema>
 
 const Label = z.string().min(1).max(128)
 
@@ -10,6 +13,8 @@ export const SendRequestSchema = z.object({
   subject: z.string().max(998).optional(),
   body: z.string().min(1).max(200_000),
   thread_id: z.string().min(1).max(256).optional(),
+  /** Set by the send journal so a connector can tag the message and `findByClientId` can find it after a crash. */
+  client_id: z.string().min(1).max(128).optional(),
 })
 export const SearchRequestSchema = z.object({
   account: AccountSchema,
@@ -43,6 +48,16 @@ export interface SearchHit {
   from?: string
   snippet?: string
   thread_id?: string
+}
+/** A recipient after a read-only lookup, shown on the confirm sheet. */
+export interface ResolvedTarget {
+  /** The recipient string as given. */
+  input: string
+  id: string
+  display_name: string
+  workspace: string
+  /** Slack Connect channel, guest, or another tenant: raises send to tier 3. */
+  external: boolean
 }
 export interface ConnectorStatus {
   connected: boolean
@@ -79,6 +94,15 @@ export interface Connector {
   label(request: LabelRequest, ctx: ConnectorContext): Promise<{ before: string[]; after: string[] }>
   react(request: ReactRequest, ctx: ConnectorContext): Promise<{ applied: boolean }>
   status(request: StatusRequest, ctx: ConnectorContext): Promise<ConnectorStatus>
+  /** Origin tag for search results (`untrusted.source`). Absent means the gateway default. */
+  readonly untrustedSource?: 'email' | 'chat' | 'web_page' | 'document' | 'tool_output'
+  /** Read-only lookup of recipients (names to ids, display name, workspace, external flag). */
+  resolveTargets?(request: { account: Account; recipients: string[] }, ctx: ConnectorContext): Promise<ResolvedTarget[]>
+  /** Finds a message this connector sent earlier with the given client id, or null. */
+  findByClientId?(req: { account: Account; client_id: string }, ctx: ConnectorContext): Promise<{ id: string } | null>
+  /** Current user status, read before a change so it can be restored. */
+  getPresence?(request: { account: Account }, ctx: ConnectorContext): Promise<PresenceState>
+  setPresence?(request: PresenceRequest, ctx: ConnectorContext): Promise<void>
 }
 
 export interface ConnectorRegistry {

@@ -15,6 +15,7 @@ import {
   type ReactRequest,
 } from './connector.js'
 import { GatewayError, isAbortError } from './errors.js'
+import { createPresenceCapability } from './presence.js'
 import { newExternalRecipients, type RecipientContext } from './recipients.js'
 import type { TokenManager } from './tokens.js'
 
@@ -23,6 +24,8 @@ export interface GatewayDeps {
   tokens: TokenManager
   recipientContext: () => RecipientContext
   logger?: Logger
+  /** Epoch ms; injected so tests can control status expiry. */
+  now?: () => number
 }
 
 const ConnectorIdSchema = z.object({ connector: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/) })
@@ -138,14 +141,20 @@ export function createGateway(deps: GatewayDeps): Gateway {
       const { connector: connectorId, ...request } = sendArgs.parse(raw)
       return mutation('comms.message.send', connectorId, ctx, raw, async () => {
         const connector = deps.connectors.get(connectorId)
-        const external = newExternalRecipients(request.recipients, deps.recipientContext())
+        // A chat connector resolves names to ids and knows guests and other tenants; its answer replaces the domain heuristic.
+        const targets = connector.resolveTargets
+          ? await connector.resolveTargets({ account: request.account, recipients: request.recipients }, connectorContext(connector, request.account, ctx))
+          : null
+        const external = targets
+          ? targets.filter((t) => t.external).map((t) => t.input)
+          : newExternalRecipients(request.recipients, deps.recipientContext())
         if (ctx.dryRun) {
           return result({
             ok: true,
             dry_run: true,
             before: null,
             // Exact targets for the confirm sheet; the body is not echoed.
-            after: { recipients: request.recipients, new_external_recipients: external, subject: request.subject ?? null },
+            after: { recipients: request.recipients, new_external_recipients: external, subject: request.subject ?? null, ...(targets ? { targets } : {}) },
             undo_handle: null,
             undo_unavailable_reason: 'a sent message cannot be recalled; this is a preview',
           })
@@ -184,6 +193,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
           after: { untrusted: true, items: hits },
           undo_handle: null,
           undo_unavailable_reason: READ_ONLY,
+          ...(connector.untrustedSource ? { untrusted: { source: connector.untrustedSource } } : {}),
         })
       })
     },
@@ -306,7 +316,16 @@ export function createGateway(deps: GatewayDeps): Gateway {
     },
   })
 
-  const tools = [send, search, label, react, status]
+  const presence = createPresenceCapability({
+    connectors: deps.connectors,
+    now: deps.now ?? Date.now,
+    connectorContext,
+    mutation,
+    guarded,
+    result: (r) => result(r),
+  })
+
+  const tools = [send, search, label, react, status, presence.tool]
   for (const tool of tools) {
     // Same check the stub runs: the contract package validates the metadata.
     CapabilitySchema.parse({
@@ -322,6 +341,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
   return {
     tools,
     async undo(handle, signal) {
+      if (presence.handles(handle)) return presence.undo(handle, signal)
       const entry = undoJournal.get(handle)
       if (!entry) return failure(false, 'E_UNSUPPORTED', 'unknown or already-used undo handle')
       return guarded('comms.undo', false, entry.connector, async () => {

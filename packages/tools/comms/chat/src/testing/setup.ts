@@ -1,0 +1,68 @@
+import {
+  createConnectorRegistry,
+  createGateway,
+  createMemorySecureStore,
+  createProviderRegistry,
+  TokenManager,
+  type Connector,
+  type ProviderInput,
+} from '@omnis/comms-gateway'
+import type { ToolDefinition } from '@omnis/shared'
+import type { HttpOptions } from '../http.js'
+import { startLoopback, type Handler, type Loopback } from './loopback.js'
+
+export const NOW_MS = 1_700_000_000_000
+
+export interface Rig {
+  loop: Loopback
+  sleeps: number[]
+  connector: Connector
+  tool(id: string): ToolDefinition
+  undo(handle: string): Promise<{ ok: boolean }>
+  /** Calls the connector directly with a resolved credential, as the gateway would. */
+  ctx(): Promise<Parameters<NonNullable<Connector['findByClientId']>>[1]>
+  close(): Promise<void>
+}
+
+export async function rig(opts: {
+  provider: ProviderInput
+  token: string
+  handler: Handler
+  make(baseUrl: string, http: HttpOptions): Connector
+  maxRetryWaitMs?: number
+}): Promise<Rig> {
+  const loop = await startLoopback(opts.handler)
+  const sleeps: number[] = []
+  const http: HttpOptions = {
+    sleep: async (ms) => void sleeps.push(ms),
+    maxRetryWaitMs: opts.maxRetryWaitMs ?? 30_000,
+    now: () => NOW_MS,
+  }
+  const connector = opts.make(loop.baseUrl, http)
+  const providers = createProviderRegistry([opts.provider])
+  const tokens = new TokenManager({ store: createMemorySecureStore(), providers })
+  await tokens.saveGrant(opts.provider.id, 'work', { access_token: opts.token, token_type: 'bearer' })
+  const gateway = createGateway({
+    connectors: createConnectorRegistry([connector]),
+    tokens,
+    recipientContext: () => ({ orgDomains: [], knownRecipients: [] }),
+    now: () => NOW_MS,
+  })
+  return {
+    loop,
+    sleeps,
+    connector,
+    tool: (id) => gateway.tools.find((t) => t.id === id)!,
+    undo: (handle) => gateway.undo(handle),
+    ctx: async () => ({
+      credentialRef: tokens.credentialRef(opts.provider.id, 'work'),
+      resolve: (text) => tokens.resolve(text),
+      idempotencyKey: undefined,
+      signal: undefined,
+    }),
+    close: () => loop.close(),
+  }
+}
+
+export const live = (key: string) => ({ dryRun: false, idempotencyKey: key, signal: undefined })
+export const dry = { dryRun: true, idempotencyKey: undefined, signal: undefined }
