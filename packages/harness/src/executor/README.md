@@ -30,6 +30,8 @@ Before every tool call (dry-run reads included) a node whose effective tier is 2
 
 Matching (see `taint/fingerprint.ts`): a shared run of at least 8 normalized characters (case, whitespace and zero-width characters folded), or a shared email, URL, host, path, glob/shell token or amount of any length (amounts from 2 digits, compared as numbers). Number arguments are checked too. Not covered: encodings (base64, URL-escaping, translation), paraphrase, and values the planner computes. Unrelated overlap of 8 characters or a common number can over-hold; that fails safe.
 
+Future option: explicit per-argument provenance references in the graph. Text inference stays the backstop for now.
+
 ## Acceptance
 
 | Checkbox | Test |
