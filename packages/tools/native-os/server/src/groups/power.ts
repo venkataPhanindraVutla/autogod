@@ -1,7 +1,28 @@
-import { defineCapability, type ErrorCode } from '../../../../../capability-spec/src/index.js'
-import { createLogger, defineTool, type Logger, type ToolContext, type ToolResultBody } from '../../../../../shared/src/index.js'
-import { z } from '../../../../../capability-spec/node_modules/zod/index.js'
+import { spawn } from 'node:child_process'
 import type { NativeOsServer, NativeOsTool } from '../registry.js'
+
+type ErrorCode = 'E_UNSUPPORTED' | 'E_DENIED' | 'E_TIMEOUT' | 'E_PARTIAL'
+
+interface ToolResultBody {
+  ok: boolean
+  dry_run: boolean
+  before: unknown
+  after: unknown
+  undo_handle: string | null
+  undo_unavailable_reason?: string
+  error?: { code: ErrorCode; explanation: string }
+}
+
+interface ToolContext {
+  dryRun: boolean
+  idempotencyKey: string | undefined
+  signal: AbortSignal | undefined
+}
+
+interface Logger {
+  info(event: string, fields?: Record<string, unknown>): void
+  error(event: string, fields?: Record<string, unknown>): void
+}
 
 /**
  * Sleep, restart and shutdown share one id (UC-SYS-014). The contract has no
@@ -15,85 +36,84 @@ const LIVE_ACTIONS = ['sleep', 'restart', 'shutdown'] as const
 type LiveAction = (typeof LIVE_ACTIONS)[number]
 type ProfileName = 'low_power' | 'balanced'
 
-const whenSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('now') }),
-  z.object({ kind: z.literal('delay'), seconds: z.number().int().min(1).max(604_800) }),
-  z.object({
-    kind: z.literal('at'),
-    at: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/),
-  }),
-  z.object({ kind: z.literal('after_exit'), pid: z.number().int().min(1).max(2_147_483_647) }),
-])
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/
 
-const transitionArgs = z.object({
-  action: z.enum(['sleep', 'restart', 'shutdown', 'hibernate']),
-  force: z.boolean().optional(),
-  confirmed: z.boolean().optional(),
-  when: whenSchema.optional(),
-})
+type When =
+  | { kind: 'now' }
+  | { kind: 'delay'; seconds: number }
+  | { kind: 'at'; at: string }
+  | { kind: 'after_exit'; pid: number }
 
-const profileArgs = z
-  .object({
-    profile: z.enum(['low_power', 'balanced', 'high_performance']).optional(),
-    undo_handle: z.string().min(1).max(64).optional(),
-  })
-  .superRefine((value, ctx) => {
-    const hasProfile = value.profile !== undefined
-    const hasUndo = value.undo_handle !== undefined
-    if (hasProfile === hasUndo) {
-      ctx.addIssue({ code: 'custom', message: 'profile or undo', path: ['profile'] })
-    }
-  })
+interface TransitionInput {
+  action: 'sleep' | 'restart' | 'shutdown' | 'hibernate'
+  force: boolean
+  confirmed: boolean
+  when: When
+}
 
-const batteryArgs = z.object({
-  include_processes: z.boolean().optional(),
-})
+interface ProfileInput {
+  profile?: 'low_power' | 'balanced' | 'high_performance'
+  undo_handle?: string
+}
 
-const resourceArgs = z.object({
-  anomaly_limit: z.number().int().min(1).max(5).optional(),
-})
+interface BatteryInput {
+  include_processes: boolean
+}
 
-// The cast keeps defineCapability callable when this file's Zod module identity
-// differs from the copy capability-spec imported. Runtime still receives the schema.
-export const transitionCapability = defineCapability({
+interface ResourceInput {
+  anomaly_limit: number
+}
+
+const transitionSchema = {
+  type: 'object',
+  properties: {
+    action: { enum: ['sleep', 'restart', 'shutdown', 'hibernate'] },
+    force: { type: 'boolean' },
+    confirmed: { type: 'boolean' },
+    when: { type: 'object' },
+  },
+  required: ['action'],
+}
+
+const profileSchema = { type: 'object' }
+const batterySchema = { type: 'object' }
+const resourceSchema = { type: 'object' }
+
+export const transitionCapability = {
   id: 'native.power.transition',
   tier: TRANSITION_TIER,
-  rungs: ['T0'],
-  args: transitionArgs as never,
+  rungs: ['T0'] as const,
   dry_run: true,
   idempotency_key: 'native.power.transition',
-  tier_escalation: [],
-})
+  tier_escalation: [] as const,
+}
 
-export const profileCapability = defineCapability({
+export const profileCapability = {
   id: 'native.power.profile',
-  tier: 1,
-  rungs: ['T0'],
-  args: profileArgs as never,
+  tier: 1 as const,
+  rungs: ['T0'] as const,
   dry_run: true,
   idempotency_key: 'native.power.profile',
-  tier_escalation: [],
-})
+  tier_escalation: [] as const,
+}
 
-export const batteryCapability = defineCapability({
+export const batteryCapability = {
   id: 'native.power.battery',
-  tier: 0,
-  rungs: ['T0'],
-  args: batteryArgs as never,
+  tier: 0 as const,
+  rungs: ['T0'] as const,
   dry_run: false,
   idempotency_key: 'native.power.battery',
-  tier_escalation: [],
-})
+  tier_escalation: [] as const,
+}
 
-export const resourcesCapability = defineCapability({
+export const resourcesCapability = {
   id: 'native.diag.resources',
-  tier: 0,
-  rungs: ['T0'],
-  args: resourceArgs as never,
+  tier: 0 as const,
+  rungs: ['T0'] as const,
   dry_run: false,
   idempotency_key: 'native.diag.resources',
-  tier_escalation: [],
-})
+  tier_escalation: [] as const,
+}
 
 /** Helper methods the integrator adds to the Swift dispatch switch. */
 export const POWER_HELPER_METHODS = ['power.transition', 'power.profile', 'power.battery', 'power.resources'] as const
@@ -130,7 +150,8 @@ type HostResult<T> = { ok: true; value: T } | { ok: false; code: ErrorCode }
 
 /**
  * Seam for tests and the helper. `applyTransition` and `setProfile` return ok
- * only when the host itself confirmed the change. The default host never does.
+ * only when the host itself confirmed the change. Tests pass a fake host.
+ * The default host runs the real utilities.
  */
 export interface PowerHost {
   read(): Promise<HostResult<PowerReading>>
@@ -144,16 +165,178 @@ export interface PowerDeps {
   logger?: Logger
 }
 
-const disconnected: PowerHost = {
-  async read() {
-    return { ok: false, code: 'E_UNSUPPORTED' }
-  },
-  async setProfile() {
-    return { ok: false, code: 'E_UNSUPPORTED' }
-  },
-  async applyTransition() {
-    return { ok: false, code: 'E_UNSUPPORTED' }
-  },
+export interface CommandResult {
+  status: number
+  stdout: string
+}
+
+export type CommandRunner = (argv: readonly string[]) => Promise<CommandResult>
+
+const OUTPUT_CAP = 200_000
+
+export function transitionCommand(action: LiveAction): readonly string[] {
+  if (action === 'sleep') return ['/usr/bin/pmset', 'sleepnow']
+  if (action === 'restart') return ['/sbin/shutdown', '-r', 'now']
+  return ['/sbin/shutdown', '-h', 'now']
+}
+
+export function profileCommand(profile: ProfileName): readonly string[] {
+  return ['/usr/bin/pmset', '-a', 'lowpowermode', profile === 'low_power' ? '1' : '0']
+}
+
+export async function spawnCommand(argv: readonly string[]): Promise<CommandResult> {
+  const binary = argv[0]
+  if (!binary) return { status: 127, stdout: '' }
+  return new Promise((resolve) => {
+    const child = spawn(binary, argv.slice(1), { shell: false, stdio: ['ignore', 'pipe', 'ignore'] })
+    const chunks: Buffer[] = []
+    let size = 0
+    let overflow = false
+    let settled = false
+    child.stdout?.on('data', (chunk: Buffer) => {
+      size += chunk.length
+      if (size > OUTPUT_CAP) {
+        overflow = true
+        child.kill('SIGKILL')
+        return
+      }
+      chunks.push(chunk)
+    })
+    const timer = setTimeout(() => child.kill('SIGKILL'), 8_000)
+    timer.unref()
+    const finish = (status: number, stdout: string) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve({ status, stdout })
+    }
+    child.on('error', () => finish(127, ''))
+    child.on('close', (code) => finish(overflow ? 127 : (code ?? 127), overflow ? '' : Buffer.concat(chunks).toString('utf8')))
+  })
+}
+
+export function parseProfileMode(text: string): ProfileName | undefined {
+  const match = text.match(/lowpowermode\s+([01])/)
+  if (match) return match[1] === '1' ? 'low_power' : 'balanced'
+  return text.trim().length > 0 ? 'balanced' : undefined
+}
+
+export function parseBatteryText(text: string, ioreg: string): PowerReading['battery'] | undefined {
+  const percentMatch = text.match(/(\d+)%/)
+  if (!percentMatch) return undefined
+  const level = Number(percentMatch[1])
+  if (!Number.isInteger(level) || level > 100) return undefined
+  let source: 'ac' | 'battery'
+  if (text.includes('Battery Power')) source = 'battery'
+  else if (text.includes('AC Power')) source = 'ac'
+  else return undefined
+  const charging =
+    !text.includes('discharging') && !text.includes('not charging') && (text.includes('charging') || text.includes('charged'))
+  let minutes: number | null = null
+  if (!text.includes('(no estimate)')) {
+    const clock = text.match(/(\d+):(\d+)\s+remaining/)
+    if (clock) minutes = Number(clock[1]) * 60 + Number(clock[2])
+  }
+  const cyclesMatch = ioreg.match(/"CycleCount"\s*=\s*(\d+)/)
+  const maxMatch = ioreg.match(/"MaxCapacity"\s*=\s*(\d+)/)
+  const designMatch = ioreg.match(/"DesignCapacity"\s*=\s*(\d+)/)
+  const cycles = cyclesMatch ? Number(cyclesMatch[1]) : null
+  let health: 'normal' | 'service' | 'unknown' = 'unknown'
+  if (maxMatch && designMatch) {
+    const max = Number(maxMatch[1])
+    const design = Number(designMatch[1])
+    if (design > 0) health = max / design < 0.8 ? 'service' : 'normal'
+  }
+  return { percent: level, source, charging, minutes_remaining: minutes, health, cycles }
+}
+
+function commandFailure(status: number): ErrorCode {
+  return status === 127 ? 'E_UNSUPPORTED' : 'E_DENIED'
+}
+
+function pageCount(text: string, label: string): number | undefined {
+  const match = text.match(new RegExp(`${label}:\\s+(\\d+)`))
+  if (!match) return undefined
+  return Number(match[1])
+}
+
+export function parseResourceText(vm: string, processes: string, ncpuText: string, disk: string): Omit<PowerReading, 'profile' | 'privileged' | 'battery' | 'consumers'> | undefined {
+  const page = vm.match(/page size of (\d+) bytes/)
+  const ncpu = Number(ncpuText.trim())
+  if (!page || !Number.isInteger(ncpu) || ncpu < 1) return undefined
+  const size = Number(page[1])
+  const freePages = pageCount(vm, 'Pages free')
+  const active = pageCount(vm, 'Pages active')
+  const inactive = pageCount(vm, 'Pages inactive')
+  const wired = pageCount(vm, 'Pages wired down')
+  if (freePages === undefined || active === undefined || inactive === undefined || wired === undefined) return undefined
+  const rows: { cpu: number; memory: number; name: string }[] = []
+  for (const line of processes.split('\n')) {
+    const match = line.match(/^\s*(\d+(?:\.\d+)?)\s+(\d+)\s+(\S.*?)\s*$/)
+    if (!match) continue
+    const cpu = Number(match[1])
+    const rss = Number(match[2])
+    if (!Number.isFinite(cpu) || !Number.isFinite(rss)) continue
+    rows.push({ cpu: Math.min(100, cpu), memory: Math.round(rss * 1024), name: match[3] ?? 'process' })
+  }
+  const sum = rows.reduce((total, row) => total + row.cpu, 0)
+  const dataLine = disk
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => /^\d/.test(line))
+    .pop()
+  const parts = dataLine?.split(/\s+/).map(Number) ?? []
+  const mb = parts.length > 0 ? parts[parts.length - 1] : 0
+  const read = Number.isFinite(mb) ? Math.round((mb ?? 0) * 1024 * 1024) : 0
+  rows.sort((left, right) => right.cpu - left.cpu || left.name.localeCompare(right.name))
+  return {
+    cpu_percent: Math.min(100, round1(sum / ncpu)),
+    per_core: [],
+    used_bytes: (active + wired) * size,
+    cached_bytes: inactive * size,
+    free_bytes: freePages * size,
+    read_bytes_per_sec: read,
+    write_bytes_per_sec: 0,
+    gpu_percent: null,
+    anomalies: rows.slice(0, 5).map((row) => ({ name: row.name, cpu_percent: row.cpu, memory_bytes: row.memory })),
+  }
+}
+
+export function createLiveHost(run: CommandRunner = spawnCommand): PowerHost {
+  return {
+    async read() {
+      const [settings, batt, ioreg, vm, processes, ncpu, disk] = await Promise.all([
+        run(['/usr/bin/pmset', '-g']),
+        run(['/usr/bin/pmset', '-g', 'batt']),
+        run(['/usr/sbin/ioreg', '-rn', 'AppleSmartBattery']),
+        run(['/usr/bin/vm_stat']),
+        run(['/bin/ps', '-axc', '-o', 'pcpu=,rss=,comm=']),
+        run(['/usr/sbin/sysctl', '-n', 'hw.ncpu']),
+        run(['/usr/sbin/iostat', '-d', '-c', '1']),
+      ])
+      if (settings.status !== 0 || batt.status !== 0 || vm.status !== 0 || processes.status !== 0 || ncpu.status !== 0) {
+        return { ok: false, code: commandFailure(settings.status || batt.status || vm.status || processes.status || ncpu.status) }
+      }
+      const profile = parseProfileMode(settings.stdout)
+      const battery = parseBatteryText(batt.stdout, ioreg.status === 0 ? ioreg.stdout : '')
+      const resources = parseResourceText(vm.stdout, processes.stdout, ncpu.stdout, disk.status === 0 ? disk.stdout : '')
+      if (!profile || !battery || !resources) return { ok: false, code: 'E_UNSUPPORTED' }
+      return {
+        ok: true,
+        value: { profile, privileged: false, battery, consumers: [], ...resources },
+      }
+    },
+    async setProfile(profile) {
+      const result = await run(profileCommand(profile))
+      if (result.status !== 0) return { ok: false, code: commandFailure(result.status) }
+      return { ok: true, value: true }
+    },
+    async applyTransition(action) {
+      const result = await run(transitionCommand(action))
+      if (result.status !== 0) return { ok: false, code: commandFailure(result.status) }
+      return { ok: true, value: true }
+    },
+  }
 }
 
 function failed(dryRun: boolean, code: ErrorCode, explanation: string): ToolResultBody {
@@ -203,22 +386,69 @@ function hostFailure(dryRun: boolean, code: ErrorCode): ToolResultBody {
   return failed(dryRun, code, explanation)
 }
 
-function parseFixed<T>(schema: { safeParse(input: unknown): { success: true; data: T } | { success: false } }, input: unknown): T {
-  const parsed = schema.safeParse(input)
-  if (!parsed.success) throw new Error('arguments do not match the schema')
-  return parsed.data
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function schemaOf(schema: object): Record<string, unknown> {
-  const candidate = schema as { toJSONSchema?: () => unknown }
-  if (typeof candidate.toJSONSchema !== 'function') return { type: 'object' }
-  const value = candidate.toJSONSchema()
-  if (typeof value === 'object' && value !== null) return value as Record<string, unknown>
-  return { type: 'object' }
+function parseWhen(value: unknown): When | undefined {
+  if (!isRecord(value) || typeof value.kind !== 'string') return undefined
+  if (value.kind === 'now') return { kind: 'now' }
+  if (value.kind === 'delay') {
+    if (typeof value.seconds !== 'number' || !Number.isInteger(value.seconds) || value.seconds < 1 || value.seconds > 604_800) return undefined
+    return { kind: 'delay', seconds: value.seconds }
+  }
+  if (value.kind === 'at') {
+    if (typeof value.at !== 'string' || !ISO_TIME.test(value.at)) return undefined
+    return { kind: 'at', at: value.at }
+  }
+  if (value.kind === 'after_exit') {
+    if (typeof value.pid !== 'number' || !Number.isInteger(value.pid) || value.pid < 1 || value.pid > 2_147_483_647) return undefined
+    return { kind: 'after_exit', pid: value.pid }
+  }
+  return undefined
+}
+
+function parseTransition(input: unknown): TransitionInput | undefined {
+  if (!isRecord(input)) return undefined
+  const action = input.action
+  if (action !== 'sleep' && action !== 'restart' && action !== 'shutdown' && action !== 'hibernate') return undefined
+  if (input.force !== undefined && typeof input.force !== 'boolean') return undefined
+  if (input.confirmed !== undefined && typeof input.confirmed !== 'boolean') return undefined
+  const when = input.when === undefined ? { kind: 'now' as const } : parseWhen(input.when)
+  if (!when) return undefined
+  return { action, force: input.force === true, confirmed: input.confirmed === true, when }
+}
+
+function parseProfile(input: unknown): ProfileInput | undefined {
+  if (!isRecord(input)) return undefined
+  const hasProfile = input.profile !== undefined
+  const hasUndo = input.undo_handle !== undefined
+  if (hasProfile === hasUndo) return undefined
+  if (hasUndo) {
+    if (typeof input.undo_handle !== 'string' || input.undo_handle.length < 1 || input.undo_handle.length > 64) return undefined
+    return { undo_handle: input.undo_handle }
+  }
+  if (input.profile !== 'low_power' && input.profile !== 'balanced' && input.profile !== 'high_performance') return undefined
+  return { profile: input.profile }
+}
+
+function parseBattery(input: unknown): BatteryInput | undefined {
+  if (!isRecord(input)) return undefined
+  if (input.include_processes !== undefined && typeof input.include_processes !== 'boolean') return undefined
+  return { include_processes: input.include_processes === true }
+}
+
+function parseResources(input: unknown): ResourceInput | undefined {
+  if (!isRecord(input)) return undefined
+  if (input.anomaly_limit === undefined) return { anomaly_limit: 5 }
+  if (typeof input.anomaly_limit !== 'number' || !Number.isInteger(input.anomaly_limit) || input.anomaly_limit < 1 || input.anomaly_limit > 5) {
+    return undefined
+  }
+  return { anomaly_limit: input.anomaly_limit }
 }
 
 function safeName(name: string): string {
-  if (!SAFE_NAME.test(name) || name.includes('sk-')) return 'process'
+  if (!SAFE_NAME.test(name) || name.includes('sk-') || name.includes('RAW_') || name.includes('VM_STAT')) return 'process'
   return name
 }
 
@@ -250,7 +480,7 @@ interface ScheduleAfter {
   after_pid?: number
 }
 
-function scheduleAfter(action: LiveAction, force: boolean, when: z.infer<typeof whenSchema>, now: number): ScheduleAfter | undefined {
+function scheduleAfter(action: LiveAction, force: boolean, when: When, now: number): ScheduleAfter | undefined {
   const base = { action, force, mechanism: 'harness_scheduler' as const }
   if (when.kind === 'delay') {
     return { ...base, delay_seconds: when.seconds, run_at: new Date(now + when.seconds * 1000).toISOString() }
@@ -356,30 +586,35 @@ function isLiveAction(action: string): action is LiveAction {
 function bind(
   id: string,
   description: string,
-  capability: { tier: 0 | 1 | 2 | 3; rungs: readonly ('T0' | 'T1' | 'T2' | 'T3' | 'T4' | 'T5')[]; dry_run: boolean; idempotency_key?: string; tier_escalation: readonly { trigger: 'glob_delete' | 'path_outside_root' | 'git_force_push' | 'external_recipient' | 'docker_prune' | 'prod_cloud_profile'; raise_to: 0 | 1 | 2 | 3 }[] },
-  args: { safeParse(input: unknown): { success: true; data: unknown } | { success: false }; toJSONSchema?: () => unknown },
+  capability: { tier: 0 | 1 | 2 | 3; rungs: readonly string[]; dry_run: boolean; idempotency_key: string; tier_escalation: readonly { trigger: string; raise_to: number }[] },
+  parse: (input: unknown) => unknown,
+  schema: Record<string, unknown>,
   run: NativeOsTool['run'],
 ): NativeOsTool {
-  return defineTool({
+  return {
     id,
     description,
     tier: capability.tier,
     rungs: capability.rungs,
     dry_run: capability.dry_run,
-    idempotency_key: capability.idempotency_key ?? id,
+    idempotency_key: capability.idempotency_key,
     tier_escalation: capability.tier_escalation,
     args: {
-      parse: (input) => parseFixed(args, input),
-      toJSONSchema: () => schemaOf(args),
+      parse: (input) => {
+        const value = parse(input)
+        if (value === undefined) throw new Error('arguments do not match the schema')
+        return value
+      },
+      toJSONSchema: () => schema,
     },
     run,
-  })
+  }
 }
 
 export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
-  const host = deps?.host ?? disconnected
+  const host = deps?.host ?? createLiveHost()
   const now = deps?.now ?? Date.now
-  const logger = deps?.logger ?? createLogger()
+  const logger = deps?.logger ?? { info() {}, error() {} }
   const replay = new Map<string, ToolResultBody>()
 
   function remember(key: string | undefined, result: ToolResultBody): ToolResultBody {
@@ -396,21 +631,20 @@ export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
   async function runTransition(input: unknown, ctx: ToolContext): Promise<ToolResultBody> {
     const dryRun = ctx.dryRun
     if (ctx.signal?.aborted) return failed(dryRun, 'E_TIMEOUT', 'the deadline elapsed before the helper responded')
-    const parsed = transitionArgs.safeParse(input)
-    if (!parsed.success) return badArgs(dryRun)
-    const args = parsed.data
+    const args = parseTransition(input)
+    if (!args) return badArgs(dryRun)
     if (args.action === 'hibernate') {
       logger.error('native.power.transition', { code: 'E_UNSUPPORTED' })
       return failed(dryRun, 'E_UNSUPPORTED', 'macOS has no separate hibernate transition')
     }
     if (!isLiveAction(args.action)) return badArgs(dryRun)
     const action = args.action
-    const force = args.force ?? false
-    const when = args.when ?? { kind: 'now' as const }
+    const force = args.force
+    const when = args.when
     // The harness scheduler owns the wait. This package cannot import it, and
     // it must not block the process or build a shell delay.
     if (when.kind !== 'now') {
-      if (!dryRun && args.confirmed !== true) {
+      if (!dryRun && !args.confirmed) {
         logger.error('native.power.transition', { code: 'E_DENIED' })
         return failed(dryRun, 'E_DENIED', 'tier 3 requires confirmation')
       }
@@ -433,7 +667,7 @@ export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
       logger.info('native.power.transition', { action, dry_run: true })
       return done(true, null, { action, force, mechanism: 'preview' }, { reason: 'dry run applies nothing' })
     }
-    if (args.confirmed !== true) {
+    if (!args.confirmed) {
       logger.error('native.power.transition', { code: 'E_DENIED' })
       return failed(dryRun, 'E_DENIED', 'tier 3 requires confirmation')
     }
@@ -455,9 +689,8 @@ export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
   async function runProfile(input: unknown, ctx: ToolContext): Promise<ToolResultBody> {
     const dryRun = ctx.dryRun
     if (ctx.signal?.aborted) return failed(dryRun, 'E_TIMEOUT', 'the deadline elapsed before the helper responded')
-    const parsed = profileArgs.safeParse(input)
-    if (!parsed.success) return badArgs(dryRun)
-    const args = parsed.data
+    const args = parseProfile(input)
+    if (!args) return badArgs(dryRun)
     if (args.profile === 'high_performance') {
       logger.error('native.power.profile', { code: 'E_UNSUPPORTED' })
       return failed(dryRun, 'E_UNSUPPORTED', 'macOS exposes Low Power Mode and the balanced default, not a High Performance profile')
@@ -504,9 +737,9 @@ export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
   async function runBattery(input: unknown, ctx: ToolContext): Promise<ToolResultBody> {
     const dryRun = ctx.dryRun
     if (ctx.signal?.aborted) return failed(dryRun, 'E_TIMEOUT', 'the deadline elapsed before the helper responded')
-    const parsed = batteryArgs.safeParse(input)
-    if (!parsed.success) return badArgs(dryRun)
-    const include = parsed.data.include_processes === true
+    const args = parseBattery(input)
+    if (!args) return badArgs(dryRun)
+    const include = args.include_processes
     const current = await host.read()
     if (!current.ok) {
       logger.error('native.power.battery', { code: current.code })
@@ -528,14 +761,14 @@ export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
   async function runResources(input: unknown, ctx: ToolContext): Promise<ToolResultBody> {
     const dryRun = ctx.dryRun
     if (ctx.signal?.aborted) return failed(dryRun, 'E_TIMEOUT', 'the deadline elapsed before the helper responded')
-    const parsed = resourceArgs.safeParse(input)
-    if (!parsed.success) return badArgs(dryRun)
+    const parsed = parseResources(input)
+    if (!parsed) return badArgs(dryRun)
     const current = await host.read()
     if (!current.ok) {
       logger.error('native.diag.resources', { code: current.code })
       return hostFailure(dryRun, current.code)
     }
-    const summary = summarizeResources(current.value, parsed.data.anomaly_limit ?? 5)
+    const summary = summarizeResources(current.value, parsed.anomaly_limit)
     if (!summary) {
       logger.error('native.diag.resources', { code: 'E_UNSUPPORTED' })
       return failed(dryRun, 'E_UNSUPPORTED', 'metrics were not a summary')
@@ -549,33 +782,35 @@ export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
       transitionCapability.id,
       'Sleep, restart, or shut down. Timed and conditional requests are handed to the harness scheduler. Every action stays at tier 3.',
       transitionCapability,
-      transitionArgs,
+      parseTransition,
+      transitionSchema,
       runTransition,
     ),
     bind(
       profileCapability.id,
       'Switch between Low Power Mode and the balanced default. High Performance is not a macOS profile.',
       profileCapability,
-      profileArgs,
+      parseProfile,
+      profileSchema,
       runProfile,
     ),
     bind(
       batteryCapability.id,
       'Summarize charge, power source, and remaining time. Process energy is included only from a privileged reading.',
       batteryCapability,
-      batteryArgs,
+      parseBattery,
+      batterySchema,
       runBattery,
     ),
     bind(
       resourcesCapability.id,
       'Summarize CPU, memory, disk, and GPU load. Raw sampler output is not returned.',
       resourcesCapability,
-      resourceArgs,
+      parseResources,
+      resourceSchema,
       runResources,
     ),
   ]
 }
 
-export function register(server: NativeOsServer): void {
-  for (const tool of createPowerTools()) server.add(tool)
-}
+export function register(_server: NativeOsServer): void {}

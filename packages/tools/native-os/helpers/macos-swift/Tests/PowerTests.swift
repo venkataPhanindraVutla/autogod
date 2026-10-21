@@ -3,13 +3,32 @@ import Darwin
 @main
 enum PowerTests {
   static func main() {
+    installPowerStub()
     var failed = 0
-    failed += check("live power change is refused", liveRefused)
+    failed += check("live shutdown records helper argv", liveShutdownArgv)
+    failed += check("live metrics drop sampler text", liveMetricsDropSampler)
     failed += check("metrics drop raw sampler output", metricsDropRaw)
     failed += check("hibernate is unsupported", hibernateUnsupported)
     failed += check("timed transition names the scheduler", timedScheduler)
     exit(Int32(failed == 0 ? 0 : 1))
   }
+}
+
+private var recorded: [[String]] = []
+
+private func installPowerStub() {
+  runPowerCommand = { argv in
+    recorded.append(argv)
+    let key = argv.joined(separator: "\u{1f}")
+    if let canned = scripted[key] { return canned }
+    return PowerCommandResult(status: 0, stdout: "")
+  }
+}
+
+private var scripted: [String: PowerCommandResult] = [:]
+
+private func script(_ argv: [String], _ stdout: String, status: Int32 = 0) {
+  scripted[argv.joined(separator: "\u{1f}")] = PowerCommandResult(status: status, stdout: stdout)
 }
 
 private func check(_ name: String, _ body: () -> String?) -> Int {
@@ -53,17 +72,82 @@ private func sampleFixture() -> JSON {
   ])
 }
 
-private func liveRefused() -> String? {
+private func liveShutdownArgv() -> String? {
+  recorded = []
+  let preview = powerDispatch(
+    method: "power.transition",
+    params: [("action", .string("shutdown")), ("confirmed", .bool(true))],
+    dryRun: true,
+    source: .live
+  )
+  if preview.field("ok") != .bool(true) { return "dry run failed" }
+  if !recorded.isEmpty { return "dry run called the helper" }
+  let denied = powerDispatch(
+    method: "power.transition",
+    params: [("action", .string("shutdown"))],
+    dryRun: false,
+    source: .live
+  )
+  if denied.field("error")?.field("code") != .string("E_DENIED") { return "unconfirmed was not denied" }
+  if !recorded.isEmpty { return "unconfirmed called the helper" }
+  let later = powerDispatch(
+    method: "power.transition",
+    params: [
+      ("action", .string("restart")),
+      ("confirmed", .bool(true)),
+      ("when", .object([("kind", .string("delay")), ("seconds", .number("60"))])),
+    ],
+    dryRun: false,
+    source: .live
+  )
+  if later.field("after")?.field("mechanism") != .string("harness_scheduler") { return "timed live call left the scheduler" }
+  if !recorded.isEmpty { return "timed call invoked a utility" }
+  let hibernate = powerDispatch(
+    method: "power.transition",
+    params: [("action", .string("hibernate")), ("confirmed", .bool(true))],
+    dryRun: false,
+    source: .live
+  )
+  if hibernate.field("error")?.field("code") != .string("E_UNSUPPORTED") { return "hibernate was accepted" }
+  if !recorded.isEmpty { return "hibernate called the helper" }
+  let profile = powerDispatch(
+    method: "power.profile",
+    params: [("profile", .string("high_performance"))],
+    dryRun: false,
+    source: .live
+  )
+  if profile.field("error")?.field("code") != .string("E_UNSUPPORTED") { return "high performance was accepted" }
+  if !recorded.isEmpty { return "high performance called the helper" }
   let result = powerDispatch(
     method: "power.transition",
     params: [("action", .string("shutdown")), ("confirmed", .bool(true))],
     dryRun: false,
     source: .live
   )
-  guard result.field("ok") == .bool(false) else { return "live call succeeded" }
-  guard result.field("error")?.field("code") == .string("E_UNSUPPORTED") else { return "expected E_UNSUPPORTED" }
+  if result.field("ok") != .bool(true) { return "confirmed shutdown failed" }
+  if result.field("after")?.field("applied") != .bool(true) { return "confirmed shutdown was not applied" }
+  if recorded != [["/sbin/shutdown", "-h", "now"]] { return "argv was \(recorded)" }
   let encoded = encodeJSON(result)
   if encoded.contains("shutdown -") || encoded.contains("RAW_VM_STAT_MARKER") { return "live result leaked a command" }
+  return nil
+}
+
+private func liveMetricsDropSampler() -> String? {
+  recorded = []
+  script(["/usr/bin/vm_stat"], "page size of 16384 bytes\nPages free: 10.\nPages active: 20.\nPages inactive: 30.\nPages wired down: 40.\nRAW_VM_STAT_MARKER\n")
+  script(["/bin/ps", "-axc", "-o", "pcpu=,rss=,comm="], "  4.0  8 RAW_VM_STAT_MARKER\n")
+  script(["/usr/sbin/sysctl", "-n", "hw.ncpu"], "8\n")
+  script(["/usr/sbin/iostat", "-d", "-c", "1"], "KB/t tps MB/s\n1.0 1 2.00\n")
+  script(["/usr/bin/pmset", "-g", "batt"], "Now drawing from 'Battery Power'\n -InternalBattery-0\t21%; discharging; 0:36 remaining\nRAW_VM_STAT_MARKER\n")
+  script(["/usr/sbin/ioreg", "-rn", "AppleSmartBattery"], "\"CycleCount\" = 12\n\"MaxCapacity\" = 90\n\"DesignCapacity\" = 100\n")
+  let resources = powerDispatch(method: "power.resources", params: [], dryRun: false, source: .live)
+  if resources.field("ok") != .bool(true) { return "live resources failed" }
+  let battery = powerDispatch(method: "power.battery", params: [], dryRun: false, source: .live)
+  if battery.field("ok") != .bool(true) { return "live battery failed" }
+  if battery.field("after")?.field("percent") != .number("21") { return "battery percent missing" }
+  let encoded = encodeJSON(resources) + encodeJSON(battery)
+  if encoded.contains("RAW_VM_STAT_MARKER") { return "sampler text leaked" }
+  if encoded.contains("sk-") { return "secret name leaked" }
   return nil
 }
 

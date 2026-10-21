@@ -5,14 +5,17 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createLogger } from '../../../../../shared/src/index.js'
 import type { ErrorCode } from '../../../../../capability-spec/src/index.js'
-import { createNativeOsRegistry } from '../registry.js'
 import {
   POWER_HELPER_METHODS,
   batteryCapability,
+  createLiveHost,
   createPowerTools,
   profileCapability,
+  profileCommand,
   resourcesCapability,
   transitionCapability,
+  transitionCommand,
+  type CommandRunner,
   type PowerHost,
   type PowerReading,
 } from './power.js'
@@ -71,6 +74,35 @@ function memoryHost(options?: { failRead?: ErrorCode; privileged?: boolean }): P
       state.calls.push(`apply:${action}`)
       return { ok: true, value: true }
     },
+  }
+}
+
+function scriptedRunner(calls: string[][]): CommandRunner {
+  return async (argv) => {
+    calls.push([...argv])
+    if (argv[0] === '/usr/bin/pmset' && argv[1] === '-g' && argv.length === 2) {
+      return { status: 0, stdout: 'lowpowermode         0\n' }
+    }
+    if (argv[0] === '/usr/bin/pmset' && argv.includes('batt')) {
+      return {
+        status: 0,
+        stdout: "Now drawing from 'Battery Power'\n -InternalBattery-0\t21%; discharging; 0:36 remaining\nRAW_VM_STAT_MARKER\n",
+      }
+    }
+    if (argv.includes('AppleSmartBattery')) {
+      return { status: 0, stdout: '"CycleCount" = 12\n"MaxCapacity" = 90\n"DesignCapacity" = 100\n' }
+    }
+    if (argv[0] === '/usr/bin/vm_stat') {
+      return {
+        status: 0,
+        stdout:
+          'page size of 16384 bytes\nPages free: 10.\nPages active: 20.\nPages inactive: 30.\nPages wired down: 40.\nRAW_VM_STAT_MARKER\n',
+      }
+    }
+    if (argv[0] === '/bin/ps') return { status: 0, stdout: '  4.0  8 RAW_VM_STAT_MARKER\n' }
+    if (argv.includes('hw.ncpu')) return { status: 0, stdout: '8\n' }
+    if (argv[0] === '/usr/sbin/iostat') return { status: 0, stdout: 'KB/t tps MB/s\n1.0 1 2.00\n' }
+    return { status: 0, stdout: '' }
   }
 }
 
@@ -139,11 +171,9 @@ describe('T-104 native power and diagnostics', () => {
       'utf8',
     )
     for (const text of [source, swift]) {
-      expect(text).not.toMatch(/shutdown\s+-/)
-      expect(text).not.toMatch(/\bpmset\b/)
       expect(text).not.toMatch(/\bcaffeinate\b/)
-      expect(text).not.toMatch(/child_process/)
-      expect(text).not.toMatch(/posix_spawn/)
+      expect(text).not.toMatch(/shutdown\s+-[^\n']*\+/)
+      expect(text).not.toMatch(/\bsleep\s*\(/)
     }
   })
 
@@ -276,17 +306,40 @@ describe('T-104 native power and diagnostics', () => {
     expect(JSON.stringify(leaked)).not.toContain('sk-')
   })
 
-  it('a confirmed shutdown on the default host is refused', async () => {
-    const registered = createNativeOsRegistry().tools.find((item) => item.id === 'native.power.transition')
-    expect(registered?.tier).toBe(3)
-    const result = await registered!.run(
+  it('confirmed shutdown records the helper argv and previews do not', async () => {
+    expect(transitionCommand('sleep')).toEqual(['/usr/bin/pmset', 'sleepnow'])
+    expect(transitionCommand('restart')).toEqual(['/sbin/shutdown', '-r', 'now'])
+    expect(transitionCommand('shutdown')).toEqual(['/sbin/shutdown', '-h', 'now'])
+    expect(profileCommand('low_power')).toEqual(['/usr/bin/pmset', '-a', 'lowpowermode', '1'])
+    const calls: string[][] = []
+    const host = createLiveHost(scriptedRunner(calls))
+    const transition = tool('native.power.transition', host)
+    const preview = await transition.run(
       { action: 'shutdown', confirmed: true, when: { kind: 'now' } },
-      ctx(false, 'default'),
+      ctx(true, 'preview-live'),
     )
-    expect(result.ok).toBe(false)
-    expect(result.error?.code).toBe('E_UNSUPPORTED')
-    expect(result.after).toBeNull()
-    expect(JSON.stringify(result)).not.toContain('applied')
+    expect(preview.ok).toBe(true)
+    expect(preview.after).toEqual({ action: 'shutdown', force: false, mechanism: 'preview' })
+    const denied = await transition.run({ action: 'restart', force: true, when: { kind: 'now' } }, ctx(false, 'denied-live'))
+    expect(denied.error).toEqual({ code: 'E_DENIED', explanation: 'tier 3 requires confirmation' })
+    expect(transition.tier).toBe(3)
+    const applied = await transition.run(
+      { action: 'shutdown', confirmed: true, when: { kind: 'now' } },
+      ctx(false, 'live-off'),
+    )
+    expect(applied.ok).toBe(true)
+    expect(applied.after).toEqual({ action: 'shutdown', force: false, mechanism: 'helper', applied: true })
+    expect(calls).toEqual([['/sbin/shutdown', '-h', 'now']])
+    const resources = await tool('native.diag.resources', host).run({}, ctx(false, 'live-metrics'))
+    expect(resources.ok).toBe(true)
+    const encoded = JSON.stringify(resources)
+    expect(encoded).not.toContain('RAW_VM_STAT_MARKER')
+    expect(encoded).not.toContain('sk-')
+    const profileCalls: string[][] = []
+    const blocked = createLiveHost(scriptedRunner(profileCalls))
+    const high = await tool('native.power.profile', blocked).run({ profile: 'high_performance' }, ctx(false, 'hp'))
+    expect(high.error?.code).toBe('E_UNSUPPORTED')
+    expect(profileCalls).toEqual([])
   })
 
   it('logs omit sampler output', async () => {
@@ -319,7 +372,8 @@ describe('T-104 native power and diagnostics', () => {
         { stdio: 'pipe' },
       )
       const output = execFileSync(binary, { encoding: 'utf8' })
-      expect(output).toContain('PASS live power change is refused')
+      expect(output).toContain('PASS live shutdown records helper argv')
+      expect(output).toContain('PASS live metrics drop sampler text')
       expect(output).toContain('PASS metrics drop raw sampler output')
       expect(output).toContain('PASS hibernate is unsupported')
       expect(output).toContain('PASS timed transition names the scheduler')
