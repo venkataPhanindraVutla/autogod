@@ -4,7 +4,7 @@
 
 **Owning tasks:** T-110
 
-**Capability:** `files.search` · tier 0 · rung T0 · read-only.
+**Capability:** `files.search.query` · tier 0 · rung T0 · read-only.
 
 **Import rules:** see `AGENTS.md` and `.cursor/rules/architecture-boundaries.mdc`.
 

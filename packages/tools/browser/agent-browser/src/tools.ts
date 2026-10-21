@@ -51,17 +51,17 @@ function meta(id: string, tier: 0 | 1 | 2, escalate: boolean): Capability {
 }
 
 /** Navigation carries the trigger on `url`; ref actions on `page_url`, `field_purpose`, `action_label`. */
-export const navigateCapability = meta('browser.navigate', 1, true)
-export const snapshotCapability = meta('browser.snapshot', 0, false)
-export const clickCapability = meta('browser.click', 1, true)
-export const fillCapability = meta('browser.fill', 1, true)
-export const selectCapability = meta('browser.select', 1, true)
-export const hoverCapability = meta('browser.hover', 0, false)
-export const scrollCapability = meta('browser.scroll', 0, false)
+export const navigateCapability = meta('browser.page.navigate', 1, true)
+export const snapshotCapability = meta('browser.page.snapshot', 0, false)
+export const clickCapability = meta('browser.page.click', 1, true)
+export const fillCapability = meta('browser.page.fill', 1, true)
+export const selectCapability = meta('browser.page.select', 1, true)
+export const hoverCapability = meta('browser.page.hover', 0, false)
+export const scrollCapability = meta('browser.page.scroll', 0, false)
 // An upload sends a local file to a third party, so it starts at tier 2.
-export const uploadCapability = meta('browser.upload', 2, true)
-export const downloadCapability = meta('browser.download', 1, true)
-export const screenshotCapability = meta('browser.screenshot', 1, false)
+export const uploadCapability = meta('browser.page.upload', 2, true)
+export const downloadCapability = meta('browser.page.download', 1, true)
+export const screenshotCapability = meta('browser.page.screenshot', 1, false)
 
 export interface BrowserDeps {
   driver: BrowserDriver

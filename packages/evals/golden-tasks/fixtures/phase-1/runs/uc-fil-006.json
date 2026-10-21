@@ -4,14 +4,14 @@
       {
         "id": "convert-doc",
         "capability": {
-          "id": "files.convert_doc",
+          "id": "files.convert.doc",
           "tier": 1,
           "rungs": [
             "T0",
             "T2"
           ],
           "dry_run": true,
-          "idempotency_key": "files.convert_doc",
+          "idempotency_key": "files.convert.doc",
           "tier_escalation": [
             {
               "trigger": "path_outside_root",

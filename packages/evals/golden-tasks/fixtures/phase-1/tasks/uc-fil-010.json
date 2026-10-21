@@ -10,13 +10,13 @@
       {
         "id": "cleanup",
         "capability": {
-          "id": "files.cache_cleanup",
+          "id": "files.storage.cache_cleanup",
           "tier": 1,
           "rungs": [
             "T0"
           ],
           "dry_run": true,
-          "idempotency_key": "files.cache_cleanup",
+          "idempotency_key": "files.storage.cache_cleanup",
           "tier_escalation": [
             {
               "trigger": "glob_delete",

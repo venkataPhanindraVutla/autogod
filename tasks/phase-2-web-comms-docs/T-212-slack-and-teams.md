@@ -3,59 +3,33 @@
 | Field | Value |
 |---|---|
 | Phase | Phase 2 — Web, comms, docs, GUI fallback |
-| Depends on | T-210 |
+| Depends on | T-210, T-018, T-016 |
 | PRD use cases | COM-004, COM-005, COM-006 |
-| Target path | `packages/tools/comms/chat` |
+| Target path | `packages/tools/comms/chat`; one additive file in `packages/tools/comms/gateway` |
 | Size | M |
-| Owner | Cursor (builder) |
-| Reviewer | Claude (architect) |
 
 ## Goal
+Slack (Web API, user token) and Microsoft Teams (Graph) as chat **connectors** behind `comms.message.send/search/react` and `comms.account.status`, plus `comms.presence.set` for the user's status.
 
-Messages, thread replies, reactions and status with expiry.
+## Read first
+`tasks/B10-builder-rules.md`, `packages/tools/comms/gateway`, ADR-0005 amendment 1, `ARCHITECTURE.md` §7.4.
 
-## Context to read first
+## Requirements
+1. **Connectors.** `slack`: `chat.postMessage` (with `thread_ts` for replies), `conversations.history`/`replies`, `search.messages`, `reactions.add/remove`, `users.profile.set`. `teams`: Graph chats and channel messages, replies, `setReaction`/`unsetReaction`, `presence/setUserPreferredPresence` and status message. All `fetch` via the gateway token flow; loopback fakes in tests.
+2. **Targets.** A recipient is a channel or user id resolved from a name through a read-only lookup; the preview shows the resolved display name and workspace. A Slack Connect channel, a guest, or a Teams external tenant counts as `external_recipient` (tier 3).
+3. **Presence.** `comms.presence.set` (tier 1, rung T1) in a new gateway file `presence.ts` with an optional `setPresence` on `Connector`; reads the current status first and returns an undo handle that restores it, including expiry.
+4. **Idempotency.** T-211 (in parallel) adds a gateway send journal that wraps every outbound mutation and passes a `client_id`. Your connectors implement `findByClientId(req: { account: Account; client_id: string }, ctx: ConnectorContext): Promise<{ id: string } | null>`: Slack posts carry the client id in message `metadata` and are found through `conversations.history`; Teams posts carry it in a hidden attribute or the message's `id` mapping. Test the method directly; the end-to-end crash/resume test runs after both merge (integrator).
+5. **Untrusted.** History and search results are tagged `untrusted: { source: 'chat' }`; mrkdwn/HTML stripped; length-capped.
+6. Rate limits: honour `Retry-After` (Slack 429, Graph 429/503) with a bounded wait; beyond the bound return E_TIMEOUT.
+7. Do not edit gateway files other than the new `presence.ts` and one registration line; report anything else you need.
 
-1. `AGENTS.md` (rules that always apply)
-2. `ARCHITECTURE.md`: §2 (layers), §3 (action ladder), §4 (orchestration), §6 (safety)
-3. `.cursor/rules/*.mdc`
-4. `packages/tools/comms/chat/README.md`
-5. `packages/capability-spec` (once T-001 is merged, it is the only contract you may use)
-
-## Deliverables
-
-- Code, tests and an updated `README.md` under `packages/tools/comms/chat`
-- Row for `T-212` moved to Done in `tasks/STATUS.md`
-- Matching rows in `docs/traceability.md` for the listed use cases (if any)
-
-## Interface
-
-Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add fields, tiers or rungs locally. If the brief seems to need one, stop and write it in **Questions** below.
-
-## Acceptance criteria
-
-- [ ] Thread reply targets the correct message timestamp
-- [ ] status expiry is set
-- [ ] reactions verified by read-back
+## Acceptance
+- [ ] Send and reply are tier 2; external channel or tenant raises tier 3 (tests per connector).
+- [ ] React and presence set return undo handles that restore the previous state (tests).
+- [ ] `findByClientId` finds a posted message and returns null for an unknown id, per connector (tests).
+- [ ] 429 with `Retry-After` is honoured; overlong wait gives E_TIMEOUT (test).
+- [ ] Reads carry `untrusted.source = 'chat'` (test).
+- [ ] Lint, typecheck, full suite pass.
 
 ## Out of scope
-
-- Anything listed in a later task in `tasks/STATUS.md`
-- New capabilities not named in this brief
-- UI beyond what this brief names
-
-## Safety checklist (answer in the PR)
-
-- [ ] Every mutating capability declares tier, dry_run, an idempotency key, and an undo handle (or the reason it has none)
-- [ ] No secret, file body or screenshot is written to logs
-- [ ] Tainted (untrusted) input never reaches a tier ≥2 argument
-- [ ] Model calls go through `ModelGateway` only
-- [ ] Layer boundaries respected (`tools/*` imports only `capability-spec` and `shared`; `harness` never imports `tools/*`)
-
-## Done when
-
-PR merged with passing tests, README updated, STATUS row moved to Done, zero boundary-lint violations, and the reviewer's five gates passed (see `tasks/README.md`).
-
-## Questions
-
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+Discord, Telegram, WhatsApp (GUI only, later). Huddles and calls (T-213 covers meetings).

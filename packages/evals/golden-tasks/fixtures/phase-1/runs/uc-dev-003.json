@@ -4,13 +4,13 @@
       {
         "id": "refactor",
         "capability": {
-          "id": "dev.refactor",
+          "id": "dev.code.refactor",
           "tier": 1,
           "rungs": [
             "T0"
           ],
           "dry_run": true,
-          "idempotency_key": "dev.refactor",
+          "idempotency_key": "dev.code.refactor",
           "tier_escalation": [
             {
               "trigger": "path_outside_root",

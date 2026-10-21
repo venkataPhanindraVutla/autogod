@@ -10,13 +10,13 @@
       {
         "id": "clipboard",
         "capability": {
-          "id": "util.clipboard",
+          "id": "util.clipboard.run",
           "tier": 1,
           "rungs": [
             "T0"
           ],
           "dry_run": true,
-          "idempotency_key": "util.clipboard",
+          "idempotency_key": "util.clipboard.run",
           "tier_escalation": []
         },
         "args": {

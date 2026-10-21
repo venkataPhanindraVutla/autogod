@@ -33,12 +33,12 @@ const escalation = [
 ]
 
 export const cacheCleanupCapability = defineCapability({
-  id: 'files.cache_cleanup',
+  id: 'files.storage.cache_cleanup',
   tier: 1,
   rungs: ['T0'],
   args: cleanupArgs,
   dry_run: true,
-  idempotency_key: 'files.cache_cleanup',
+  idempotency_key: 'files.storage.cache_cleanup',
   tier_escalation: escalation,
 })
 
@@ -225,7 +225,7 @@ export const cacheCleanup = defineTool({
   tier: cacheCleanupCapability.tier,
   rungs: cacheCleanupCapability.rungs,
   dry_run: cacheCleanupCapability.dry_run,
-  idempotency_key: cacheCleanupCapability.idempotency_key ?? 'files.cache_cleanup',
+  idempotency_key: cacheCleanupCapability.idempotency_key ?? 'files.storage.cache_cleanup',
   tier_escalation: cacheCleanupCapability.tier_escalation,
   args: {
     parse: (input) => cleanupArgs.parse(input),

@@ -3,7 +3,7 @@ import path from 'node:path'
 import { isInside } from './filters.js'
 import type { ErrorCode } from './deps.js'
 
-export const OUTSIDE_GRANT = 'files.search path is outside the granted roots'
+export const OUTSIDE_GRANT = 'files.search.query path is outside the granted roots'
 
 export interface GrantFailure {
   code: ErrorCode
@@ -30,7 +30,7 @@ export async function resolveGrantedRoots(
   const resolved: string[] = []
   for (const root of roots) {
     if (!path.isAbsolute(root)) {
-      return { ok: false, error: { code: 'E_UNSUPPORTED', explanation: 'files.search roots must be absolute' } }
+      return { ok: false, error: { code: 'E_UNSUPPORTED', explanation: 'files.search.query roots must be absolute' } }
     }
     try {
       resolved.push(await realpath(root))
@@ -38,9 +38,9 @@ export async function resolveGrantedRoots(
       const code = errno(error)
       if (code === 'ENOENT') continue
       if (code === 'EACCES' || code === 'EPERM') {
-        return { ok: false, error: { code: 'E_DENIED', explanation: 'files.search cannot read the root directory' } }
+        return { ok: false, error: { code: 'E_DENIED', explanation: 'files.search.query cannot read the root directory' } }
       }
-      return { ok: false, error: { code: 'E_UNSUPPORTED', explanation: 'files.search cannot search that path' } }
+      return { ok: false, error: { code: 'E_UNSUPPORTED', explanation: 'files.search.query cannot search that path' } }
     }
   }
   return { ok: true, roots: resolved }

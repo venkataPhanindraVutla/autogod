@@ -51,13 +51,13 @@ export interface CommandRunner {
 const MAX_STDOUT = 8_000_000
 export const MAX_DOCUMENT_BYTES = 20_000_000
 
-const READ_DENIED = 'files.search cannot read the root directory'
-const NOT_FOUND = 'files.search cannot search a path that does not exist'
-const UNREADABLE = 'files.search cannot read the search path'
-const TOO_BIG = 'files.search will not read a document larger than 20MB'
-const OUTPUT_TOO_BIG = 'files.search stopped because the tool output was too large'
-const TIMED_OUT = 'files.search timed out'
-const ABORTED = 'files.search was aborted before it finished'
+const READ_DENIED = 'files.search.query cannot read the root directory'
+const NOT_FOUND = 'files.search.query cannot search a path that does not exist'
+const UNREADABLE = 'files.search.query cannot read the search path'
+const TOO_BIG = 'files.search.query will not read a document larger than 20MB'
+const OUTPUT_TOO_BIG = 'files.search.query stopped because the tool output was too large'
+const TIMED_OUT = 'files.search.query timed out'
+const ABORTED = 'files.search.query was aborted before it finished'
 
 function errno(error: unknown): string | undefined {
   if (typeof error === 'object' && error !== null && 'code' in error) {
@@ -191,7 +191,7 @@ export function createFixtureHost(options: FixtureHostOptions = {}): SearchHost 
       try {
         pattern = new RegExp(content)
       } catch {
-        return { ok: false, error: { code: 'E_UNSUPPORTED', explanation: 'files.search content query is not a valid pattern' } }
+        return { ok: false, error: { code: 'E_UNSUPPORTED', explanation: 'files.search.query content query is not a valid pattern' } }
       }
       const hits: ContentHit[] = []
       let failed = 0
@@ -227,8 +227,8 @@ export function createFixtureHost(options: FixtureHostOptions = {}): SearchHost 
             code: hits.length > 0 ? 'E_PARTIAL' : 'E_UNSUPPORTED',
             explanation:
               hits.length > 0
-                ? 'files.search could not read every document'
-                : 'files.search could not read a pdf or docx',
+                ? 'files.search.query could not read every document'
+                : 'files.search.query could not read a pdf or docx',
           },
         }
       }

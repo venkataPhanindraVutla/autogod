@@ -146,7 +146,7 @@ function quiet(): CommandResult {
 }
 
 describe('T-110 files search', () => {
-  it('files.search declares tier 0 rung T0 and a read-only undo reason', async () => {
+  it('files.search.query declares tier 0 rung T0 and a read-only undo reason', async () => {
     const parsed = CapabilitySchema.parse({
       id: filesSearch.id,
       tier: filesSearch.tier,
@@ -156,14 +156,14 @@ describe('T-110 files search', () => {
       tier_escalation: [...filesSearch.tier_escalation],
     })
     expect(parsed).toMatchObject({
-      id: 'files.search',
+      id: 'files.search.query',
       tier: 0,
       rungs: ['T0'],
       dry_run: false,
-      idempotency_key: 'files.search:declared',
+      idempotency_key: 'files.search.query:declared',
       tier_escalation: [{ trigger: 'path_outside_root', raise_to: 3 }],
     })
-    expect(filesSearchCapability.id).toBe('files.search')
+    expect(filesSearchCapability.id).toBe('files.search.query')
     expect(filesSearch.args.toJSONSchema()).toMatchObject({ type: 'object' })
     await withDir(async (dir) => {
       await writeFile(path.join(dir, 'a.txt'), 'alpha')
@@ -324,15 +324,15 @@ describe('T-110 files search', () => {
     expect(missing.ok).toBe(false)
     expect(missing.error).toEqual({
       code: 'E_UNSUPPORTED',
-      explanation: 'files.search cannot search a path that does not exist',
+      explanation: 'files.search.query cannot search a path that does not exist',
     })
     expect(called).toBe(false)
     expect(ToolResultSchema.parse(missing).undo_handle).toBeNull()
     const relative = await executeSearch({ path: 'Downloads', roots: [os.tmpdir()], extension: 'pdf' }, CTX, wrapped)
     expect(relative.error?.code).toBe('E_UNSUPPORTED')
-    expect(relative.error?.explanation).toBe('files.search path must be absolute')
+    expect(relative.error?.explanation).toBe('files.search.query path must be absolute')
     const tilde = await executeSearch({ path: '~/Downloads', roots: [os.tmpdir()], extension: 'pdf' }, CTX, wrapped)
-    expect(tilde.error?.explanation).toBe('files.search path must be absolute')
+    expect(tilde.error?.explanation).toBe('files.search.query path must be absolute')
     expect(called).toBe(false)
     await withDir(async (dir) => {
       const file = path.join(dir, 'a.txt')
@@ -340,7 +340,7 @@ describe('T-110 files search', () => {
       const asFile = await executeSearch({ path: file, roots: [dir], extension: 'txt' }, CTX, wrapped)
       expect(asFile.error).toEqual({
         code: 'E_UNSUPPORTED',
-        explanation: 'files.search root must be a directory',
+        explanation: 'files.search.query root must be a directory',
       })
     })
   })
@@ -350,7 +350,7 @@ describe('T-110 files search', () => {
       await chmod(dir, 0o000)
       const result = await executeSearch({ path: dir, roots: [dir], extension: 'txt' }, CTX, createFixtureHost())
       expect(result.error?.code).toBe('E_DENIED')
-      expect(result.error?.explanation).toBe('files.search cannot read the root directory')
+      expect(result.error?.explanation).toBe('files.search.query cannot read the root directory')
     })
   })
 
@@ -360,7 +360,7 @@ describe('T-110 files search', () => {
         async listFiles() {
           return {
             ok: false as const,
-            error: { code: 'E_TIMEOUT' as const, explanation: 'files.search timed out' },
+            error: { code: 'E_TIMEOUT' as const, explanation: 'files.search.query timed out' },
           }
         },
         async searchContent() {
@@ -376,7 +376,7 @@ describe('T-110 files search', () => {
       )
       expect(aborted.error).toEqual({
         code: 'E_TIMEOUT',
-        explanation: 'files.search was aborted before it finished',
+        explanation: 'files.search.query was aborted before it finished',
       })
     })
   })
@@ -417,7 +417,7 @@ describe('T-110 files search', () => {
       const logger = createLogger((line) => lines.push(line))
       const result = await executeSearch({ path: dir, roots: [dir], content: 'Budget' }, CTX, createFixtureHost(), logger)
       expect(result.error?.code).toBe('E_PARTIAL')
-      expect(result.error?.explanation).toBe('files.search could not read every document')
+      expect(result.error?.explanation).toBe('files.search.query could not read every document')
       expect(namesOf(result)).toEqual(['report.pdf'])
       const blob = `${JSON.stringify(result)}\n${lines.join('\n')}`
       expect(blob).not.toContain('SECRET-BODY-DO-NOT-LEAK')
@@ -479,7 +479,7 @@ describe('T-110 files search', () => {
         const result = await executeSearch({ path: outside, roots: [dir], extension: 'txt' }, CTX, host)
         expect(result.ok).toBe(false)
         expect(result.error?.code).toBe('E_DENIED')
-        expect(result.error?.explanation).toBe('files.search path is outside the granted roots')
+        expect(result.error?.explanation).toBe('files.search.query path is outside the granted roots')
         expect(listed).toBe(false)
         expect(JSON.stringify(result)).not.toContain('OUTSIDE-LISTED')
         expect(JSON.stringify(result)).not.toContain(outside)
@@ -516,7 +516,7 @@ describe('T-110 files search', () => {
       const listedReal = await Promise.all(listed.map((dir) => realpath(dir)))
       expect(result.ok).toBe(false)
       expect(result.error?.code).toBe('E_DENIED')
-      expect(result.error?.explanation).toBe('files.search path is outside the granted roots')
+      expect(result.error?.explanation).toBe('files.search.query path is outside the granted roots')
       expect(listedReal).toContain(rootReal)
       expect(listedReal.some((dir) => dir === outsideReal || dir.startsWith(`${outsideReal}${path.sep}`))).toBe(false)
       expect(read.some((file) => path.resolve(file) === path.join(outsideReal, 'secret.txt'))).toBe(false)
@@ -535,7 +535,7 @@ describe('T-110 files search', () => {
       )
       expect(result.error).toEqual({
         code: 'E_UNSUPPORTED',
-        explanation: 'files.search will not read a document larger than 20MB',
+        explanation: 'files.search.query will not read a document larger than 20MB',
       })
       expect(JSON.stringify(result)).not.toContain('MORE-BODY')
     })

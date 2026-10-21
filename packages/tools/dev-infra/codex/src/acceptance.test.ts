@@ -235,14 +235,14 @@ describe('T-125 IDE refactor and Codex worker', () => {
     expect(searchReplace.id).toBe('dev.search.replace')
   })
 
-  it('dev.refactor keeps the capability contract', () => {
-    expect(refactorCapability.id).toBe('dev.refactor')
+  it('dev.code.refactor keeps the capability contract', () => {
+    expect(refactorCapability.id).toBe('dev.code.refactor')
     expect(refactorCapability.tier).toBe(1)
     expect(refactorCapability.rungs).toEqual(['T0'])
     expect(refactorCapability.dry_run).toBe(true)
-    expect(refactorCapability.idempotency_key).toBe('dev.refactor')
+    expect(refactorCapability.idempotency_key).toBe('dev.code.refactor')
     expect(refactorCapability.tier_escalation).toEqual([{ trigger: 'path_outside_root', raise_to: 3 }])
-    expect(devRefactor.id).toBe('dev.refactor')
+    expect(devRefactor.id).toBe('dev.code.refactor')
   })
 
   it('dev.codex.exec keeps the capability contract', () => {
@@ -485,7 +485,7 @@ describe('T-125 IDE refactor and Codex worker', () => {
     expect(applySource).not.toMatch(/replaceAll/)
   })
 
-  it('dev.refactor returns E_UNSUPPORTED when no engine is installed', async () => {
+  it('dev.code.refactor returns E_UNSUPPORTED when no engine is installed', async () => {
     const root = scratch()
     const proj = path.join(root, 'proj')
     mkdirSync(proj)

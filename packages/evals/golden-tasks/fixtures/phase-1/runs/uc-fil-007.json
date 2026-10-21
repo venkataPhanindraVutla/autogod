@@ -4,13 +4,13 @@
       {
         "id": "convert-image",
         "capability": {
-          "id": "files.convert_image",
+          "id": "files.convert.image",
           "tier": 1,
           "rungs": [
             "T0"
           ],
           "dry_run": true,
-          "idempotency_key": "files.convert_image",
+          "idempotency_key": "files.convert.image",
           "tier_escalation": [
             {
               "trigger": "path_outside_root",

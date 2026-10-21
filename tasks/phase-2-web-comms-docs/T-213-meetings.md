@@ -3,58 +3,32 @@
 | Field | Value |
 |---|---|
 | Phase | Phase 2 — Web, comms, docs, GUI fallback |
-| Depends on | T-230 |
+| Depends on | T-230, T-106, T-018 |
 | PRD use cases | COM-007, COM-008, COM-009 |
 | Target path | `packages/tools/comms/meetings` |
-| Size | L |
-| Owner | Cursor (builder) |
-| Reviewer | Claude (architect) |
+| Size | M |
 
 ## Goal
+Join a meeting from a link or calendar event, and toggle mic, camera and screen share in Zoom, Teams and Google Meet, with every change read back from the app's real state.
 
-URL handlers, pre-join, and in-call mute, camera and share controls with state read-back.
+## Read first
+`tasks/B10-builder-rules.md`, `packages/tools/gui-automation` (`gui.ax.*`, `gui.vision.*`, input lock), `packages/tools/native-os` apps group, `ARCHITECTURE.md` §7.4 and §3.
 
-## Context to read first
+## Requirements
+1. **Capabilities.** `comms.meeting.join` (tier 2), `comms.meeting.toggle` (tier 1; `device: mic | camera`, `state: on | off`), `comms.meeting.share` (tier 2; `target: screen | window`, window by app name), `comms.meeting.leave` (tier 1), `comms.meeting.state` (tier 0: in call?, mic, camera, sharing).
+2. **Join.** Parse the link (Zoom `zoom.us/j/…` → `zoommtg://`, Teams `teams.microsoft.com/l/meetup-join` → `msteams://`, Meet → browser URL) and open it through an injected opener (rung T0). Only https links on the three known host families are accepted; any other host is E_DENIED. A link taken from untrusted content needs confirmation (declare it so the T-016 gate applies). Pre-join (name, mic/camera off by default) via AX (T4).
+3. **Controls.** Rung T4 through injected AX primitives with the app's own hotkeys as the first attempt where documented (Zoom ⌘⇧A / ⌘⇧V, Teams ⌘⇧M / ⌘⇧O). After every action read the real state via AX (button title/value). If state cannot be read, return E_PARTIAL, never "done". Meet in a browser is driven through the agent browser only if it already owns that tab; otherwise unsupported with an explanation.
+4. **Share.** Window/screen picker may need T5; the capability allows T5 only through the computer-use loop's input lock and verifies the "you are sharing" indicator afterwards. Sharing a window whose title contains a credential pattern is refused.
+5. **Safety.** Turning mic or camera off is tier 1 and needs no confirmation. Turning the camera on and starting a share are tier 2 (voice may approve tier 2 with a spoken read-back, per policy).
+6. Tests use fake AX trees and fake openers only.
 
-1. `AGENTS.md` (rules that always apply)
-2. `ARCHITECTURE.md`: §2 (layers), §3 (action ladder), §4 (orchestration), §6 (safety)
-3. `.cursor/rules/*.mdc`
-4. `packages/tools/comms/meetings/README.md`
-5. `packages/capability-spec` (once T-001 is merged, it is the only contract you may use)
-
-## Deliverables
-
-- Code, tests and an updated `README.md` under `packages/tools/comms/meetings`
-- Row for `T-213` moved to Done in `tasks/STATUS.md`
-- Matching rows in `docs/traceability.md` for the listed use cases (if any)
-
-## Interface
-
-Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add fields, tiers or rungs locally. If the brief seems to need one, stop and write it in **Questions** below.
-
-## Acceptance criteria
-
-- [ ] Mute state verified by read-back
-- [ ] share picker reached via T4 or T5 rung
+## Acceptance
+- [ ] Link parsing for the three providers plus rejection of other hosts (tests).
+- [ ] Each control reads back state; unreadable state returns E_PARTIAL (tests).
+- [ ] Share path takes the input lock and verifies the indicator (test).
+- [ ] Untrusted link requires confirmation (test through the declared trigger).
+- [ ] README lists manual live checks per app.
+- [ ] Lint, typecheck, full suite pass.
 
 ## Out of scope
-
-- Anything listed in a later task in `tasks/STATUS.md`
-- New capabilities not named in this brief
-- UI beyond what this brief names
-
-## Safety checklist (answer in the PR)
-
-- [ ] Every mutating capability declares tier, dry_run, an idempotency key, and an undo handle (or the reason it has none)
-- [ ] No secret, file body or screenshot is written to logs
-- [ ] Tainted (untrusted) input never reaches a tier ≥2 argument
-- [ ] Model calls go through `ModelGateway` only
-- [ ] Layer boundaries respected (`tools/*` imports only `capability-spec` and `shared`; `harness` never imports `tools/*`)
-
-## Done when
-
-PR merged with passing tests, README updated, STATUS row moved to Done, zero boundary-lint violations, and the reviewer's five gates passed (see `tasks/README.md`).
-
-## Questions
-
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+Recording, transcription, calendar parsing beyond accepting an event's link argument.

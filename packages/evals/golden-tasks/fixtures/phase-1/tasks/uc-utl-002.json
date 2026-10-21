@@ -10,13 +10,13 @@
       {
         "id": "timer",
         "capability": {
-          "id": "util.timer",
+          "id": "util.timer.run",
           "tier": 1,
           "rungs": [
             "T0"
           ],
           "dry_run": true,
-          "idempotency_key": "util.timer",
+          "idempotency_key": "util.timer.run",
           "tier_escalation": []
         },
         "args": {

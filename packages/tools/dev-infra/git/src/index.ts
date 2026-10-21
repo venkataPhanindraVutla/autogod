@@ -3,10 +3,13 @@ export {
   commitCapability,
   createGitTools,
   gitTools,
+  prCreateCapability,
+  prViewCapability,
   pushCapability,
   resolveCapability,
 } from './tools.js'
 export type { GitDeps } from './tools.js'
+export { executePrCreate, executePrView, parseRemoteUrl, parseNumstat } from './pr.js'
 export { executeClone } from './clone.js'
 export { executeCommit } from './commit.js'
 export { executePush, pushCommand } from './push.js'
