@@ -86,7 +86,8 @@ const S = { type: 'string' }
 const DECL_PROPS = { page_url: S, field_purpose: S, action_label: S }
 
 export interface NavigateArgs { url: string }
-export interface SnapshotArgs { _none?: never }
+export interface SnapshotArgs { credentials_available?: boolean }
+export interface ExtractArgs { credentials_available?: boolean; max_chars?: number }
 export interface ClickArgs extends Declared { ref: string }
 export interface FillArgs extends Declared { ref: string; text: string }
 export interface SelectArgs extends Declared { ref: string; values: string[] }
@@ -95,6 +96,13 @@ export interface ScrollArgs { ref?: string; dx: number; dy: number }
 export interface UploadArgs extends Declared { ref: string; files: string[] }
 export interface DownloadArgs extends Declared { ref: string; directory?: string }
 export interface ScreenshotArgs { path: string; format: 'png' | 'pdf'; full_page: boolean; ref?: string }
+
+function flag(r: Rec): { credentials_available?: boolean } {
+  const v = r.credentials_available
+  if (v === undefined) return {}
+  if (typeof v !== 'boolean') throw new ArgsError()
+  return { credentials_available: v }
+}
 
 export const navigateArgs = schema<NavigateArgs>(
   (input) => {
@@ -108,10 +116,27 @@ export const navigateArgs = schema<NavigateArgs>(
 
 export const snapshotArgs = schema<SnapshotArgs>(
   (input) => {
-    only(rec(input), [])
-    return {}
+    const r = rec(input)
+    only(r, ['credentials_available'])
+    return flag(r)
   },
-  {},
+  { credentials_available: { type: 'boolean' } },
+  [],
+)
+
+export const extractArgs = schema<ExtractArgs>(
+  (input) => {
+    const r = rec(input)
+    only(r, ['credentials_available', 'max_chars'])
+    const out: ExtractArgs = flag(r)
+    const max = r.max_chars
+    if (max !== undefined) {
+      if (typeof max !== 'number' || !Number.isInteger(max) || max < 100 || max > 100_000) throw new ArgsError()
+      out.max_chars = max
+    }
+    return out
+  },
+  { credentials_available: { type: 'boolean' }, max_chars: { type: 'integer' } },
   [],
 )
 

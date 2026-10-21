@@ -13,6 +13,7 @@
 | `browser.page.navigate` | 1 | http(s) only. `url` carries `payment_or_purchase` (tier 3) |
 | `browser.page.snapshot` | 0 | role, name, stable `ref`, autocomplete token per element. Result is tagged `untrusted: true` |
 | `browser.page.click` / `fill` / `select` | 1 | require `page_url`; optional `field_purpose`, `action_label`. Trigger `payment_or_purchase` |
+| `browser.page.extract` | 0 | readable main content as Markdown plus tables as arrays, length-capped (`max_chars`). Result and capability tagged `untrusted: { source: 'web_page' }`. Readability is local (`readable.ts`) |
 | `browser.page.hover` / `scroll` | 0 | read-only |
 | `browser.page.upload` | 2 | file chooser interception; files must be under a granted root |
 | `browser.page.download` | 1 | saved into the granted download directory |
@@ -28,3 +29,7 @@
 ## Structure
 
 `driver.ts` is the interface tests fake. `playwright-driver.ts` is the thin real driver (`playwright-core`, an explicit Chromium `executablePath`, nothing is downloaded). `page-scripts.ts` holds the in-page snapshot script. `integration.test.ts` is opt-in: it runs only when `OMNIS_BROWSER_INTEGRATION=1` is set and a Chromium/Chrome executable is found (or `OMNIS_CHROMIUM_PATH`), using a temp profile and a loopback page.
+
+## Walls (T-202)
+
+`snapshot` and `extract` return `needs_human` (`otp`, `captcha`, `hardware_key`, `login`) when `walls.ts` sees a one-time-code field, CAPTCHA, security-key prompt or password form. OTP and CAPTCHA are never automated. A login wall is reported only when `credentials_available` is not set; when set, the harness fills it with `{{cred:name}}` through the credential broker at the tool boundary. The executor pauses the node (`waiting_human`).

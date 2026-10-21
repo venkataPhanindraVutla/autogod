@@ -84,6 +84,13 @@ export function createPlaywrightDriver(options: PlaywrightOptions): BrowserDrive
         return wrap(error)
       }
     },
+    async html() {
+      try {
+        return await live().content()
+      } catch (error) {
+        return wrap(error)
+      }
+    },
     async describe(ref) {
       if (!REF.test(ref)) return null
       try {

@@ -46,6 +46,9 @@ class FakeDriver implements BrowserDriver {
       elements: this.elements,
     }
   }
+  async html() {
+    return '<html><body></body></html>'
+  }
   async describe(ref: string) {
     return this.elements.find((e) => e.ref === ref) ?? null
   }
