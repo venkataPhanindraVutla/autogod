@@ -14,7 +14,7 @@ export function createFilesSearch(
     tier: filesSearchCapability.tier,
     rungs: filesSearchCapability.rungs,
     dry_run: filesSearchCapability.dry_run,
-    idempotency_key: filesSearchCapability.idempotency_key ?? 'files.search:declared',
+    idempotency_key: filesSearchCapability.idempotency_key ?? 'files.search.query:declared',
     tier_escalation: filesSearchCapability.tier_escalation,
     args: {
       parse(input: unknown): FilesSearchArgs {

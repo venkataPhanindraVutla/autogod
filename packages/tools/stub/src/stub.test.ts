@@ -133,7 +133,7 @@ describe('T-013 stub tools', () => {
     expect(fsDeleteTool.tier).toBe(3)
     expect(fsDeleteTool.rungs).toEqual(['T0'])
     expect(fsDeleteTool.dry_run).toBe(true)
-    expect(fsDeleteTool.idempotency_key).toBe('stub.fs_delete:declared')
+    expect(fsDeleteTool.idempotency_key).toBe('stub.fs.delete:declared')
     for (const tool of [echoTool, fsReadTool, fsDeleteTool]) {
       const parsed = CapabilitySchema.parse({
         id: tool.id,
@@ -150,13 +150,13 @@ describe('T-013 stub tools', () => {
     expect(ERROR_CODES).toEqual(['E_UNSUPPORTED', 'E_DENIED', 'E_TIMEOUT', 'E_PARTIAL'])
   })
 
-  it('echo is tier 0 and the echo server lists only stub.echo', async () => {
+  it('echo is tier 0 and the echo server lists only stub.text.echo', async () => {
     const client = session(attachEchoServer)
     await initialize(client)
     const listed = await client.request('tools/list')
-    expect(listed.result?.tools?.map((tool) => tool.name)).toEqual(['stub.echo'])
+    expect(listed.result?.tools?.map((tool) => tool.name)).toEqual(['stub.text.echo'])
     const called = await client.request('tools/call', {
-      name: 'stub.echo',
+      name: 'stub.text.echo',
       arguments: { text: 'hello' },
     })
     expect(called.result?.isError).toBe(false)
@@ -174,13 +174,13 @@ describe('T-013 stub tools', () => {
     const client = session([echoTool])
     await initialize(client)
     const called = await client.request('tools/call', {
-      name: 'stub.echo',
+      name: 'stub.text.echo',
       arguments: { text: 'unsupported' },
     })
     expect(called.result?.isError).toBe(true)
     expect(called.result?.structuredContent?.error).toEqual({
       code: 'E_UNSUPPORTED',
-      explanation: 'stub.echo cannot echo the sentinel "unsupported"',
+      explanation: 'stub.text.echo cannot echo the sentinel "unsupported"',
     })
     client.server.close()
   })
@@ -192,9 +192,9 @@ describe('T-013 stub tools', () => {
     const client = session(attachFsServer)
     await initialize(client)
     const listed = await client.request('tools/list')
-    expect(listed.result?.tools?.map((tool) => tool.name)).toEqual(['stub.fs_read', 'stub.fs_delete'])
+    expect(listed.result?.tools?.map((tool) => tool.name)).toEqual(['stub.fs.read', 'stub.fs.delete'])
     const called = await client.request('tools/call', {
-      name: 'stub.fs_read',
+      name: 'stub.fs.read',
       arguments: granted(dir, file),
     })
     expect(called.result?.structuredContent?.ok).toBe(true)
@@ -209,13 +209,13 @@ describe('T-013 stub tools', () => {
     const client = session([fsReadTool])
     await initialize(client)
     const called = await client.request('tools/call', {
-      name: 'stub.fs_read',
+      name: 'stub.fs.read',
       arguments: granted(dir, missing),
     })
     expect(called.result?.structuredContent?.ok).toBe(false)
     expect(called.result?.structuredContent?.error?.code).toBe('E_UNSUPPORTED')
     expect(called.result?.structuredContent?.error?.explanation).toBe(
-      'stub.fs_read cannot read a path that does not exist',
+      'stub.fs.read cannot read a path that does not exist',
     )
     expect(JSON.stringify(called)).not.toContain(BODY)
     expect(JSON.stringify(called)).not.toContain(SECRET)
@@ -230,13 +230,13 @@ describe('T-013 stub tools', () => {
     const client = session([fsReadTool])
     await initialize(client)
     const called = await client.request('tools/call', {
-      name: 'stub.fs_read',
+      name: 'stub.fs.read',
       arguments: granted(dir, file),
     })
     chmodSync(file, 0o644)
     expect(called.result?.structuredContent?.error?.code).toBe('E_DENIED')
     expect(called.result?.structuredContent?.error?.explanation).toBe(
-      'stub.fs_read was denied permission to read the path',
+      'stub.fs.read was denied permission to read the path',
     )
     expect(JSON.stringify(called)).not.toContain(SECRET)
     expect(JSON.stringify(called)).not.toContain(BODY)
@@ -250,7 +250,7 @@ describe('T-013 stub tools', () => {
     const client = session([fsDeleteTool])
     await initialize(client)
     const live = await client.request('tools/call', {
-      name: 'stub.fs_delete',
+      name: 'stub.fs.delete',
       arguments: granted(dir, file),
       dry_run: false,
       idempotency_key: 'live-once',
@@ -265,7 +265,7 @@ describe('T-013 stub tools', () => {
     expect(JSON.stringify(live)).not.toContain(SECRET)
     expect(JSON.stringify(live)).not.toContain(BODY)
     const replay = await client.request('tools/call', {
-      name: 'stub.fs_delete',
+      name: 'stub.fs.delete',
       arguments: granted(dir, file),
       dry_run: false,
       idempotency_key: 'live-once',
@@ -282,7 +282,7 @@ describe('T-013 stub tools', () => {
     const client = session([fsDeleteTool])
     await initialize(client)
     const called = await client.request('tools/call', {
-      name: 'stub.fs_delete',
+      name: 'stub.fs.delete',
       arguments: { path: `sk-live-secretvalue/${BODY}`, roots: [dir] },
       dry_run: false,
       idempotency_key: 'relative',
@@ -311,21 +311,21 @@ describe('T-013 stub tools', () => {
     ])
     await initialize(client)
     await client.request('tools/call', {
-      name: 'stub.echo',
+      name: 'stub.text.echo',
       arguments: { text: `${SECRET} ${BODY}` },
     })
     const binaryRead = await client.request('tools/call', {
-      name: 'stub.fs_read',
+      name: 'stub.fs.read',
       arguments: granted(dir, binary),
     })
     const folder = path.join(dir, 'folder')
     mkdirSync(folder)
     const directoryRead = await client.request('tools/call', {
-      name: 'stub.fs_read',
+      name: 'stub.fs.read',
       arguments: granted(dir, folder),
     })
     await client.request('tools/call', {
-      name: 'stub.fs_delete',
+      name: 'stub.fs.delete',
       arguments: granted(dir, file),
       dry_run: false,
       idempotency_key: 'log-check',
@@ -355,12 +355,12 @@ describe('T-013 stub tools', () => {
     ])
     await initialize(client)
     const read = await client.request('tools/call', {
-      name: 'stub.fs_read',
+      name: 'stub.fs.read',
       arguments: granted(root, outsideFile),
     })
     const escaped = path.resolve(root, '..', path.basename(outsideDir), 'secret.txt')
     const deleted = await client.request('tools/call', {
-      name: 'stub.fs_delete',
+      name: 'stub.fs.delete',
       arguments: granted(root, escaped),
       dry_run: false,
       idempotency_key: 'outside',

@@ -89,21 +89,21 @@ function nodeSchemaProperties(input: unknown): Record<string, unknown> {
 
 describe('T-008 intent router and planner', () => {
   it('Golden intent → graph fixtures pass', async () => {
-    const search = cap({ id: 'files.search', tier: 0 })
-    const read = cap({ id: 'files.read_text', tier: 0 })
-    const rename = cap({ id: 'files.rename_batch', tier: 1 })
+    const search = cap({ id: 'files.search.query', tier: 0 })
+    const read = cap({ id: 'test.fixture.read_text', tier: 0 })
+    const rename = cap({ id: 'files.crud.rename_batch', tier: 1 })
     const signal = new AbortController().signal
     const fixtures = [
       {
         intent: 'find notes and then read the match',
         capabilities: [search, read],
-        descriptions: { 'files.search': 'Find files by name' },
+        descriptions: { 'files.search.query': 'Find files by name' },
         output: {
           nodes: [
-            { id: 'find', capability_id: 'files.search', args: { query: 'notes' } },
+            { id: 'find', capability_id: 'files.search.query', args: { query: 'notes' } },
             {
               id: 'read',
-              capability_id: 'files.read_text',
+              capability_id: 'test.fixture.read_text',
               args: { path: 'notes.md' },
               depends_on: ['find'],
               postcondition: { field: 'exists', equals: true },
@@ -128,8 +128,8 @@ describe('T-008 intent router and planner', () => {
           ],
         },
         prompt: [
-          { id: 'files.search', description: 'Find files by name' },
-          { id: 'files.read_text' },
+          { id: 'files.search.query', description: 'Find files by name' },
+          { id: 'test.fixture.read_text' },
         ],
       },
       {
@@ -140,7 +140,7 @@ describe('T-008 intent router and planner', () => {
           nodes: [
             {
               id: 'rename',
-              capability_id: 'files.rename_batch',
+              capability_id: 'files.crud.rename_batch',
               args: { path: '/tmp/work/a.txt', name: 'b.txt' },
               rung_preference: 'T0',
               postcondition: { field: 'path', equals: '/tmp/work/b.txt' },
@@ -161,7 +161,7 @@ describe('T-008 intent router and planner', () => {
             },
           ],
         },
-        prompt: [{ id: 'files.rename_batch' }],
+        prompt: [{ id: 'files.crud.rename_batch' }],
       },
     ]
 
@@ -193,7 +193,7 @@ describe('T-008 intent router and planner', () => {
   })
 
   it('invalid graph rejected by schema', async () => {
-    const files = cap({ id: 'files.search', tier: 0 })
+    const files = cap({ id: 'files.search.query', tier: 0 })
     const empty = gatewayOf(() => ({ nodes: [] }))
     const emptyResult = await planGraph({ intent: 'find notes', capabilities: [files] }, empty.gateway).then(
       () => null,
@@ -204,8 +204,8 @@ describe('T-008 intent router and planner', () => {
 
     const cycle = gatewayOf(() => ({
       nodes: [
-        { id: 'a', capability_id: 'files.search', args: { query: 'a' }, depends_on: ['b'] },
-        { id: 'b', capability_id: 'files.search', args: { query: 'b' }, depends_on: ['a'] },
+        { id: 'a', capability_id: 'files.search.query', args: { query: 'a' }, depends_on: ['b'] },
+        { id: 'b', capability_id: 'files.search.query', args: { query: 'b' }, depends_on: ['a'] },
       ],
     }))
     const cycleResult = await planGraph({ intent: 'find notes', capabilities: [files] }, cycle.gateway).then(
@@ -266,7 +266,7 @@ describe('T-008 intent router and planner', () => {
   })
 
   it('free-text model output is rejected', async () => {
-    const files = cap({ id: 'files.search', tier: 0 })
+    const files = cap({ id: 'files.search.query', tier: 0 })
     const fake = gatewayOf(() => '{"nodes":[]}')
     await expect(planGraph({ intent: 'find notes', capabilities: [files] }, fake.gateway)).rejects.toMatchObject({
       name: 'PlannerError',
@@ -276,9 +276,9 @@ describe('T-008 intent router and planner', () => {
   })
 
   it('unknown capability is rejected', async () => {
-    const files = cap({ id: 'files.search', tier: 0 })
+    const files = cap({ id: 'files.search.query', tier: 0 })
     const fake = gatewayOf(() => ({
-      nodes: [{ id: 'rm', capability_id: 'files.remove', args: {} }],
+      nodes: [{ id: 'rm', capability_id: 'test.fixture.remove', args: {} }],
     }))
     await expect(planGraph({ intent: 'remove it', capabilities: [files] }, fake.gateway)).rejects.toMatchObject({
       name: 'PlannerError',
@@ -290,7 +290,7 @@ describe('T-008 intent router and planner', () => {
   it('invalid planner input is rejected before the model call', async () => {
     const fake = gatewayOf(() => ({ nodes: [] }))
     const broken = {
-      id: 'files.rename_batch',
+      id: 'files.crud.rename_batch',
       tier: 1,
       rungs: ['T0'],
       dry_run: false,
@@ -300,7 +300,7 @@ describe('T-008 intent router and planner', () => {
       code: 'E_UNSUPPORTED',
       message: 'capability catalog does not match the contract',
     })
-    const files = cap({ id: 'files.search', tier: 0 })
+    const files = cap({ id: 'files.search.query', tier: 0 })
     await expect(planGraph({ intent: 'find', capabilities: [files, files] }, fake.gateway)).rejects.toMatchObject({
       message: 'duplicate capability id in the catalog',
     })

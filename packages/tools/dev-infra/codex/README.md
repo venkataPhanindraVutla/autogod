@@ -12,7 +12,7 @@
 |---|---|---|---|---|---|---|
 | `dev.ide.open` | 1 | T0 | yes | `dev.ide.open` | session id from the injected launcher, or null when nothing launched | `path_outside_root` → 3 |
 | `dev.search.replace` | 1 | T0 | yes | `dev.search.replace` | journal of the previous bytes | `path_outside_root` → 3 |
-| `dev.refactor` | 1 | T0 | yes | `dev.refactor` | journal of the previous bytes | `path_outside_root` → 3 |
+| `dev.code.refactor` | 1 | T0 | yes | `dev.code.refactor` | journal of the previous bytes | `path_outside_root` → 3 |
 | `dev.codex.exec` | 1 | T0 | yes | `dev.codex.exec` | journal of created and overwritten files | `path_outside_root` → 3 |
 
 A live call without an idempotency key returns `E_UNSUPPORTED`. The same key and the same arguments return the stored result and do not apply again. A different argument set for that key is `E_DENIED`. No argument can lower a tier: the schemas are strict and reject a `tier` field, and a path outside the granted roots is refused.
@@ -25,7 +25,7 @@ A live call without an idempotency key returns `E_UNSUPPORTED`. The same key and
 
 `dev.search.replace` runs `rg --json -n -e <pattern> .` with argv, not a shell. Ripgrep's own regex and gitignore rules decide the matches. `dry_run` plans the replacement and writes nothing. Apply is all-or-nothing. A missing `rg` is `E_UNSUPPORTED`. This tool is text search and replace. It is not used for refactors.
 
-`dev.refactor` renames the identifier under a 1-based cursor. The engine kind must be `ast-grep` or `lsp`. A text engine is `E_UNSUPPORTED`. ast-grep is invoked as `ast-grep run --pattern <identifier> --lang <lang> --json=stream .` (or `sg`). String and comment kinds are dropped. Ranges whose text is not the old identifier are refused. If neither ast-grep nor an injected language server is available, the result is `E_UNSUPPORTED` and the file is unchanged.
+`dev.code.refactor` renames the identifier under a 1-based cursor. The engine kind must be `ast-grep` or `lsp`. A text engine is `E_UNSUPPORTED`. ast-grep is invoked as `ast-grep run --pattern <identifier> --lang <lang> --json=stream .` (or `sg`). String and comment kinds are dropped. Ranges whose text is not the old identifier are refused. If neither ast-grep nor an injected language server is available, the result is `E_UNSUPPORTED` and the file is unchanged.
 
 `dev.codex.exec` asks `git rev-parse` through `executeShell` whether the directory is a git worktree root. The default worker does not call a model or the Codex CLI and returns `E_UNSUPPORTED`. Edits from a connected worker are relative paths. One path outside the worktree, including a symlink that leaves it, refuses the whole batch and writes nothing. `dry_run` returns digests and writes nothing.
 
@@ -38,7 +38,7 @@ There is no dev-infra `registry.ts` in this lane. Register:
 ```
 server.add(ideOpen)        // dev.ide.open
 server.add(searchReplace)  // dev.search.replace
-server.add(devRefactor)    // dev.refactor
+server.add(devRefactor)    // dev.code.refactor
 server.add(codexExec)      // dev.codex.exec
 ```
 

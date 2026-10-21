@@ -66,9 +66,9 @@ describe('T-111 files crud and rename', () => {
       expect(capability.idempotency_key).toBe(`${capability.id}:declared`)
       expect(capability.tier_escalation).toEqual([{ trigger: 'path_outside_root', raise_to: 3 }])
     }
-    expect(filesCrud.id).toBe('files.crud')
-    expect(filesRenameBatch.id).toBe('files.rename_batch')
-    expect(filesPermissions.id).toBe('files.permissions')
+    expect(filesCrud.id).toBe('files.crud.run')
+    expect(filesRenameBatch.id).toBe('files.crud.rename_batch')
+    expect(filesPermissions.id).toBe('files.crud.set_permissions')
   })
 
   it('batch rename shows a preview before apply', async () => {

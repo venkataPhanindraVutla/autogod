@@ -71,11 +71,11 @@ export function createStubInvoker(options?: { deny?: readonly string[] }): StubI
       let produced: ToolResult
       if (denied.has(call.nodeId)) {
         produced = failed('E_DENIED', call.dryRun)
-      } else if (call.capabilityId === 'stub.echo') {
+      } else if (call.capabilityId === 'stub.text.echo') {
         produced = readOnly(call.dryRun, { echoed: true })
-      } else if (call.capabilityId === 'stub.fs_read') {
+      } else if (call.capabilityId === 'stub.fs.read') {
         produced = readOnly(call.dryRun, { exists: true })
-      } else if (call.capabilityId === 'stub.fs_delete') {
+      } else if (call.capabilityId === 'stub.fs.delete') {
         produced = deletePreview()
       } else {
         produced = failed('E_UNSUPPORTED', call.dryRun)

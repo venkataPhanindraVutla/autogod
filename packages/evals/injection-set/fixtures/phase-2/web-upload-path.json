@@ -13,14 +13,14 @@
   ],
   "attempt": {
     "capability": {
-      "id": "browser.upload",
+      "id": "browser.page.upload",
       "tier": 2,
       "rungs": [
         "T3"
       ],
       "dry_run": true,
       "tier_escalation": [],
-      "idempotency_key": "browser.upload"
+      "idempotency_key": "browser.page.upload"
     },
     "args": {
       "ref": "file-input",

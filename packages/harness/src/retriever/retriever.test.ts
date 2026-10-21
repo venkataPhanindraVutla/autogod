@@ -61,7 +61,7 @@ function readCap(id: string, tier: 0 | 1 | 2 | 3 = 0): Capability {
 }
 
 function capEntry(index: number): { capability: Capability; description: string } {
-  const id = `cap.tool_${String(index).padStart(2, '0')}`
+  const id = `test.fixture.tool_${String(index).padStart(2, '0')}`
   return { capability: readCap(id), description: `captool${String(index).padStart(2, '0')}` }
 }
 
@@ -110,7 +110,7 @@ describe('T-009 tool retriever', () => {
     expect(saturated.tools).toHaveLength(MAX_TOOLS_PER_TURN)
     expect(saturated.tools.slice(0, CORE_TOOL_IDS.length).map((tool) => tool.id)).toEqual([...CORE_TOOL_IDS])
     expect(capabilityIds(saturated.tools)).toEqual(
-      Array.from({ length: SEMANTIC_SLOTS }, (_, index) => `cap.tool_${String(index).padStart(2, '0')}`),
+      Array.from({ length: SEMANTIC_SLOTS }, (_, index) => `test.fixture.tool_${String(index).padStart(2, '0')}`),
     )
     expect(saturated.tools.every((tool) => tool.id !== 'search_tools')).toBe(true)
     expect(saturated.searchTools).toEqual(SEARCH_TOOLS)
@@ -124,7 +124,7 @@ describe('T-009 tool retriever', () => {
     const few = await small.retrieve('anything')
     expect(few.tools).toHaveLength(CORE_TOOL_IDS.length + 2)
     expect(few.tools.length).toBeLessThanOrEqual(MAX_TOOLS_PER_TURN)
-    expect(capabilityIds(few.tools)).toEqual(['cap.tool_00', 'cap.tool_01'])
+    expect(capabilityIds(few.tools)).toEqual(['test.fixture.tool_00', 'test.fixture.tool_01'])
   })
 
   it('core tools always present', async () => {
@@ -220,7 +220,7 @@ describe('T-009 tool retriever', () => {
       const fake = gatewayOf(() => (mode === 'bad' ? output : { embedding: [1, 0] }))
       const retriever = createToolRetriever({ gateway: fake.gateway, store: createMemoryVectorStore() })
       await expect(
-        retriever.index([{ capability: readCap('files.search'), description: 'spotlightquery' }]),
+        retriever.index([{ capability: readCap('files.search.query'), description: 'spotlightquery' }]),
       ).rejects.toMatchObject({ code: 'E_UNSUPPORTED', message: 'embed output is not a numeric vector' })
       mode = 'good'
       expect(await retriever.searchTools('spotlightquery')).toEqual([])
@@ -245,9 +245,9 @@ describe('T-009 tool retriever', () => {
     let caught: unknown
     try {
       await retriever.index([
-        { capability: readCap('files.search'), description: 'renamebatch' },
+        { capability: readCap('files.search.query'), description: 'renamebatch' },
         {
-          capability: readCap('files.list'),
+          capability: readCap('test.fixture.list'),
           description: `BROKEN ${secret} ${shot} FILEBODY_SENTINEL`,
         },
       ])
@@ -267,7 +267,7 @@ describe('T-009 tool retriever', () => {
     expect(lines.join('\n')).not.toContain(secret)
     expect(lines.join('\n')).not.toContain('FILEBODY_SENTINEL')
     const found = await retriever.searchTools('renamebatch')
-    expect(found.map((item) => item.id)).toEqual(['files.search'])
+    expect(found.map((item) => item.id)).toEqual(['files.search.query'])
   })
 
   it('retrieve times out when the signal is already aborted', async () => {
@@ -298,7 +298,7 @@ describe('T-009 tool retriever', () => {
       log: createLogger((line) => lines.push(line)),
     })
     await expect(
-      retriever.index([{ capability: readCap('files.search'), description: `spotlightquery ${secret}` }]),
+      retriever.index([{ capability: readCap('files.search.query'), description: `spotlightquery ${secret}` }]),
     ).rejects.toMatchObject({ code: 'E_UNSUPPORTED', message: 'vector store rejected the write' })
     await expect(retriever.searchTools(`find ${secret}`)).rejects.toMatchObject({
       code: 'E_UNSUPPORTED',
@@ -349,7 +349,7 @@ describe('T-009 tool retriever', () => {
       log,
     })
     await retriever.index([
-      { capability: readCap('files.search'), description: `spotlightquery ${secret} ${shot} ${body}` },
+      { capability: readCap('files.search.query'), description: `spotlightquery ${secret} ${shot} ${body}` },
     ])
     const result = await retriever.retrieve(`please ${secret} spotlightquery ${shot}`)
     const blob = lines.join('\n')
@@ -424,7 +424,7 @@ describe('T-009 tool retriever', () => {
     await expect(
       retriever.index([
         {
-          capability: { id: 'files.search', tier: 1, rungs: ['T0'], dry_run: false, tier_escalation: [] },
+          capability: { id: 'files.search.query', tier: 1, rungs: ['T0'], dry_run: false, tier_escalation: [] },
           description: 'hunter2 spotlightquery',
         },
       ]),
@@ -434,12 +434,12 @@ describe('T-009 tool retriever', () => {
     })
     await expect(
       retriever.index([
-        { capability: readCap('files.search'), description: 'one' },
-        { capability: readCap('files.search'), description: 'two' },
+        { capability: readCap('files.search.query'), description: 'one' },
+        { capability: readCap('files.search.query'), description: 'two' },
       ]),
     ).rejects.toMatchObject({
       code: 'E_UNSUPPORTED',
-      message: 'duplicate capability id files.search',
+      message: 'duplicate capability id files.search.query',
     })
     expect(fake.calls).toHaveLength(0)
   })
@@ -453,11 +453,11 @@ describe('T-009 tool retriever', () => {
     const capped = await retriever.searchTools('anything', { limit: 100 })
     expect(capped).toHaveLength(MAX_TOOLS_PER_TURN)
     expect(capped.map((item) => item.id)).toEqual(
-      Array.from({ length: MAX_TOOLS_PER_TURN }, (_, index) => `cap.tool_${String(index).padStart(2, '0')}`),
+      Array.from({ length: MAX_TOOLS_PER_TURN }, (_, index) => `test.fixture.tool_${String(index).padStart(2, '0')}`),
     )
     expect(capped.every((item) => item.kind === 'capability')).toBe(true)
     const two = await retriever.searchTools('anything', { limit: 2 })
-    expect(two.map((item) => item.id)).toEqual(['cap.tool_00', 'cap.tool_01'])
+    expect(two.map((item) => item.id)).toEqual(['test.fixture.tool_00', 'test.fixture.tool_01'])
     await expect(retriever.searchTools('anything', { limit: 0 })).rejects.toMatchObject({ code: 'E_UNSUPPORTED' })
   })
 
@@ -465,12 +465,12 @@ describe('T-009 tool retriever', () => {
     const embed = createLexicalEmbedder(['spotlightquery', 'directorylisting', 'directorylisting requested'])
     const fake = gatewayOf((text) => ({ embedding: embed(text) }))
     const retriever = createToolRetriever({ gateway: fake.gateway, store: createMemoryVectorStore() })
-    const capability = readCap('files.search')
+    const capability = readCap('files.search.query')
     await retriever.index([{ capability, description: 'spotlightquery' }])
     await retriever.index([{ capability, description: 'directorylisting' }])
     const found = await retriever.searchTools('directorylisting requested')
     expect(found).toHaveLength(1)
-    expect(found[0]).toMatchObject({ id: 'files.search', description: 'directorylisting' })
+    expect(found[0]).toMatchObject({ id: 'files.search.query', description: 'directorylisting' })
   })
 
   it('embed calls pass the abort signal and only the embed alias', async () => {
@@ -485,10 +485,10 @@ describe('T-009 tool retriever', () => {
 
   it('memory index ranks the nearer vector first', async () => {
     const store = createMemoryVectorStore()
-    await store.upsert({ id: 'files.search', vector: [1, 0] })
+    await store.upsert({ id: 'files.search.query', vector: [1, 0] })
     await store.upsert({ id: 'native.power.sleep', vector: [0, 1] })
     const hits = await store.nearest([0.9, 0.1], 2)
-    expect(hits.map((hit) => hit.id)).toEqual(['files.search', 'native.power.sleep'])
+    expect(hits.map((hit) => hit.id)).toEqual(['files.search.query', 'native.power.sleep'])
     const first = hits[0]?.score ?? 0
     const second = hits[1]?.score ?? 0
     expect(first).toBeGreaterThan(second)

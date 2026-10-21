@@ -23,7 +23,7 @@ import {
 } from './support.js'
 import type { CacheEntry } from './support.js'
 
-const IDEMPOTENCY = 'files.convert_av'
+const IDEMPOTENCY = 'files.convert.av'
 
 export function createConvertAvTool(options?: {
   adapter?: AvAdapter
@@ -31,7 +31,7 @@ export function createConvertAvTool(options?: {
   roots?: readonly string[]
 }) {
   const capability = CapabilitySchema.parse({
-    id: 'files.convert_av',
+    id: 'files.convert.av',
     tier: 1,
     rungs: ['T0'],
     dry_run: true,

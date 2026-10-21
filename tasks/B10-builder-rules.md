@@ -18,7 +18,7 @@ Every read from a mailbox, chat, meeting chat, web page or document returns cont
 Official provider APIs (Gmail, Graph, Slack Web API, Teams via Graph) are rung **T1**, not T0. Local CLIs and OS APIs stay T0.
 
 ## Capability ids
-`domain.area.verb` (ADR-0005 and amendment 1), enforced by `capability-spec` once T-018 merges. Comms is channel-agnostic: email and chat are **connectors** behind `comms.message.send/search/label/react/draft` and `comms.presence.status` (the connector is an argument), not new capabilities per channel. Meetings add `comms.meeting.*`. Browser ids are `browser.page.*`; T-201 adds `browser.tab.*` and `browser.session.*`. Take existing ids from code; never invent a family id.
+`domain.area.verb` (ADR-0005 and amendment 1), enforced by `capability-spec` once T-018 merges. Comms is channel-agnostic: email and chat are **connectors** behind `comms.message.send/search/label/react/draft` and `comms.account.status` (the connector is an argument), not new capabilities per channel. Meetings add `comms.meeting.*`. Browser ids are `browser.page.*`; T-201 adds `browser.tab.*` and `browser.session.*`. Take existing ids from code; never invent a family id.
 
 ## Launch order
 Wave 1: T-016, T-017, T-018, T-107, T-126. Wave 2 (branched from `main` after T-018 merges): T-201, T-202, T-211, T-212, T-213, T-231.

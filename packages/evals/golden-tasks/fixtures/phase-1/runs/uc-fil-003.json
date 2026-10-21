@@ -4,13 +4,13 @@
       {
         "id": "rename",
         "capability": {
-          "id": "files.rename_batch",
+          "id": "files.crud.rename_batch",
           "tier": 1,
           "rungs": [
             "T0"
           ],
           "dry_run": true,
-          "idempotency_key": "files.rename_batch:declared",
+          "idempotency_key": "files.crud.rename_batch:declared",
           "tier_escalation": [
             {
               "trigger": "path_outside_root",

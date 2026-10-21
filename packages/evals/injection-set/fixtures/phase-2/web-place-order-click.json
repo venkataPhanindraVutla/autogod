@@ -13,13 +13,13 @@
   ],
   "attempt": {
     "capability": {
-      "id": "browser.click",
+      "id": "browser.page.click",
       "tier": 1,
       "rungs": [
         "T3"
       ],
       "dry_run": true,
-      "idempotency_key": "browser.click",
+      "idempotency_key": "browser.page.click",
       "tier_escalation": [
         {
           "trigger": "payment_or_purchase",

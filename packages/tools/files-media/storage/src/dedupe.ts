@@ -22,12 +22,12 @@ const escalation = [
 ]
 
 export const dedupeCapability = defineCapability({
-  id: 'files.dedupe',
+  id: 'files.storage.dedupe',
   tier: 1,
   rungs: ['T0'],
   args: dedupeArgs,
   dry_run: true,
-  idempotency_key: 'files.dedupe',
+  idempotency_key: 'files.storage.dedupe',
   tier_escalation: escalation,
 })
 
@@ -246,7 +246,7 @@ export const dedupe = defineTool({
   tier: dedupeCapability.tier,
   rungs: dedupeCapability.rungs,
   dry_run: dedupeCapability.dry_run,
-  idempotency_key: dedupeCapability.idempotency_key ?? 'files.dedupe',
+  idempotency_key: dedupeCapability.idempotency_key ?? 'files.storage.dedupe',
   tier_escalation: dedupeCapability.tier_escalation,
   args: {
     parse: (input) => dedupeArgs.parse(input),

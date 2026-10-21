@@ -23,12 +23,12 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })))
 })
 
-describe('files.convert_doc', () => {
+describe('files.convert.doc', () => {
   it('declares tier, dry_run, idempotency, and both rungs', () => {
     const tool = createConvertDocTool({ adapter: unusedDoc() })
     expect(tool.tier).toBe(1)
     expect(tool.dry_run).toBe(true)
-    expect(tool.idempotency_key).toBe('files.convert_doc')
+    expect(tool.idempotency_key).toBe('files.convert.doc')
     expect(tool.rungs).toEqual(['T0', 'T2'])
     expect(tool.tier_escalation).toEqual([{ trigger: 'path_outside_root', raise_to: 3 }])
   })
@@ -128,10 +128,10 @@ describe('files.convert_doc', () => {
   })
 })
 
-describe('files.convert_image', () => {
+describe('files.convert.image', () => {
   it('declares a reversible image conversion', () => {
     const tool = createConvertImageTool({ adapter: imageAdapter({ vips: true }) })
-    expect(tool.id).toBe('files.convert_image')
+    expect(tool.id).toBe('files.convert.image')
     expect(tool.tier).toBe(1)
     expect(tool.dry_run).toBe(true)
     expect(tool.rungs).toEqual(['T0'])
@@ -193,7 +193,7 @@ describe('files.convert_image', () => {
   })
 })
 
-describe('files.convert_av', () => {
+describe('files.convert.av', () => {
   it('Ffmpeg args built from schema, not free text', async () => {
     const dir = await tempDir()
     const input = path.join(dir, 'clip.mov')

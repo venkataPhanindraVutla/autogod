@@ -4,13 +4,13 @@
       {
         "id": "dedupe",
         "capability": {
-          "id": "files.dedupe",
+          "id": "files.storage.dedupe",
           "tier": 1,
           "rungs": [
             "T0"
           ],
           "dry_run": true,
-          "idempotency_key": "files.dedupe",
+          "idempotency_key": "files.storage.dedupe",
           "tier_escalation": [
             {
               "trigger": "glob_delete",

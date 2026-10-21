@@ -4,9 +4,9 @@
 
 | Capability | Tier | Rungs | Engine |
 |---|---|---|---|
-| `files.convert_doc` | 1 | T0, T2 | pandoc for markdown, html, and txt; LibreOffice headless (`soffice`) for DOCX → PDF |
-| `files.convert_image` | 1 | T0 | `vips`, then ImageMagick `magick` only when `vips` is not installed |
-| `files.convert_av` | 1 | T0 | `ffmpeg` |
+| `files.convert.doc` | 1 | T0, T2 | pandoc for markdown, html, and txt; LibreOffice headless (`soffice`) for DOCX → PDF |
+| `files.convert.image` | 1 | T0 | `vips`, then ImageMagick `magick` only when `vips` is not installed |
+| `files.convert.av` | 1 | T0 | `ffmpeg` |
 
 DOCX → PDF uses LibreOffice's `pdf:writer_pdf_Export` filter. Pandoc is not a fallback for that pair. The four PRD conversions are the fidelity fixtures in `src/fidelity.ts`.
 

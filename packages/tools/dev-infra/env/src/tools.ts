@@ -82,7 +82,7 @@ export function toolsWith(runner: CommandRunner): EnvToolSet {
     execute: (args: EnvArgs, ctx) => executeEnv(args, ctx),
   })
   const runtime = publish({
-    id: 'dev.runtime',
+    id: 'dev.env.runtime',
     description: 'Pin a language version with mise or create a project-local Python virtualenv. Global version managers are refused.',
     tier: 1,
     args: RuntimeArgsSchema,
@@ -124,12 +124,12 @@ export const envSetCapability = defineCapability({
 })
 
 export const runtimeCapability = defineCapability({
-  id: 'dev.runtime',
+  id: 'dev.env.runtime',
   tier: 1,
   rungs: ['T0'],
   args: RuntimeArgsSchema,
   dry_run: true,
-  idempotency_key: 'dev.runtime',
+  idempotency_key: 'dev.env.runtime',
   tier_escalation: PATH_OUTSIDE,
 })
 

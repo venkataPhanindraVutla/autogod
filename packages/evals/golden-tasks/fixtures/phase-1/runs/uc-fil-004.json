@@ -4,13 +4,13 @@
       {
         "id": "permissions",
         "capability": {
-          "id": "files.permissions",
+          "id": "files.crud.set_permissions",
           "tier": 1,
           "rungs": [
             "T0"
           ],
           "dry_run": true,
-          "idempotency_key": "files.permissions:declared",
+          "idempotency_key": "files.crud.set_permissions:declared",
           "tier_escalation": [
             {
               "trigger": "path_outside_root",

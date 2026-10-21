@@ -11,7 +11,7 @@
 | id | tier | rungs | undo |
 |---|---|---|---|
 | `dev.env.set` | 1 | T0 | journal of the profile bytes. Edits stay inside `# >>> omnis env >>>` … `# <<< omnis env <<<`. |
-| `dev.runtime` | 1 | T0 | journal of mise pin files, or removal of a virtualenv this call created. `global`, conda, nvm, pyenv, and rbenv are refused. |
+| `dev.env.runtime` | 1 | T0 | journal of mise pin files, or removal of a virtualenv this call created. `global`, conda, nvm, pyenv, and rbenv are refused. |
 | `dev.pkg.install` | 1 | T0 | journal of the project manifests. pip runs only inside a virtualenv. gem, composer, and go are refused. |
 | `dev.sys.install` | 2 | T0 | Homebrew install journals the formula list and undo uninstalls it. apt, winget, and choco return `E_UNSUPPORTED` on macOS. |
 
