@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { spawnHelper } from './bridge.js'
@@ -16,6 +16,62 @@ export const helperSourceFiles = (): string[] =>
     .filter((name) => name.endsWith('.swift'))
     .sort()
     .map((name) => path.join(helperRoot, 'Sources', name))
+
+/**
+ * Runs `/usr/bin/swiftc`. SDKROOT from the environment wins; otherwise the newest
+ * /Library/Developer/CommandLineTools/SDKs/MacOSX<N>.sdk whose probe compile succeeds is used
+ * (some SDK versions cannot build the helper) and the choice is cached. An x64 Node on Apple
+ * silicon starts swiftc under Rosetta, where its arm64-only driver cannot load, so it is run
+ * through `arch -arm64` there.
+ */
+let swiftcSetup: { env: NodeJS.ProcessEnv; prefix: string[] } | undefined
+function swiftcRun(prefix: string[], env: NodeJS.ProcessEnv, args: string[], cwd?: string): void {
+  execFileSync(prefix[0] ?? '/usr/bin/swiftc', [...prefix.slice(1), ...args], { cwd, env, stdio: 'pipe' })
+}
+export function swiftc(args: string[], cwd?: string): void {
+  if (!swiftcSetup) {
+    let prefix = ['/usr/bin/swiftc']
+    if (process.arch === 'x64') {
+      try {
+        execFileSync('/usr/bin/arch', ['-arm64', '/usr/bin/true'], { stdio: 'pipe' })
+        prefix = ['/usr/bin/arch', '-arm64', '/usr/bin/swiftc']
+      } catch {
+        // an Intel Mac: run swiftc directly
+      }
+    }
+    let env: NodeJS.ProcessEnv = { ...process.env }
+    if (!process.env.SDKROOT) {
+      const sdks = '/Library/Developer/CommandLineTools/SDKs'
+      const version = (name: string): number[] => name.replace(/^MacOSX|\.sdk$/g, '').split('.').map(Number)
+      const candidates = (existsSync(sdks) ? readdirSync(sdks) : [])
+        .filter((name) => /^MacOSX\d+(?:\.\d+)*\.sdk$/.test(name))
+        .sort((a, b) => {
+          const [x, y] = [version(a), version(b)]
+          for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0)
+          return 0
+        })
+      const probeDir = mkdtempSync(path.join(tmpdir(), 'omnis-sdk-probe-'))
+      try {
+        const source = path.join(probeDir, 'probe.swift')
+        writeFileSync(source, 'import Darwin\n@main struct Probe { static func main() { _ = getpid() } }\n')
+        for (const name of candidates) {
+          const trial = { ...process.env, SDKROOT: path.join(sdks, name) }
+          try {
+            swiftcRun(prefix, trial, ['-parse-as-library', '-o', path.join(probeDir, 'probe'), source])
+            env = trial
+            break
+          } catch {
+            // try the next SDK
+          }
+        }
+      } finally {
+        rmSync(probeDir, { recursive: true, force: true })
+      }
+    }
+    swiftcSetup = { env, prefix }
+  }
+  swiftcRun(swiftcSetup.prefix, swiftcSetup.env, args, cwd)
+}
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -49,7 +105,7 @@ export async function buildHelperBinary(): Promise<string> {
   try {
     if (!existsSync(ready)) {
       const temp = `${binary}.${process.pid}`
-      execFileSync('/usr/bin/swiftc', ['-parse-as-library', '-o', temp, ...files], { cwd: helperRoot, stdio: 'pipe' })
+      swiftc(['-parse-as-library', '-o', temp, ...files], helperRoot)
       renameSync(temp, binary)
       // The first exec of a freshly linked binary is slow; pay it here with a generous deadline.
       const warm = spawnHelper({ binary, timeoutMs: 60_000 })

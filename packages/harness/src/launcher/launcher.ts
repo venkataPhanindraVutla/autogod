@@ -117,7 +117,7 @@ export function buildChildEnv(
   base: NodeJS.ProcessEnv,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {}
-  for (const name of [...BASE_ENV, ...server.requiredEnv]) {
+  for (const name of [...BASE_ENV, ...server.requiredEnv, ...server.optionalEnv]) {
     const value = base[name]
     if (value !== undefined) env[name] = value
   }

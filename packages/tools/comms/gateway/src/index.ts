@@ -24,3 +24,5 @@ export { DraftRequestSchema, LabelRequestSchema, SearchRequestSchema, SendReques
 export type { DraftRequest, LabelRequest, ReactRequest, SearchRequest, SendRequest, StatusRequest } from './connector.js'
 export { startFakeOAuthServer } from './testing/fake-oauth-server.js'
 export type { FakeOAuthServer } from './testing/fake-oauth-server.js'
+export { createHelperSecureStore, createSecureStoreFromEnv, createUnavailableSecureStore } from './keychain-store.js'
+export type { HelperSecureStoreOptions } from './keychain-store.js'

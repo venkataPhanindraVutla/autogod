@@ -9,8 +9,8 @@ import { createMemoryVectorStore, createToolRetriever } from '../retriever/index
 import { writeFakeScripts } from './fake-server.js'
 import { LauncherError } from './errors.js'
 import { createLauncherInvoker, withAvailability } from './availability.js'
-import { startLauncher, type Launcher } from './launcher.js'
-import { parseManifest, type ToolServerManifest } from './manifest.js'
+import { buildChildEnv, startLauncher, type Launcher } from './launcher.js'
+import { parseManifest, ToolServerSchema, type ToolServerManifest } from './manifest.js'
 import { ensureRuntimeDir, watchdogArgs } from './runtime-dir.js'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..')
@@ -101,7 +101,7 @@ function lines(file: string): Array<Record<string, unknown>> {
 describe('manifest', () => {
   it('accepts a valid manifest and applies defaults', () => {
     const manifest = manifestOf([{ id: 'a', command: 'node', enabled: true }])
-    expect(manifest.servers[0]).toMatchObject({ args: [], requiredEnv: [], env: {}, grantedRoots: [] })
+    expect(manifest.servers[0]).toMatchObject({ args: [], requiredEnv: [], optionalEnv: [], env: {}, grantedRoots: [] })
   })
 
   it('rejects duplicate server ids, reserved env names, relative roots and missing commands', () => {
@@ -310,6 +310,16 @@ describe('launcher behaviour', () => {
     const [entry] = lines(log)
     expect(entry?.secretVisible).toBe(false)
     expect(JSON.parse(entry?.roots as string)).toEqual(['/data/a', expect.stringMatching(/\/docs$/)])
+  })
+
+  it('optionalEnv is passed through when set and never skips the server when unset', async () => {
+    const log = path.join(tempDir(), 'optional.log')
+    const server = { ...fakeServer('opt', ['o.one.use'], { FAKE_LOG: log }), optionalEnv: ['OMNIS_TEST_OPTIONAL'] }
+    const unset = await launch(manifestOf([server]), { env: { PATH: process.env.PATH } })
+    expect(unset.launcher.status()[0]?.state).toBe('up')
+    const seen = (value: string | undefined) => buildChildEnv(ToolServerSchema.parse(server), unset.launcher.runtime, { PATH: '/bin', OMNIS_TEST_OPTIONAL: value }).OMNIS_TEST_OPTIONAL
+    expect(seen(undefined)).toBeUndefined()
+    expect(seen('/helper')).toBe('/helper')
   })
 
   it('refuses a server that advertises a capability without a valid contract', async () => {

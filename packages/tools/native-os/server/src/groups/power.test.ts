@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { swiftc } from '../test-helper-binary.js'
 import { createLogger } from '../../../../../shared/src/index.js'
 import type { ErrorCode } from '../../../../../capability-spec/src/index.js'
 import {
@@ -359,18 +360,14 @@ describe('T-104 native power and diagnostics', () => {
     try {
       const helper = path.resolve(import.meta.dirname, '../../../helpers/macos-swift')
       const binary = path.join(work, 'power-tests')
-      execFileSync(
-        '/usr/bin/swiftc',
-        [
+      swiftc([
           '-parse-as-library',
           '-o',
           binary,
           path.join(helper, 'Sources/JSON.swift'),
           path.join(helper, 'Sources/Power.swift'),
           path.join(helper, 'Tests/PowerTests.swift'),
-        ],
-        { stdio: 'pipe' },
-      )
+        ])
       const output = execFileSync(binary, { encoding: 'utf8' })
       expect(output).toContain('PASS live shutdown records helper argv')
       expect(output).toContain('PASS live metrics drop sampler text')

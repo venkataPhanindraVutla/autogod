@@ -98,7 +98,10 @@
         "packages/tools/comms/gateway/src/server.ts"
       ],
       "cwd": "..",
-      "enabled": true
+      "enabled": true,
+      "optionalEnv": [
+        "OMNIS_MACOS_HELPER"
+      ]
     },
     {
       "id": "comms-meetings",

@@ -45,7 +45,10 @@ process.stdin.on('end', () => process.exit(0))
 
 const WATCHDOG = String.raw`
 import fs from 'node:fs'
-fs.writeFileSync(process.env.FAKE_WATCHDOG_ARGS, JSON.stringify(process.argv.slice(2)))
+// Write then rename: a reader that sees the file never sees half of it.
+const target = process.env.FAKE_WATCHDOG_ARGS
+fs.writeFileSync(target + '.tmp', JSON.stringify(process.argv.slice(2)))
+fs.renameSync(target + '.tmp', target)
 setInterval(() => {}, 1000)
 `
 

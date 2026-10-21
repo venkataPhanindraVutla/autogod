@@ -8,7 +8,7 @@
 
 ## Manifest (`config/tool-servers.json`, Zod: `manifest.ts`)
 
-`version`, optional `watchdog { enabled, command, args, timeoutMs }`, and `servers[]` with `id`, `command`, `args`, `cwd` (relative to the manifest), `enabled`, `requiredEnv`, `env`, `grantedRoots` (absolute, or `~/`). The committed manifest runs the TypeScript sources with `config/ts-register.mjs` (there is no build step); a packaged build changes only `command` and `args`.
+`version`, optional `watchdog { enabled, command, args, timeoutMs }`, and `servers[]` with `id`, `command`, `args`, `cwd` (relative to the manifest), `enabled`, `requiredEnv`, `optionalEnv` (copied to the child only when set; never skips the server), `env`, `grantedRoots` (absolute, or `~/`). The committed manifest runs the TypeScript sources with `config/ts-register.mjs` (there is no build step); a packaged build changes only `command` and `args`.
 
 Server grouping (one process per domain): `native-os`, `files-media` (search, crud, archive, convert, storage), `dev-infra` (shell, env, git, test, http, docker, cloud, codex), `browser` (agent-browser), `comms` (gateway), `docs` (docx, xlsx, pdf), `gui-automation`. The domain entry sits in the server folder (`packages/tools/<server>/server.ts`) so it may import its own sub-packages and nothing else.
 

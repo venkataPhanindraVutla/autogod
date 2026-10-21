@@ -3,29 +3,11 @@ import { gmailProvider, graphMailProvider, imapProvider } from '../../email/src/
 import path from 'node:path'
 import { runStdioToolServer } from '../../../../shared/src/index.js'
 import { createGateway } from './capabilities.js'
-import { GatewayError } from './errors.js'
 import { createConnectorRegistry } from './connector.js'
 import { createProviderRegistry } from './providers.js'
-import type { SecureStore } from './secure-store.js'
+import { createSecureStoreFromEnv } from './keychain-store.js'
 import { openSendJournal } from './send-journal.js'
 import { TokenManager } from './tokens.js'
-
-/**
- * No Keychain adapter exists in the tool layer yet (the app layer owns it), so
- * token reads fail closed. Connectors (T-211 to T-213) register on the
- * registry below, and the Keychain adapter replaces this store with them.
- */
-const unavailableStore: SecureStore = {
-  async get() {
-    throw new GatewayError('E_UNSUPPORTED', 'no secure token store is configured')
-  },
-  async set() {
-    throw new GatewayError('E_UNSUPPORTED', 'no secure token store is configured')
-  },
-  async delete() {
-    throw new GatewayError('E_UNSUPPORTED', 'no secure token store is configured')
-  },
-}
 
 const orgDomains = (process.env.OMNIS_ORG_DOMAINS ?? '')
   .split(',')
@@ -42,7 +24,8 @@ const providers = createProviderRegistry([
 const gateway = createGateway({
   // gmail, graph_mail, imap_smtp (T-211). IMAP account settings are supplied by the app layer.
   connectors: createConnectorRegistry(createEmailConnectors()),
-  tokens: new TokenManager({ store: unavailableStore, providers }),
+  // Keychain through the helper when OMNIS_MACOS_HELPER is set, otherwise E_UNSUPPORTED (T-108).
+  tokens: new TokenManager({ store: createSecureStoreFromEnv(process.env), providers }),
   recipientContext: () => ({ orgDomains, knownRecipients: [] }),
   // Durable idempotency (B10): the per-user runtime directory comes from the app layer.
   ...(process.env.OMNIS_RUNTIME_DIR ? { journal: openSendJournal({ dir: path.join(process.env.OMNIS_RUNTIME_DIR, 'comms') }) } : {}),

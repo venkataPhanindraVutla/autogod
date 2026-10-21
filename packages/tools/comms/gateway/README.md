@@ -23,3 +23,9 @@ Bundles are stored under `omnis.oauth.<provider>-<account>`, a namespace the har
 ## Adding a provider or connector
 
 Register a `ProviderSchema` value and a `Connector`. Connectors build headers with `await ctx.resolve('Bearer ' + ctx.credentialRef)` and must not keep the result.
+
+## Keychain store (T-108)
+
+`keychain-store.ts`: `createHelperSecureStore({ binary })` implements `SecureStore` over the macOS helper's `keychain.*` methods (service = the `omnis.oauth.` key, account `omnis`; one helper process per call; no secret in argv or env). `createSecureStoreFromEnv(process.env)` uses it when `OMNIS_MACOS_HELPER` is set, otherwise every call fails `E_UNSUPPORTED` naming the variable. `server.ts` uses it.
+
+Manual live check: with the helper built, `set` one `omnis.test` item, `get` it back, `delete` it, and view it in Keychain Access in between.

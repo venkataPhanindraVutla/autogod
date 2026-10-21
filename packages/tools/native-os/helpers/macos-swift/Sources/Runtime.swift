@@ -630,3 +630,107 @@ final class CGRuntime {
     return bytes.isEmpty ? nil : bytes
   }
 }
+
+// MARK: - Security (Keychain)
+
+/// SecItem entry points and the kSec constants Keychain.swift needs, plus the few CF calls that
+/// build a query dictionary. Everything is dlsym'd; a missing symbol makes `shared` nil and the
+/// caller reports E_UNSUPPORTED. Query dictionaries are owned by the caller and released with CF.
+final class SecurityRuntime {
+  static let shared: SecurityRuntime? = SecurityRuntime.load()
+
+  let copyMatching: @convention(c) (RawPtr, UnsafeMutablePointer<RawPtr?>?) -> Int32
+  let add: @convention(c) (RawPtr, UnsafeMutablePointer<RawPtr?>?) -> Int32
+  let update: @convention(c) (RawPtr, RawPtr) -> Int32
+  let delete: @convention(c) (RawPtr) -> Int32
+  private let dictCreate: @convention(c) (RawPtr?, Int, RawPtr?, RawPtr?) -> RawPtr?
+  private let dictSet: @convention(c) (RawPtr, RawPtr, RawPtr) -> Void
+  private let dataCreate: @convention(c) (RawPtr?, UnsafePointer<UInt8>?, Int) -> RawPtr?
+  private let keyCallbacks: RawPtr
+  private let valueCallbacks: RawPtr
+  let kClass: RawPtr
+  let kClassGenericPassword: RawPtr
+  let kService: RawPtr
+  let kAccount: RawPtr
+  let kValueData: RawPtr
+  let kReturnData: RawPtr
+  let kMatchLimit: RawPtr
+  let kMatchLimitOne: RawPtr
+  let kAccessible: RawPtr
+  let kAccessibleAfterFirstUnlockThisDeviceOnly: RawPtr
+  let kSynchronizable: RawPtr
+
+  private init(
+    copyMatching: @escaping @convention(c) (RawPtr, UnsafeMutablePointer<RawPtr?>?) -> Int32,
+    add: @escaping @convention(c) (RawPtr, UnsafeMutablePointer<RawPtr?>?) -> Int32,
+    update: @escaping @convention(c) (RawPtr, RawPtr) -> Int32,
+    delete: @escaping @convention(c) (RawPtr) -> Int32,
+    dictCreate: @escaping @convention(c) (RawPtr?, Int, RawPtr?, RawPtr?) -> RawPtr?,
+    dictSet: @escaping @convention(c) (RawPtr, RawPtr, RawPtr) -> Void,
+    dataCreate: @escaping @convention(c) (RawPtr?, UnsafePointer<UInt8>?, Int) -> RawPtr?,
+    keyCallbacks: RawPtr, valueCallbacks: RawPtr, constants: [RawPtr]
+  ) {
+    self.copyMatching = copyMatching
+    self.add = add
+    self.update = update
+    self.delete = delete
+    self.dictCreate = dictCreate
+    self.dictSet = dictSet
+    self.dataCreate = dataCreate
+    self.keyCallbacks = keyCallbacks
+    self.valueCallbacks = valueCallbacks
+    kClass = constants[0]
+    kClassGenericPassword = constants[1]
+    kService = constants[2]
+    kAccount = constants[3]
+    kValueData = constants[4]
+    kReturnData = constants[5]
+    kMatchLimit = constants[6]
+    kMatchLimitOne = constants[7]
+    kAccessible = constants[8]
+    kAccessibleAfterFirstUnlockThisDeviceOnly = constants[9]
+    kSynchronizable = constants[10]
+  }
+
+  private static func load() -> SecurityRuntime? {
+    let core = Runtime.coreFoundation
+    guard
+      let sec = Runtime.framework("Security"), let core,
+      let copyMatching = Runtime.symbol(sec, "SecItemCopyMatching", as: (@convention(c) (RawPtr, UnsafeMutablePointer<RawPtr?>?) -> Int32).self),
+      let add = Runtime.symbol(sec, "SecItemAdd", as: (@convention(c) (RawPtr, UnsafeMutablePointer<RawPtr?>?) -> Int32).self),
+      let update = Runtime.symbol(sec, "SecItemUpdate", as: (@convention(c) (RawPtr, RawPtr) -> Int32).self),
+      let delete = Runtime.symbol(sec, "SecItemDelete", as: (@convention(c) (RawPtr) -> Int32).self),
+      let dictCreate = Runtime.symbol(core, "CFDictionaryCreateMutable", as: (@convention(c) (RawPtr?, Int, RawPtr?, RawPtr?) -> RawPtr?).self),
+      let dictSet = Runtime.symbol(core, "CFDictionarySetValue", as: (@convention(c) (RawPtr, RawPtr, RawPtr) -> Void).self),
+      let dataCreate = Runtime.symbol(core, "CFDataCreate", as: (@convention(c) (RawPtr?, UnsafePointer<UInt8>?, Int) -> RawPtr?).self),
+      let keyCallbacks = dlsym(core, "kCFTypeDictionaryKeyCallBacks"),
+      let valueCallbacks = dlsym(core, "kCFTypeDictionaryValueCallBacks")
+    else { return nil }
+    var constants: [RawPtr] = []
+    for name in [
+      "kSecClass", "kSecClassGenericPassword", "kSecAttrService", "kSecAttrAccount", "kSecValueData",
+      "kSecReturnData", "kSecMatchLimit", "kSecMatchLimitOne", "kSecAttrAccessible",
+      "kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly", "kSecAttrSynchronizable",
+    ] {
+      guard let value = Runtime.data(sec, name, as: RawPtr?.self) ?? nil else { return nil }
+      constants.append(value)
+    }
+    return SecurityRuntime(
+      copyMatching: copyMatching, add: add, update: update, delete: delete, dictCreate: dictCreate,
+      dictSet: dictSet, dataCreate: dataCreate, keyCallbacks: keyCallbacks, valueCallbacks: valueCallbacks,
+      constants: constants
+    )
+  }
+
+  /// A new CFMutableDictionary with CFType callbacks (it retains its keys and values). Release it.
+  func dictionary(_ pairs: [(RawPtr, RawPtr)]) -> RawPtr? {
+    guard let dict = dictCreate(nil, pairs.count, keyCallbacks, valueCallbacks) else { return nil }
+    for (key, value) in pairs { dictSet(dict, key, value) }
+    return dict
+  }
+
+  /// A new CFData holding a copy of `bytes`. Release it.
+  func data(_ bytes: [UInt8]) -> RawPtr? {
+    bytes.withUnsafeBufferPointer { dataCreate(nil, $0.baseAddress, bytes.count) }
+  }
+}

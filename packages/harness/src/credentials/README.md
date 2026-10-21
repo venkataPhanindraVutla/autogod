@@ -40,3 +40,9 @@ Missing and malformed names use `E_DENIED` because the contract has no separate 
 `forModel` does not try to find raw secret strings that lack a `{{cred:name}}` token. Doing that needs every stored value and would rewrite prompt text when a secret is a common word. Callers put references in the prompt; `inject` is the only substitution.
 
 1Password CLI is named in ARCHITECTURE §6 and is not in this brief. The ledger was not changed. `@omnis/harness` has no `./credentials` export because `packages/harness/package.json` is outside this task's path.
+
+## Helper-backed keychain (T-108)
+
+`createHelperKeychainBackend({ binary })` is a `KeychainBackend` that spawns the macOS helper (path from `OMNIS_MACOS_HELPER`, never imported) once per call and speaks the helper's stdin/stdout JSON. Names map to service `omnis.cred.<name>`, account `omnis`. The secret is never in argv or env, and the child's stderr is discarded. Wrap it with `createKeychainAdapter`. Tests run it against the helper in fixture mode (`OMNIS_KEYCHAIN_FIXTURE`).
+
+Manual live check (not run by tests): with the helper built, `set` one `omnis.test` item, `get` it back, `delete` it, and look at it in Keychain Access in between (generic password, "This device only", not synced).
