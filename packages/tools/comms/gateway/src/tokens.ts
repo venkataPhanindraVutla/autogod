@@ -147,6 +147,7 @@ export class TokenManager {
         // invalid_grant: the refresh token is revoked or expired. Keeping it only retries a dead token.
         await this.store.delete(this.key(providerId, account), signal)
         this.logger?.error('gateway.tokens.refresh_denied', { provider: providerId, account })
+        throw new GatewayError('E_DENIED', 'authorization was revoked or has expired; reconnect the account')
       }
       throw error
     }

@@ -14,7 +14,10 @@ import {
   type LabelRequest,
   type ReactRequest,
 } from './connector.js'
+import { resolveAttachments } from './attachments.js'
+import { createDraftTool, type GatewayHelpers, type JournalPlan, type Outcome } from './draft.js'
 import { GatewayError, isAbortError } from './errors.js'
+import type { SendJournal } from './send-journal.js'
 import { newExternalRecipients, type RecipientContext } from './recipients.js'
 import type { TokenManager } from './tokens.js'
 
@@ -23,16 +26,27 @@ export interface GatewayDeps {
   tokens: TokenManager
   recipientContext: () => RecipientContext
   logger?: Logger
+  /**
+   * Durable send journal (B10). Sends, reactions and drafts are recorded here
+   * before the connector is called. Without it they fall back to an in-memory
+   * map that does not survive a restart, so the server entry must supply it.
+   */
+  journal?: SendJournal
+  /** Folders attachments may come from; never taken from message content. */
+  attachmentRoots?: () => readonly string[]
 }
 
 const ConnectorIdSchema = z.object({ connector: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/) })
 const READ_ONLY = 'read-only capability; nothing changes'
-const RUNGS = ['T0'] as const
+// Official provider APIs are rung T1 (B10 rules).
+const RUNGS = ['T1'] as const
 
 interface UndoEntry {
   connector: string
-  request: LabelRequest | ReactRequest
-  kind: 'label' | 'react'
+  request?: LabelRequest | ReactRequest
+  kind: 'label' | 'react' | 'custom'
+  /** Used by `custom` entries, e.g. deleting a draft. */
+  custom?: (signal: AbortSignal | undefined) => Promise<void>
 }
 
 export interface Gateway {
@@ -55,6 +69,12 @@ function failure(dryRun: boolean, code: ErrorCode, explanation: string): ToolRes
     undo_unavailable_reason: 'nothing was changed',
     error: { code, explanation },
   })
+}
+
+function withoutResend(args: unknown): unknown {
+  if (typeof args !== 'object' || args === null) return args
+  const { resend_confirmed: _ignored, ...rest } = args as Record<string, unknown>
+  return rest
 }
 
 function fingerprint(value: unknown): string {
@@ -107,10 +127,39 @@ export function createGateway(deps: GatewayDeps): Gateway {
     ctx: ToolContext,
     args: unknown,
     run: () => Promise<ToolResultBody>,
+    plan?: JournalPlan,
   ): Promise<ToolResultBody> {
     if (ctx.dryRun) return guarded(id, true, connectorId, run)
     if (!ctx.idempotencyKey) {
       return failure(false, 'E_DENIED', `${id} requires an idempotency key`)
+    }
+    const journal = deps.journal
+    if (plan && journal) {
+      const key = ctx.idempotencyKey
+      const print = fingerprint(withoutResend(args))
+      return guarded(id, false, connectorId, async () => {
+        // The pending row is committed before the connector is called.
+        const { entry, created } = journal.begin({ capability: id, key, connector: connectorId, account: plan.account, fingerprint: print })
+        if (entry.fingerprint !== print) return failure(false, 'E_DENIED', 'idempotency key was already used with different arguments')
+        if (entry.state === 'sent') return plan.build(entry.outcome as Outcome)
+        if (!created && plan.reconcile) {
+          // A previous attempt may have been accepted by the provider before it was checkpointed.
+          const found = await plan.reconcile(entry.client_id)
+          if (found !== null) {
+            journal.complete(id, key, found)
+            return plan.build(found)
+          }
+          if (plan.requireConfirmation && !plan.confirmed) {
+            // The lookup is not authoritative for this connector, so "not found" does not prove "not sent".
+            return failure(false, 'E_PARTIAL', `the message may have been sent; confirm before resending (journal ${entry.client_id}, pass resend_confirmed: true)`)
+          }
+        } else if (!created && plan.reconcileRequired) {
+          return failure(false, 'E_PARTIAL', 'a previous attempt may have been sent and this connector cannot confirm it; check the mailbox before retrying')
+        }
+        const outcome = await plan.execute(entry.client_id)
+        journal.complete(id, key, outcome)
+        return plan.build(outcome)
+      })
     }
     const cacheKey = `${id}:${ctx.idempotencyKey}`
     const print = fingerprint(args)
@@ -124,7 +173,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
     return out
   }
 
-  const sendArgs = ConnectorIdSchema.and(SendRequestSchema)
+  const sendArgs = ConnectorIdSchema.and(SendRequestSchema).and(z.object({ resend_confirmed: z.boolean().optional() }))
   const send = defineTool({
     id: 'comms.message.send',
     description: 'Send a message through a connector. Tier 2; new external recipients raise it to tier 3.',
@@ -135,22 +184,9 @@ export function createGateway(deps: GatewayDeps): Gateway {
     tier_escalation: [{ trigger: 'external_recipient', raise_to: 3 }],
     args: sendArgs,
     async run(raw, ctx) {
-      const { connector: connectorId, ...request } = sendArgs.parse(raw)
-      return mutation('comms.message.send', connectorId, ctx, raw, async () => {
-        const connector = deps.connectors.get(connectorId)
-        const external = newExternalRecipients(request.recipients, deps.recipientContext())
-        if (ctx.dryRun) {
-          return result({
-            ok: true,
-            dry_run: true,
-            before: null,
-            // Exact targets for the confirm sheet; the body is not echoed.
-            after: { recipients: request.recipients, new_external_recipients: external, subject: request.subject ?? null },
-            undo_handle: null,
-            undo_unavailable_reason: 'a sent message cannot be recalled; this is a preview',
-          })
-        }
-        const sent = await connector.send(request, connectorContext(connector, request.account, ctx))
+      const { connector: connectorId, resend_confirmed: resendConfirmed, ...request } = sendArgs.parse(raw)
+      const build = (outcome: Outcome): ToolResultBody => {
+        const sent = outcome as { message_id: string; thread_id?: string | null }
         return result({
           ok: true,
           dry_run: false,
@@ -159,7 +195,74 @@ export function createGateway(deps: GatewayDeps): Gateway {
           undo_handle: null,
           undo_unavailable_reason: 'a sent message cannot be recalled',
         })
-      })
+      }
+      const connector = (): Connector => deps.connectors.get(connectorId)
+      const attachments = (): ReturnType<typeof resolveAttachments> =>
+        resolveAttachments(request.attachments ?? [], deps.attachmentRoots?.() ?? [])
+      const known = ((): Connector | null => {
+        try {
+          return connector()
+        } catch {
+          return null // the run body reports the unknown connector inside the guard
+        }
+      })()
+      const plan: JournalPlan | undefined = known === null ? undefined : {
+        account: request.account,
+        requireConfirmation: known.lookupAuthoritative === false,
+        confirmed: resendConfirmed === true,
+        execute: async (clientId) => {
+          const c = connector()
+          const files = attachments()
+          const sent = await c.send(
+            { ...request, attachments: files.map((f) => f.path) },
+            { ...connectorContext(c, request.account, ctx), clientId },
+          )
+          return { message_id: sent.message_id, thread_id: sent.thread_id ?? null }
+        },
+        ...(known.findByClientId
+          ? {
+              reconcile: async (clientId: string) => {
+                const c = connector()
+                const found = await c.findByClientId!({ account: request.account, client_id: clientId }, { ...connectorContext(c, request.account, ctx), clientId })
+                return found ? { message_id: found.id, thread_id: null } : null
+              },
+            }
+          : { reconcileRequired: true }),
+        build,
+      }
+      return mutation(
+        'comms.message.send',
+        connectorId,
+        ctx,
+        raw,
+        async () => {
+          const c = connector()
+          const all = [...request.recipients, ...(request.cc ?? []), ...(request.bcc ?? [])]
+          const external = newExternalRecipients(all, deps.recipientContext())
+          const files = attachments()
+          if (ctx.dryRun) {
+            return result({
+              ok: true,
+              dry_run: true,
+              before: null,
+              // Exact targets for the confirm sheet; the body is not echoed.
+              after: {
+                recipients: request.recipients,
+                cc: request.cc ?? [],
+                bcc: request.bcc ?? [],
+                new_external_recipients: external,
+                subject: request.subject ?? null,
+                attachments: files.map((f) => ({ name: f.name, size: f.size })),
+              },
+              undo_handle: null,
+              undo_unavailable_reason: 'a sent message cannot be recalled; this is a preview',
+            })
+          }
+          const sent = await c.send({ ...request, attachments: files.map((f) => f.path) }, connectorContext(c, request.account, ctx))
+          return build(sent)
+        },
+        plan,
+      )
     },
   })
 
@@ -182,6 +285,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
           dry_run: ctx.dryRun,
           before: null,
           after: { untrusted: true, items: hits },
+          untrusted: { source: connector.contentSource ?? 'tool_output' },
           undo_handle: null,
           undo_unavailable_reason: READ_ONLY,
         })
@@ -247,19 +351,8 @@ export function createGateway(deps: GatewayDeps): Gateway {
     args: reactArgs,
     async run(raw, ctx) {
       const { connector: connectorId, ...request } = reactArgs.parse(raw)
-      return mutation('comms.message.react', connectorId, ctx, raw, async () => {
-        const connector = deps.connectors.get(connectorId)
-        if (ctx.dryRun) {
-          return result({
-            ok: true,
-            dry_run: true,
-            before: null,
-            after: { message_id: request.message_id, reaction: request.reaction, remove: request.remove },
-            undo_handle: null,
-            undo_unavailable_reason: 'preview only; nothing was changed',
-          })
-        }
-        const change = await connector.react(request, connectorContext(connector, request.account, ctx))
+      const buildReact = (outcome: Outcome): ToolResultBody => {
+        const change = outcome as { applied: boolean }
         let handle: string | null = null
         if (change.applied) {
           handle = createId('comms-undo')
@@ -273,7 +366,30 @@ export function createGateway(deps: GatewayDeps): Gateway {
           undo_handle: handle,
           ...(handle === null ? { undo_unavailable_reason: 'the reaction was already in the requested state' } : {}),
         })
-      })
+      }
+      const reactPlan: JournalPlan = {
+        account: request.account,
+        // A reaction is a set/unset, so a blind retry is safe and needs no reconcile.
+        execute: async (clientId) => {
+          const c = deps.connectors.get(connectorId)
+          return c.react(request, { ...connectorContext(c, request.account, ctx), clientId })
+        },
+        build: buildReact,
+      }
+      return mutation('comms.message.react', connectorId, ctx, raw, async () => {
+        const connector = deps.connectors.get(connectorId)
+        if (ctx.dryRun) {
+          return result({
+            ok: true,
+            dry_run: true,
+            before: null,
+            after: { message_id: request.message_id, reaction: request.reaction, remove: request.remove },
+            undo_handle: null,
+            undo_unavailable_reason: 'preview only; nothing was changed',
+          })
+        }
+        return buildReact(await connector.react(request, connectorContext(connector, request.account, ctx)))
+      }, reactPlan)
     },
   })
 
@@ -306,7 +422,22 @@ export function createGateway(deps: GatewayDeps): Gateway {
     },
   })
 
-  const tools = [send, search, label, react, status]
+  const helpers: GatewayHelpers = {
+    deps,
+    result,
+    failure,
+    connectorContext,
+    mutation,
+    attachmentsFor: (paths) => resolveAttachments(paths ?? [], deps.attachmentRoots?.() ?? []),
+    registerUndo(connector, run) {
+      const handle = createId('comms-undo')
+      undoJournal.set(handle, { connector, kind: 'custom', custom: run })
+      return handle
+    },
+  }
+  const draft = createDraftTool(helpers)
+
+  const tools = [send, search, label, react, status, draft]
   for (const tool of tools) {
     // Same check the stub runs: the contract package validates the metadata.
     CapabilitySchema.parse({
@@ -326,7 +457,12 @@ export function createGateway(deps: GatewayDeps): Gateway {
       if (!entry) return failure(false, 'E_UNSUPPORTED', 'unknown or already-used undo handle')
       return guarded('comms.undo', false, entry.connector, async () => {
         const connector = deps.connectors.get(entry.connector)
-        const request = entry.request
+        if (entry.kind === 'custom') {
+          await entry.custom!(signal)
+          undoJournal.delete(handle)
+          return result({ ok: true, dry_run: false, before: null, after: { undone: handle }, undo_handle: null, undo_unavailable_reason: 'this was the undo' })
+        }
+        const request = entry.request!
         const ctx = connectorContext(connector, request.account, {
           dryRun: false,
           idempotencyKey: undefined,
