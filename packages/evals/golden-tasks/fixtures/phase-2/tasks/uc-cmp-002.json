@@ -7,9 +7,6 @@
     "Do the expense run: unread receipts since last month, totals in a workbook with a chart, then mail it to accounting after I review",
     "Pull receipt emails from the last 30 days, extract the totals, build the sum chart and prepare the accounting email for my approval"
   ],
-  "pending_capabilities": [
-    "comms.message.draft"
-  ],
   "graph": {
     "nodes": [
       {
@@ -325,7 +322,7 @@
           "id": "comms.message.draft",
           "tier": 1,
           "rungs": [
-            "T0"
+            "T1"
           ],
           "dry_run": true,
           "tier_escalation": [],
