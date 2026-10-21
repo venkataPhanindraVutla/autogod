@@ -70,9 +70,9 @@ Filled in as tasks merge (each task updates its rows; see `tasks/README.md`). Gr
 | UC-MED-005 | Background removal | media.image.bgremove | T0 (local) | B | T-300 | — | Planned |
 | UC-MED-006 | Static capture | media.capture.still | T0 | A | T-300 | — | Planned |
 | UC-MED-007 | Screen recording | media.capture.record | T0 | B | T-300 | — | Planned |
-| UC-DEV-001 | Open project in IDE | dev.ide.open | T0 | A | T-125 | uc-dev-001 | Implemented (golden task is T-132) |
-| UC-DEV-002 | Search and replace | dev.search.replace | T0 | A | T-125 | uc-dev-002 | Implemented (golden task is T-132) |
-| UC-DEV-003 | Refactor | dev.refactor | T0 (LSP/ast-grep) | A | T-125 | uc-dev-003 | Implemented (golden task is T-132) |
+| UC-DEV-001 | Open project in IDE | dev.ide.open | T0 | A | T-125 | uc-dev-001 | Done |
+| UC-DEV-002 | Search and replace | dev.search.replace | T0 | A | T-125 | uc-dev-002 | Done |
+| UC-DEV-003 | Refactor | dev.refactor | T0 (LSP/ast-grep) | A | T-125 | uc-dev-003 | Done |
 | UC-DEV-004 | Shell execution | dev.shell.run | T0 | A | T-120 | uc-dev-004 | Done |
 | UC-DEV-005 | Env and PATH | dev.env.set | T0 | A | T-121 | uc-dev-005 | Done |
 | UC-DEV-006 | Runtime environments | dev.runtime | T0 | A | T-121 | uc-dev-006 | Done |
