@@ -57,3 +57,29 @@ case "audio.write_input_gain":
 Wi-Fi connect accepts only `{{cred:name}}`. The broker resolves it into the helper request. A raw password is `E_DENIED` and is not copied into the result, the error, or the log. Airplane mode turns Wi-Fi and Bluetooth off and restores the radios captured before the first on. A second on does not replace that snapshot. Cellular is `absent`. Eject lists blocking processes as pid and name and does not eject while any remain. Keyboard backlight without a public API returns `E_UNSUPPORTED` and does not write the other input settings. Hotspot always returns `E_UNSUPPORTED`: `Hotspot setup (UC-SYS-010): System Settings via GUI, grade C.`
 
 The default session does not spawn. Tests inject a fake session. This package still has no npm dependency on `@omnis/capability-spec` or `@omnis/shared`.
+
+### Connectivity live helper (T-106 L2)
+
+`helpers/macos-swift/Sources/Connectivity.swift` serves every method in `CONNECTIVITY_HELPER_METHODS` through `connectivityDispatch(method:params:dryRun:)`, which returns `nil` for other methods. The integrator adds one line as the first statement of `HelperBridge.dispatch`: `if let handled = connectivityDispatch(method: method, params: params, dryRun: dryRun) { return handled }`. The tools bind to the helper when `OMNIS_MACOS_HELPER` is set (read per call); unset keeps `E_UNSUPPORTED`. `spawnHelper` takes an `env` option for `OMNIS_CONNECTIVITY_FIXTURE`.
+
+No framework is linked beyond Darwin. CoreWLAN, IOBluetooth and DiskArbitration do not compile under `/usr/bin/swiftc -parse-as-library` on the Command Line Tools toolchain (`redefinition of module 'SwiftBridging'`), so live mechanisms are command-line tools, each isolated in one function with its risk in a comment:
+
+| Area | Mechanism | Risk |
+|---|---|---|
+| Wi-Fi status, power | `networksetup` | Output text is not a stable interface; parses fail closed. SSID can read as absent without Location access. |
+| Wi-Fi scan | `system_profiler SPAirPortDataType -json` | Slow; redacted SSIDs skipped. |
+| Wi-Fi connect | `networksetup -setairportnetwork` | The password is a process argument, visible to same-user `ps` during the call. Never logged or echoed; success is the SSID read back. |
+| Wi-Fi disconnect | power-cycle the interface | macOS may rejoin a preferred network; that returns `E_PARTIAL`. |
+| Bluetooth read | `system_profiler SPBluetoothDataType -json`, controller preference | Scan lists paired and connected devices only. |
+| Bluetooth power, connect, disconnect | optional third-party `blueutil` | Absent tool gives `E_UNSUPPORTED` and changes nothing. |
+| Input | `defaults` on the global domain | Some settings need a re-login. Keyboard backlight has no public API: `E_UNSUPPORTED`. Extra read fields `key_repeat`, `initial_key_repeat`. |
+| Storage | `/Volumes` mount points, `diskutil`, `lsof` | `lsof` sees only this user's processes. |
+
+Tests (`connectivity.live.test.ts`) compile the helper with the hook applied to a temporary copy of `Bridge.swift` and drive it through `OMNIS_CONNECTIVITY_FIXTURE`. The fixture file is the only state written.
+
+Manual live checks (run on a Mac you can recover, helper built and `OMNIS_MACOS_HELPER` set):
+1. Wi-Fi: `wifi status`, then `scan`; `set_power` false then true; confirm `networksetup -getairportpower en0` matches each `after`. `connect` to a test network with a `{{cred:name}}` secret and confirm the SSID in `after` and that the password appears in no result.
+2. Bluetooth: with `blueutil` installed, `status`, `set_power` off and on, `connect` and `disconnect` a paired headset, `battery`.
+3. Airplane: `on` then `off`; Wi-Fi and Bluetooth return to the captured states.
+4. Input: `read`, `set` scroll to standard, confirm `defaults read -g com.apple.swipescrolldirection` is `0`, then `undo`.
+5. Storage: plug a spare USB disk, `list`, open a file on it and confirm `eject` lists the blocker and refuses, close it, `eject`, then `mount`.
