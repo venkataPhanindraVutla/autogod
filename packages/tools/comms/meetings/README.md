@@ -14,13 +14,14 @@
 | `comms.meeting.toggle` | 1 | T4 | `device` mic or camera, `state` on or off. App hotkey first, AX press second, state read back after each. Undo handle. |
 | `comms.meeting.share` | 2 | T4, T5 | Takes the input lock, picks screen or one window, verifies the sharing indicator. Refuses credential-looking window titles. Durable idempotency. |
 | `comms.meeting.leave` | 1 | T4 | Presses leave (and the confirm step where the app has one), verifies the call controls are gone. |
+| `comms.meeting.stop_share` | 1 | T4 | Stops the share, verifies the indicator is gone. The undo handle of share. |
 | `comms.meeting.state` | 0 | T4 | `in_call`, `mic`, `camera`, `sharing` from the app's real controls. |
 
 Errors: `E_DENIED` (bad host, lock held, credential window, ambiguous window), `E_PARTIAL` (state cannot be read), `E_TIMEOUT` (read back but did not change), `E_UNSUPPORTED` (not in a call, Meet tab not owned, port not wired).
 
 ## Untrusted links and tier
 
-No escalation trigger in `capability-spec` describes "link came from untrusted content", and none was added. `join` is tier 2, and the T-016 taint gate blocks every tainted argument on a tier >= 2 call until the user confirms, so the link needs confirmation without a trigger. The camera-on and share-start tier 2 rules in the brief: share is tier 2 already; camera-on stays tier 1 (see Questions in the PR).
+`join` is tier 2, so the T-016 taint gate blocks a tainted link until the user confirms; no trigger is needed. `toggle` declares `media_capture_on` (ADR-0007): turning a mic or camera on is tier 2, off stays tier 1. `share` is already tier 2; the contract forbids a trigger that does not raise the tier, so it declares none.
 
 ## Ports and how a planner composes them
 

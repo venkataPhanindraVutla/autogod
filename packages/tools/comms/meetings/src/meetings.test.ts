@@ -53,8 +53,10 @@ describe('capability contract', () => {
       'comms.meeting.leave',
       'comms.meeting.share',
       'comms.meeting.state',
+      'comms.meeting.stop_share',
       'comms.meeting.toggle',
     ])
+    expect(tool('comms.meeting.toggle').tier_escalation).toEqual([{ trigger: 'media_capture_on', raise_to: 2 }])
     const tiers = Object.fromEntries(meetings.tools.map((t) => [t.id, t.tier]))
     expect(tiers).toMatchObject({
       'comms.meeting.join': 2,
@@ -394,6 +396,22 @@ describe('share', () => {
     app.picker = null
     app.sharing = true
     expect((await tool('comms.meeting.share').run(win(), live('b'))).error?.code).toBe('E_DENIED')
+  })
+
+  it('hands out comms.meeting.stop_share as the undo of a share and reads the indicator back', async () => {
+    const out = await tool('comms.meeting.share').run(win(), live())
+    expect(out.undo_handle).not.toBeNull()
+    const undone = await meetings.undo(out.undo_handle!)
+    expect(undone).toMatchObject({ ok: true, after: { sharing: false } })
+    expect(app.sharing).toBe(false)
+  })
+
+  it('stop_share returns E_TIMEOUT when the indicator stays and E_PARTIAL when unreadable', async () => {
+    app.sharing = true
+    app.stuck = true
+    expect((await tool('comms.meeting.stop_share').run({ provider: 'zoom' }, live('a'))).error?.code).toBe('E_TIMEOUT')
+    app.unreadable = true
+    expect((await tool('comms.meeting.stop_share').run({ provider: 'zoom' }, live('b'))).error?.code).toBe('E_PARTIAL')
   })
 
   it('requires an app for a window share and previews on dry run', async () => {

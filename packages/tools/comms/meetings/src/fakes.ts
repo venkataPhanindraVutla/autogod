@@ -57,7 +57,7 @@ function nodes(app: FakeApp): AxNode[] {
       n('camera', app.camera ? 'Stop Video' : 'Start Video'),
       n('share', 'Share Screen'),
       n('leave', 'Leave'),
-      ...(app.sharing ? [n('indicator', 'You are screen sharing')] : []),
+      ...(app.sharing ? [n('indicator', 'You are screen sharing'), n('stop', 'Stop Share')] : []),
     ]
   }
   return [n('home', 'Home')]
@@ -75,6 +75,7 @@ export function fakeAx(app: FakeApp): AxPort {
       else if (ref === 'camera') app.camera = !app.camera
       else if (ref === 'join') app.phase = 'call'
       else if (ref === 'leave') app.phase = 'prejoin'
+      else if (ref === 'stop') app.sharing = false
       else if (ref === 'share') app.picker = [...app.pickerWindows]
       else if (ref.startsWith('pick:')) app.pickedRef = ref
       else if (ref === 'share-confirm') {

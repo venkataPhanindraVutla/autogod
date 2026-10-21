@@ -22,6 +22,7 @@ export interface AppProfile {
   camera: ToggleLabels
   /** Present only while this app is sharing. */
   sharingIndicator: readonly string[]
+  stopShareButtons: readonly string[]
   shareButton: readonly string[]
   /** Picker confirm button. */
   shareConfirm: readonly string[]
@@ -41,6 +42,7 @@ export const APPS: Record<Provider, AppProfile> = {
     mic: { whenOn: ['mute'], whenOff: ['unmute'], hotkey: 'cmd+shift+a' },
     camera: { whenOn: ['stop video'], whenOff: ['start video'], hotkey: 'cmd+shift+v' },
     sharingIndicator: ['you are screen sharing', 'stop share'],
+    stopShareButtons: ['stop share'],
     shareButton: ['share screen', 'share'],
     shareConfirm: ['share'],
     screenEntries: ['screen', 'desktop 1'],
@@ -54,6 +56,7 @@ export const APPS: Record<Provider, AppProfile> = {
     mic: { whenOn: ['mute', 'mute mic'], whenOff: ['unmute', 'unmute mic'], hotkey: 'cmd+shift+m' },
     camera: { whenOn: ['turn camera off', 'camera off'], whenOff: ['turn camera on', 'camera on'], hotkey: 'cmd+shift+o' },
     sharingIndicator: ['you are sharing', 'stop sharing'],
+    stopShareButtons: ['stop sharing'],
     shareButton: ['share', 'share content'],
     shareConfirm: ['share', 'start sharing'],
     screenEntries: ['screen', 'screen 1'],
@@ -67,6 +70,7 @@ export const APPS: Record<Provider, AppProfile> = {
     mic: { whenOn: ['turn off microphone'], whenOff: ['turn on microphone'], hotkey: 'cmd+d' },
     camera: { whenOn: ['turn off camera'], whenOff: ['turn on camera'], hotkey: 'cmd+e' },
     sharingIndicator: ['you are presenting', 'stop presenting'],
+    stopShareButtons: ['stop presenting'],
     shareButton: ['present now'],
     shareConfirm: ['share'],
     screenEntries: ['your entire screen', 'entire screen'],

@@ -108,7 +108,10 @@ export function createMeetings(deps: MeetingsDeps): Meetings {
   const settleMs = deps.settleMs ?? 250
   const attempts = deps.attempts ?? 4
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
-  const journal = new Map<string, { provider: Provider; device: 'mic' | 'camera'; state: 'on' | 'off' }>()
+  const journal = new Map<
+    string,
+    { kind: 'toggle'; provider: Provider; device: 'mic' | 'camera'; state: 'on' | 'off' } | { kind: 'stop_share'; provider: Provider }
+  >()
   const memo = new Map<string, { fingerprint: string; result: ToolResultBody }>()
 
   async function nodesOf(profile: AppProfile): Promise<AxNode[] | null> {
@@ -290,7 +293,7 @@ export function createMeetings(deps: MeetingsDeps): Meetings {
     }
     if (verdict === 'mismatch') throw new Stop('E_TIMEOUT', `the ${args.device} did not change to ${args.state}`)
     const handle = createId('meeting-undo')
-    journal.set(handle, { provider: args.provider, device: args.device, state: args.state === 'on' ? 'off' : 'on' })
+    journal.set(handle, { kind: 'toggle', provider: args.provider, device: args.device, state: args.state === 'on' ? 'off' : 'on' })
     return result({
       ok: true,
       dry_run: false,
@@ -307,6 +310,7 @@ export function createMeetings(deps: MeetingsDeps): Meetings {
     rungs: ['T4'],
     dry_run: true,
     idempotency_key: 'comms.meeting.toggle:caller-key',
+    tier_escalation: [{ trigger: 'media_capture_on', raise_to: 2 }],
     args: ToggleArgs,
     run: (raw, ctx) => {
       const args = ToggleArgs.parse(raw)
@@ -441,13 +445,14 @@ export function createMeetings(deps: MeetingsDeps): Meetings {
     const verdict = await settle(profile, (s) => s.sharing)
     if (verdict === 'unreadable') throw new Stop('E_PARTIAL', 'the share was started but the sharing indicator could not be read')
     if (verdict === 'mismatch') throw new Stop('E_TIMEOUT', 'the sharing indicator did not appear')
+    const handle = createId('meeting-undo')
+    journal.set(handle, { kind: 'stop_share', provider: args.provider })
     return result({
       ok: true,
       dry_run: false,
       before: { sharing: false },
       after: { sharing: true, ...target },
-      undo_handle: null,
-      undo_unavailable_reason: 'there is no stop-share capability; use the Stop Share control in the app',
+      undo_handle: handle,
     })
   }
 
@@ -466,11 +471,57 @@ export function createMeetings(deps: MeetingsDeps): Meetings {
           const state = await readState(APPS[args.provider])
           if (state === null) throw new Stop('E_PARTIAL', 'an earlier attempt may have started a share; its state cannot be read, so nothing was repeated')
           if (state.sharing) {
-            return result({ ok: true, dry_run: false, before: null, after: { sharing: true }, undo_handle: null, undo_unavailable_reason: 'there is no stop-share capability; use the Stop Share control in the app' })
+            return result({ ok: true, dry_run: false, before: null, after: { sharing: true }, undo_handle: null, undo_unavailable_reason: 'the earlier attempt is not journaled; use comms.meeting.stop_share' })
           }
           throw new Stop('E_PARTIAL', 'an earlier attempt may have run and no share is showing; nothing was repeated, retry with a new key')
         })()
       return durable('comms.meeting.share', ctx, args, resume, () => shareRun(args, ctx))
+    },
+  })
+
+  // ---- stop_share -------------------------------------------------------
+
+  async function stopShareCore(provider: Provider, ctx: ToolContext): Promise<ToolResultBody> {
+    const profile = APPS[provider]
+    await guardProvider(provider)
+    const before = await readState(profile)
+    if (before === null) throw new Stop('E_PARTIAL', 'the call controls could not be read, so nothing was changed')
+    if (!before.sharing) {
+      return result({ ok: true, dry_run: ctx.dryRun, before: { sharing: false }, after: { sharing: false }, undo_handle: null, undo_unavailable_reason: 'no share was active' })
+    }
+    if (ctx.dryRun) {
+      return result({ ok: true, dry_run: true, before: { sharing: true }, after: { sharing: false }, undo_handle: null, undo_unavailable_reason: 'preview only; nothing was changed' })
+    }
+    await withLock(ctx, async (step) => {
+      const nodes = await nodesOf(profile)
+      const button = nodes === null ? undefined : anyTitled(nodes, profile.stopShareButtons)[0]
+      if (!button) throw new Stop('E_PARTIAL', 'the stop-share control could not be found')
+      await step(() => deps.ax.press(button.ref))
+    })
+    const verdict = await settle(profile, (s) => !s.sharing)
+    if (verdict === 'unreadable') throw new Stop('E_PARTIAL', 'stop share was pressed but the sharing indicator could not be read')
+    if (verdict === 'mismatch') throw new Stop('E_TIMEOUT', 'the sharing indicator is still showing')
+    return result({
+      ok: true,
+      dry_run: false,
+      before: { sharing: true },
+      after: { sharing: false },
+      undo_handle: null,
+      undo_unavailable_reason: 'start a new share with comms.meeting.share',
+    })
+  }
+
+  const stopShare = defineTool({
+    id: 'comms.meeting.stop_share',
+    description: 'Stop the active screen or window share and verify the sharing indicator is gone. Tier 1.',
+    tier: 1,
+    rungs: ['T4'],
+    dry_run: true,
+    idempotency_key: 'comms.meeting.stop_share:caller-key',
+    args: ProviderArgs,
+    run: (raw, ctx) => {
+      const args = ProviderArgs.parse(raw)
+      return memoized('comms.meeting.stop_share', ctx, args, () => stopShareCore(args.provider, ctx))
     },
   })
 
@@ -562,7 +613,7 @@ export function createMeetings(deps: MeetingsDeps): Meetings {
     },
   })
 
-  const tools = [join, toggle, share, leave, stateTool]
+  const tools = [join, toggle, share, stopShare, leave, stateTool]
   for (const tool of tools) {
     CapabilitySchema.parse({
       id: tool.id,
@@ -580,7 +631,11 @@ export function createMeetings(deps: MeetingsDeps): Meetings {
       const entry = journal.get(handle)
       if (!entry) return failure(false, 'E_UNSUPPORTED', 'unknown or already-used undo handle')
       const ctx: ToolContext = { dryRun: false, idempotencyKey: undefined, signal }
-      const out = await guarded('comms.meeting.undo', false, () => toggleCore({ provider: entry.provider, device: entry.device, state: entry.state }, ctx))
+      const run =
+        entry.kind === 'toggle'
+          ? () => toggleCore({ provider: entry.provider, device: entry.device, state: entry.state }, ctx)
+          : () => stopShareCore(entry.provider, ctx)
+      const out = await guarded('comms.meeting.undo', false, run)
       if (out.ok) journal.delete(handle)
       return out
     },
