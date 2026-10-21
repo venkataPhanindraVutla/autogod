@@ -1,8 +1,28 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 
-/** Same file the watchdog holds and releases (apps/watchdog `--lock`). */
-export const DEFAULT_INPUT_LOCK_PATH = '/tmp/omnis-input.lock'
+/**
+ * The file the watchdog holds and releases (apps/watchdog `--lock`). The launcher must pass the
+ * same path to both. os.tmpdir() is per-user on macOS, so another user cannot pre-create it.
+ */
+export const DEFAULT_INPUT_LOCK_PATH = path.join(tmpdir(), 'omnis', 'input.lock')
+
+/** The managed directory must be ours alone: owned by this user and not group or world writable. */
+export function unsafeLockDirReason(dir: string): string | null {
+  let info
+  try {
+    info = lstatSync(dir)
+  } catch {
+    return 'the input lock directory could not be inspected'
+  }
+  if (!info.isDirectory()) return 'the input lock directory is not a directory'
+  if (typeof process.getuid === 'function' && info.uid !== process.getuid()) {
+    return 'the input lock directory is owned by another user'
+  }
+  if ((info.mode & 0o022) !== 0) return 'the input lock directory is writable by group or others'
+  return null
+}
 
 /**
  * Monotonic count of PHYSICAL input events. Synthetic events from this package
@@ -41,10 +61,15 @@ export interface InputLockLease {
   release(): void
 }
 
-export type AcquireResult = { ok: true; lease: InputLockLease } | { ok: false; reason: 'held' }
+export type AcquireResult =
+  | { ok: true; lease: InputLockLease }
+  | { ok: false; reason: 'held' }
+  | { ok: false; reason: 'unsafe_dir'; explanation: string }
 
 export interface InputLockOptions {
   lockPath?: string
+  /** Check the lock directory's owner and mode. Default: on for the default path, off for a custom one. */
+  enforceOwnerOnlyDir?: boolean
   source: PhysicalInputSource
   clock?: Clock
   /** Poll period. Detection latency is at most this. */
@@ -59,6 +84,7 @@ export interface InputLock {
 
 export function createInputLock(options: InputLockOptions): InputLock {
   const lockPath = options.lockPath ?? DEFAULT_INPUT_LOCK_PATH
+  const managed = options.enforceOwnerOnlyDir ?? options.lockPath === undefined
   const clock = options.clock ?? systemClock
   const pollMs = options.pollMs ?? 50
   const budget = options.yieldBudgetMs ?? 200
@@ -67,8 +93,18 @@ export function createInputLock(options: InputLockOptions): InputLock {
   }
 
   async function acquire(): Promise<AcquireResult> {
+    const dir = path.dirname(lockPath)
     try {
-      mkdirSync(path.dirname(lockPath), { recursive: true })
+      // Only the default directory is ours to police; a caller-supplied path is the caller's choice.
+      mkdirSync(dir, { recursive: true, mode: 0o700 })
+    } catch {
+      return { ok: false, reason: 'held' }
+    }
+    if (managed) {
+      const unsafe = unsafeLockDirReason(dir)
+      if (unsafe) return { ok: false, reason: 'unsafe_dir', explanation: unsafe }
+    }
+    try {
       // `wx` is the single-owner test: it fails if the watchdog or another harness holds the file.
       writeFileSync(lockPath, 'held\n', { flag: 'wx', mode: 0o600 })
     } catch {
