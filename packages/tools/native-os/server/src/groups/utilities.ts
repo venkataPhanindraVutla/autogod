@@ -3,6 +3,7 @@ import { readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { realpath } from 'node:fs/promises'
 import type { HelperToolResult } from '../bridge.js'
+import { liveHelperSession } from '../helper-session.js'
 import type { NativeOsServer, NativeOsTool, NativeOsToolResult } from '../registry.js'
 
 /**
@@ -73,17 +74,25 @@ const ACTIONS = new Set([
   'focus',
 ])
 
+/**
+ * Default bridge. With OMNIS_MACOS_HELPER unset it returns E_UNSUPPORTED and spawns nothing.
+ * With it set, calls go to the shared helper session (helper-session.ts).
+ */
 const defaultBridge: UtilityBridge = {
   async call(request) {
-    return {
-      ok: false,
-      dry_run: request.dry_run === true,
-      before: null,
-      after: null,
-      undo_handle: null,
-      undo_unavailable_reason: 'the helper does not implement that method',
-      error: { code: 'E_UNSUPPORTED', explanation: 'the helper does not implement that method' },
+    const session = liveHelperSession()
+    if (!session) {
+      return {
+        ok: false,
+        dry_run: request.dry_run === true,
+        before: null,
+        after: null,
+        undo_handle: null,
+        undo_unavailable_reason: 'the helper does not implement that method',
+        error: { code: 'E_UNSUPPORTED', explanation: 'the helper does not implement that method' },
+      }
     }
+    return session.call(request)
   },
 }
 

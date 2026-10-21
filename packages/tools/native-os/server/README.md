@@ -57,3 +57,63 @@ case "audio.write_input_gain":
 Wi-Fi connect accepts only `{{cred:name}}`. The broker resolves it into the helper request. A raw password is `E_DENIED` and is not copied into the result, the error, or the log. Airplane mode turns Wi-Fi and Bluetooth off and restores the radios captured before the first on. A second on does not replace that snapshot. Cellular is `absent`. Eject lists blocking processes as pid and name and does not eject while any remain. Keyboard backlight without a public API returns `E_UNSUPPORTED` and does not write the other input settings. Hotspot always returns `E_UNSUPPORTED`: `Hotspot setup (UC-SYS-010): System Settings via GUI, grade C.`
 
 The default session does not spawn. Tests inject a fake session. This package still has no npm dependency on `@omnis/capability-spec` or `@omnis/shared`.
+
+## Live helper wiring, lane L1 (T-106): power, audio, display
+
+With `OMNIS_MACOS_HELPER` set, audio, display and power bind to one shared helper session (`src/helper-session.ts`). Unset: audio and display return `E_UNSUPPORTED` as before, power keeps its local `pmset` host. Only `OMNIS_<GROUP>_FIXTURE` variables are forwarded to the helper.
+
+Hooks for all six dispatchers are in `Bridge.swift` (integrated).
+
+No framework is linked. `Audio.swift` and `Display.swift` call CoreAudio, CoreGraphics, CoreFoundation, IOKit, DisplayServices and CoreBrightness through `dlopen`/`dlsym`, because `import` of a system framework does not compile under the Command Line Tools here. Private APIs, each in one function with a risk comment: DisplayServices brightness (built-in), IOAVService DDC/CI (external, Apple Silicon), CBBlueLightClient (Night Shift; Kelvin is never exposed, so live Kelvin is `null`). Live modes use public CoreGraphics, session-only; rotation changes and `secondary_only` are `E_UNSUPPORTED`.
+
+Manual live checks (never run by tests):
+1. Audio: set `OMNIS_MACOS_HELPER`, call `native.audio.set_volume` `{action:'set',level:30}`; `after.volume` must equal the System Settings slider; undo with the returned handle. `set_route` list, then switch output to another device and back. `set_input_gain` on a mic that exposes gain.
+2. Display: `native.display.set_brightness` builtin 50 then undo; external on a DDC monitor, and on a dock without DDC expect the DDC limitation. `night_shift` enabled true then false. `set_mode` to a listed resolution, confirm, and let an unconfirmed one revert after 15 s.
+3. Power: `native.power.battery`, `native.diag.resources`, `native.power.profile` low_power then balanced. Do not run `transition` live except on a machine you can restart.
+
+### Connectivity live helper (T-106 L2)
+
+`helpers/macos-swift/Sources/Connectivity.swift` serves every method in `CONNECTIVITY_HELPER_METHODS` through `connectivityDispatch(method:params:dryRun:)`, which returns `nil` for other methods. The hook is in `Bridge.swift`. The tools bind to the helper when `OMNIS_MACOS_HELPER` is set (read per call); unset keeps `E_UNSUPPORTED`. `spawnHelper` takes an `env` option for `OMNIS_CONNECTIVITY_FIXTURE`.
+
+No framework is linked beyond Darwin. CoreWLAN, IOBluetooth and DiskArbitration do not compile under `/usr/bin/swiftc -parse-as-library` on the Command Line Tools toolchain (`redefinition of module 'SwiftBridging'`), so live mechanisms are command-line tools, each isolated in one function with its risk in a comment:
+
+| Area | Mechanism | Risk |
+|---|---|---|
+| Wi-Fi status, power | `networksetup` | Output text is not a stable interface; parses fail closed. SSID can read as absent without Location access. |
+| Wi-Fi scan | `system_profiler SPAirPortDataType -json` | Slow; redacted SSIDs skipped. |
+| Wi-Fi connect | `networksetup -setairportnetwork` | The password is a process argument, visible to same-user `ps` during the call. Never logged or echoed; success is the SSID read back. |
+| Wi-Fi disconnect | power-cycle the interface | macOS may rejoin a preferred network; that returns `E_PARTIAL`. |
+| Bluetooth read | `system_profiler SPBluetoothDataType -json`, controller preference | Scan lists paired and connected devices only. |
+| Bluetooth power, connect, disconnect | optional third-party `blueutil` | Absent tool gives `E_UNSUPPORTED` and changes nothing. |
+| Input | `defaults` on the global domain | Some settings need a re-login. Keyboard backlight has no public API: `E_UNSUPPORTED`. Extra read fields `key_repeat`, `initial_key_repeat`. |
+| Storage | `/Volumes` mount points, `diskutil`, `lsof` | `lsof` sees only this user's processes. |
+
+Tests (`connectivity.live.test.ts`) use the shared real helper build (`src/test-helper-binary.ts`) and drive it through `OMNIS_CONNECTIVITY_FIXTURE`. The fixture file is the only state written.
+
+Manual live checks (run on a Mac you can recover, helper built and `OMNIS_MACOS_HELPER` set):
+1. Wi-Fi: `wifi status`, then `scan`; `set_power` false then true; confirm `networksetup -getairportpower en0` matches each `after`. `connect` to a test network with a `{{cred:name}}` secret and confirm the SSID in `after` and that the password appears in no result.
+2. Bluetooth: with `blueutil` installed, `status`, `set_power` off and on, `connect` and `disconnect` a paired headset, `battery`.
+3. Airplane: `on` then `off`; Wi-Fi and Bluetooth return to the captured states.
+4. Input: `read`, `set` scroll to standard, confirm `defaults read -g com.apple.swipescrolldirection` is `0`, then `undo`.
+5. Storage: plug a spare USB disk, `list`, open a file on it and confirm `eject` lists the blocker and refuses, close it, `eject`, then `mount`.
+
+## Apps, windows and utilities live helper (T-106 lane L3)
+
+`apps.ts` and `utilities.ts` default to the shared helper session (`src/helper-session.ts`) when `OMNIS_MACOS_HELPER` is set (`OMNIS_APPS_FIXTURE` / `OMNIS_UTILITIES_FIXTURE` are forwarded when present). Unset keeps `E_UNSUPPORTED` with "the helper does not implement that method". Swift: `helpers/macos-swift/Sources/Apps.swift` (`appsDispatch`) and `Utilities.swift` (`utilitiesDispatch`, which uses `ObjCBridge`, `helperRunCommand` and `readFileBytes` from Apps.swift). Both return nil for methods they do not own.
+
+The hooks are in `Bridge.swift`. Build with every file in `Sources/`. No framework is linked: the toolchain here cannot import Foundation, AppKit, EventKit or ApplicationServices, so each is `dlopen`ed and called through the Objective-C runtime or its C entry points (AppKit, EventKit, ApplicationServices, CoreFoundation at runtime).
+
+| Method | Mechanism | Risk |
+|---|---|---|
+| `apps.inspect/launch/term/kill` | NSWorkspace, NSRunningApplication (`terminate`, `forceTerminate`), `/usr/bin/open` | kill never signals pid 0/1, this process, or a process NSWorkspace does not list as an application (`E_DENIED`); the tier-3 gate stays in TypeScript |
+| `windows.inspect/list/set_frame/focus` | AXUIElement (needs Accessibility, else `E_DENIED`) | private `_AXUIElementGetWindow` gives window ids `pid:windowNumber`; if absent, `E_UNSUPPORTED`. "Maximized" is true only while a window still has the frame this helper set |
+| `utilities.calendar.*` | EventKit, status read first, request only when not determined | EventKit cannot add attendees, so `recipients` is `E_UNSUPPORTED`; reminders report their due date as `start` |
+| `utilities.clipboard.*` | NSPasteboard | ConcealedType, TransientType, AutoGeneratedType: reported concealed, text never read |
+| `utilities.notify.post` | `osascript display notification` with argv | `delivered` is the exit status; macOS has no delivery read-back. `notify.list` is what this helper process posted; there is no public list of other apps' notifications |
+| `utilities.notify.focus` | `/usr/bin/shortcuts run "Omnis Focus" --input-path` | state read from `~/Library/DoNotDisturb/DB/Assertions.json` (needs Full Disk Access); unreadable is `E_PARTIAL` |
+
+Manual live checks (never in tests): with `OMNIS_MACOS_HELPER` set and no fixture, (1) `apps.inspect` for Finder; (2) grant Accessibility, `windows.list`, then tile a TextEdit window; (3) `calendar.create` then `remove` against a disposable calendar and approve the prompt; (4) copy text from a password manager and confirm `clipboard.read` reports `concealed`; (5) install an "Omnis Focus" shortcut that reads its input, then call `notify.focus` on and off; (6) `notify.post`. Tests: `src/groups/helper-apps-utilities.test.ts`.
+
+## One helper process (T-106 integration)
+
+Every native group reaches the helper through `liveHelperSession()` in `src/helper-session.ts`: one process, all `OMNIS_<GROUP>_FIXTURE` variables forwarded, 60 s call timeout. `Bridge.swift` routes in this order: permissions, audio, display, `power.*`, connectivity, apps, utilities, then `E_UNSUPPORTED`. `helper-collision.test.ts` asserts each method a TypeScript group calls is claimed by exactly one dispatcher. Tests build the helper once per source state through `src/test-helper-binary.ts` (cached in the OS temp directory, shared across workers).

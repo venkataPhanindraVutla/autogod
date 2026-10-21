@@ -4,13 +4,8 @@
  * Per-app volume does not call the helper: ADR-0001 says macOS has no public
  * API, and this task does not invent a scripting path around that.
  */
-import {
-  spawnHelper,
-  type HelperCall,
-  type HelperErrorCode,
-  type HelperSession,
-  type HelperToolResult,
-} from '../bridge.js'
+import type { HelperCall, HelperErrorCode, HelperToolResult } from '../bridge.js'
+import { liveHelperSession } from '../helper-session.js'
 import type { NativeOsServer, NativeOsTool, NativeOsToolResult } from '../registry.js'
 
 export const PER_APP_AUDIO_EXPLANATION =
@@ -883,14 +878,12 @@ export function createAudioTools(port: AudioPort): readonly NativeOsTool[] {
 }
 
 function unboundPort(): AudioPort {
-  let session: HelperSession | undefined
   return {
     call(request) {
-      const binary = process.env.OMNIS_MACOS_HELPER
-      if (!binary) {
+      const session = liveHelperSession()
+      if (!session) {
         return Promise.resolve(helperFailure('E_UNSUPPORTED', 'the macOS helper binary is not configured'))
       }
-      if (!session) session = spawnHelper({ binary })
       return session.call(request)
     },
   }

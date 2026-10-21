@@ -59,6 +59,13 @@ struct HelperBridge {
     case "permissions.require":
       return require(params: params, dryRun: dryRun)
     default:
+      // Each hook returns nil for methods it does not own; helper-collision.test.ts proves no method has two owners.
+      if let result = audioDispatch(method: method, params: params, dryRun: dryRun) { return result }
+      if let result = displayDispatch(method: method, params: params, dryRun: dryRun) { return result }
+      if method.hasPrefix("power.") { return powerDispatch(method: method, params: params, dryRun: dryRun, source: powerFixtureFromProcess()) }
+      if let result = connectivityDispatch(method: method, params: params, dryRun: dryRun) { return result }
+      if let result = appsDispatch(method: method, params: params, dryRun: dryRun) { return result }
+      if let result = utilitiesDispatch(method: method, params: params, dryRun: dryRun) { return result }
       return failure(dryRun: dryRun, code: "E_UNSUPPORTED", explanation: "the helper does not implement that method")
     }
   }

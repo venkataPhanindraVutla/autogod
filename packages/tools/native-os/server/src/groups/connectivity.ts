@@ -1,4 +1,5 @@
 import type { HelperSession, HelperToolResult } from '../bridge.js'
+import { liveHelperSession } from '../helper-session.js'
 import type { NativeOsServer, NativeOsTool, NativeOsToolResult } from '../registry.js'
 
 /**
@@ -185,6 +186,15 @@ const unconfigured: HelperSession = {
       undo_unavailable_reason: 'the helper is not configured',
       error: { code: 'E_UNSUPPORTED', explanation: 'the macOS helper is not configured' },
     }
+  },
+  close() {},
+}
+
+/** T-106. Shared live session when `OMNIS_MACOS_HELPER` is set (read per call); otherwise `unconfigured`. */
+const sharedSession: HelperSession = {
+  call(request) {
+    const session = liveHelperSession()
+    return session ? session.call(request) : unconfigured.call(request)
   },
   close() {},
 }
@@ -1289,7 +1299,7 @@ export interface ConnectivityTools {
 
 export function createConnectivityTools(deps?: ConnectivityDeps): ConnectivityTools {
   const env: Env = {
-    session: deps?.session ?? unconfigured,
+    session: deps?.session ?? sharedSession,
     broker: deps?.broker ?? unconfiguredBroker,
     log: deps?.log ?? silentLog,
     journal: createJournal(),

@@ -1,3 +1,4 @@
+import { liveHelperSession } from '../helper-session.js'
 import type { NativeOsServer, NativeOsTool, NativeOsToolResult } from '../registry.js'
 
 /**
@@ -127,17 +128,27 @@ export interface AppsBridge {
   }): Promise<NativeOsToolResult>
 }
 
+function unconfigured(request: { dry_run?: boolean }): NativeOsToolResult {
+  return {
+    ok: false,
+    dry_run: request.dry_run === true,
+    before: null,
+    after: null,
+    undo_handle: null,
+    undo_unavailable_reason: HELPER_MISSING,
+    error: { code: 'E_UNSUPPORTED', explanation: HELPER_MISSING },
+  }
+}
+
+/**
+ * Default bridge. With OMNIS_MACOS_HELPER unset it returns E_UNSUPPORTED and spawns nothing.
+ * With it set, calls go to the shared helper session (helper-session.ts).
+ */
 const disconnected: AppsBridge = {
   async call(request) {
-    return {
-      ok: false,
-      dry_run: request.dry_run === true,
-      before: null,
-      after: null,
-      undo_handle: null,
-      undo_unavailable_reason: HELPER_MISSING,
-      error: { code: 'E_UNSUPPORTED', explanation: HELPER_MISSING },
-    }
+    const session = liveHelperSession()
+    if (!session) return unconfigured(request)
+    return session.call(request)
   },
 }
 

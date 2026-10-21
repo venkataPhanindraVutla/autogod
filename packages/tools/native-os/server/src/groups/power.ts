@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process'
+import type { HelperSession, HelperToolResult } from '../bridge.js'
+import { liveHelperSession } from '../helper-session.js'
 import type { NativeOsServer, NativeOsTool } from '../registry.js'
 
 type ErrorCode = 'E_UNSUPPORTED' | 'E_DENIED' | 'E_TIMEOUT' | 'E_PARTIAL'
@@ -339,6 +341,138 @@ export function createLiveHost(run: CommandRunner = spawnCommand): PowerHost {
   }
 }
 
+/**
+ * Follows `OMNIS_MACOS_HELPER` on every call: set routes through the live helper session,
+ * unset keeps the local command host that existed before T-106.
+ */
+export function defaultPowerHost(run: CommandRunner = spawnCommand): PowerHost {
+  const local = createLiveHost(run)
+  let bound: { session: HelperSession; host: PowerHost } | undefined
+  function current(): PowerHost {
+    const session = liveHelperSession()
+    if (!session) return local
+    if (bound?.session !== session) bound = { session, host: createHelperPowerHost(session) }
+    return bound.host
+  }
+  return {
+    read: () => current().read(),
+    setProfile: (profile) => current().setProfile(profile),
+    applyTransition: (action, force) => current().applyTransition(action, force),
+  }
+}
+
+let powerRequest = 0
+
+async function powerCall(
+  session: HelperSession,
+  method: (typeof POWER_HELPER_METHODS)[number],
+  params: Record<string, string>,
+  dryRun: boolean,
+): Promise<HostResult<HelperToolResult>> {
+  powerRequest += 1
+  let result: HelperToolResult
+  try {
+    result = await session.call({ id: `power-${powerRequest}`, method, params, dry_run: dryRun })
+  } catch {
+    return { ok: false, code: 'E_UNSUPPORTED' }
+  }
+  if (!result.ok) return { ok: false, code: result.error?.code ?? 'E_UNSUPPORTED' }
+  return { ok: true, value: result }
+}
+
+/** Reads battery, resources and profile through the helper's power.* methods. */
+export function createHelperPowerHost(session: HelperSession): PowerHost {
+  return {
+    async read() {
+      // Per-process energy needs a privileged reading. Ask once; a refusal means unprivileged.
+      let privileged = true
+      let battery = await powerCall(session, 'power.battery', { include_processes: 'true' }, true)
+      if (!battery.ok && battery.code === 'E_DENIED') {
+        privileged = false
+        battery = await powerCall(session, 'power.battery', {}, true)
+      }
+      if (!battery.ok) return battery
+      const resources = await powerCall(session, 'power.resources', {}, true)
+      if (!resources.ok) return resources
+      const profile = await powerCall(session, 'power.profile', {}, true)
+      if (!profile.ok) return profile
+      const reading = readingFromHelper(battery.value.after, resources.value.after, profile.value.after, privileged)
+      if (!reading) return { ok: false, code: 'E_UNSUPPORTED' }
+      return { ok: true, value: reading }
+    },
+    async setProfile(profile) {
+      const wrote = await powerCall(session, 'power.profile', { profile }, false)
+      if (!wrote.ok) return wrote
+      return { ok: true, value: true }
+    },
+    async applyTransition(action, force) {
+      const applied = await powerCall(
+        session,
+        'power.transition',
+        { action, force: force ? 'true' : 'false', confirmed: 'true' },
+        false,
+      )
+      if (!applied.ok) return applied
+      return { ok: true, value: true }
+    },
+  }
+}
+
+function readingFromHelper(battery: unknown, resources: unknown, profile: unknown, privileged: boolean): PowerReading | undefined {
+  if (!isRecord(battery) || !isRecord(resources) || !isRecord(profile)) return undefined
+  const memory = resources.memory
+  const disk = resources.disk
+  if (!isRecord(memory) || !isRecord(disk)) return undefined
+  if (profile.profile !== 'low_power' && profile.profile !== 'balanced') return undefined
+  if (battery.source !== 'ac' && battery.source !== 'battery') return undefined
+  if (battery.health !== 'normal' && battery.health !== 'service' && battery.health !== 'unknown') return undefined
+  const numbers = [battery.percent, resources.cpu_percent, memory.used_bytes, memory.cached_bytes, memory.free_bytes, disk.read_bytes_per_sec, disk.write_bytes_per_sec]
+  if (numbers.some((value) => typeof value !== 'number')) return undefined
+  if (typeof battery.charging !== 'boolean') return undefined
+  if (battery.minutes_remaining !== null && typeof battery.minutes_remaining !== 'number') return undefined
+  if (battery.cycles !== null && typeof battery.cycles !== 'number') return undefined
+  if (resources.gpu_percent !== null && typeof resources.gpu_percent !== 'number') return undefined
+  if (!Array.isArray(resources.per_core) || !resources.per_core.every((value) => typeof value === 'number')) return undefined
+  if (!Array.isArray(resources.anomalies)) return undefined
+  const anomalies: PowerReading['anomalies'][number][] = []
+  for (const item of resources.anomalies) {
+    if (!isRecord(item) || typeof item.name !== 'string' || typeof item.cpu_percent !== 'number' || typeof item.memory_bytes !== 'number') {
+      return undefined
+    }
+    anomalies.push({ name: item.name, cpu_percent: item.cpu_percent, memory_bytes: item.memory_bytes })
+  }
+  const consumers: PowerReading['consumers'][number][] = []
+  if (privileged) {
+    if (!Array.isArray(battery.consumers)) return undefined
+    for (const item of battery.consumers) {
+      if (!isRecord(item) || typeof item.name !== 'string' || typeof item.watts !== 'number') return undefined
+      consumers.push({ name: item.name, watts: item.watts })
+    }
+  }
+  return {
+    profile: profile.profile,
+    privileged,
+    battery: {
+      percent: battery.percent as number,
+      source: battery.source,
+      charging: battery.charging,
+      minutes_remaining: battery.minutes_remaining as number | null,
+      health: battery.health,
+      cycles: battery.cycles as number | null,
+    },
+    consumers,
+    cpu_percent: resources.cpu_percent as number,
+    per_core: resources.per_core as number[],
+    used_bytes: memory.used_bytes as number,
+    cached_bytes: memory.cached_bytes as number,
+    free_bytes: memory.free_bytes as number,
+    read_bytes_per_sec: disk.read_bytes_per_sec as number,
+    write_bytes_per_sec: disk.write_bytes_per_sec as number,
+    gpu_percent: resources.gpu_percent as number | null,
+    anomalies,
+  }
+}
+
 function failed(dryRun: boolean, code: ErrorCode, explanation: string): ToolResultBody {
   return {
     ok: false,
@@ -612,7 +746,7 @@ function bind(
 }
 
 export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
-  const host = deps?.host ?? createLiveHost()
+  const host = deps?.host ?? defaultPowerHost()
   const now = deps?.now ?? Date.now
   const logger = deps?.logger ?? { info() {}, error() {} }
   const replay = new Map<string, ToolResultBody>()
