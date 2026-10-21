@@ -40,6 +40,16 @@ describe('T-001 capability-spec contract', () => {
     expect(parsed.undo_handle).toBe('trash:item-1')
   })
 
+  it('T-202 ToolResult needs_human is optional and closed', () => {
+    const base = { ok: true, dry_run: false, before: null, after: null, undo_handle: null, undo_unavailable_reason: 'read-only' }
+    expect(ToolResultSchema.parse(base).needs_human).toBeUndefined()
+    for (const reason of ['otp', 'captcha', 'hardware_key', 'login', 'other']) {
+      expect(ToolResultSchema.parse({ ...base, needs_human: { reason, detail: 'wall' } }).needs_human?.reason).toBe(reason)
+    }
+    expect(ToolResultSchema.safeParse({ ...base, needs_human: { reason: 'sms', detail: 'x' } }).success).toBe(false)
+    expect(ToolResultSchema.safeParse({ ...base, needs_human: { reason: 'otp' } }).success).toBe(false)
+  })
+
   it('error codes enumerated', () => {
     expect([...ERROR_CODES]).toEqual(['E_UNSUPPORTED', 'E_DENIED', 'E_TIMEOUT', 'E_PARTIAL'])
     for (const code of ERROR_CODES) {

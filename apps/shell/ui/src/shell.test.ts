@@ -3,8 +3,8 @@ import path from 'node:path'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { shellFixture, type ShellFixture } from './fixtures/shell'
-import { Shell } from './panels/Shell'
+import { createMockIpc, shellFixture, type ShellFixture } from './fixtures/shell'
+import { Shell, TakeoverPanel } from './panels/Shell'
 
 function render(fixture: ShellFixture, theme: 'light' | 'dark') {
   return renderToStaticMarkup(createElement(Shell, { fixture, theme }))
@@ -79,5 +79,42 @@ describe('T-014 shell UI skeleton', () => {
     )
     expect(html).toContain('No targets in this confirmation')
     expect(html).toContain('Empty Trash')
+  })
+})
+
+describe('T-202 takeover panel', () => {
+  type Tree = { props?: { onClick?: () => void; children?: unknown } } | unknown
+  function buttons(node: Tree, out: Array<{ label: string; click: () => void }> = []) {
+    if (Array.isArray(node)) node.forEach((n) => buttons(n, out))
+    else if (node && typeof node === 'object' && 'props' in node) {
+      const props = (node as { props: { onClick?: () => void; children?: unknown } }).props
+      if (props.onClick) out.push({ label: String(props.children), click: props.onClick })
+      buttons(props.children, out)
+    }
+    return out
+  }
+
+  it('renders the needs_human event with Resume and Cancel', () => {
+    const html = render(
+      { ...shellFixture, takeover: { ...shellFixture.takeover, reason: 'otp', detail: 'Enter the code from your phone' } },
+      'light',
+    )
+    expect(html).toContain('data-reason="otp"')
+    expect(html).toContain('Enter the code from your phone')
+    expect(html).toContain('Resume')
+    expect(html).toContain('Cancel')
+  })
+
+  it('Resume and Cancel send the mock IPC messages for the waiting node', () => {
+    const ipc = createMockIpc()
+    const panel = TakeoverPanel({ fixture: shellFixture.takeover, send: ipc.send })
+    const found = buttons(panel)
+    expect(found.map((b) => b.label)).toEqual(['Resume', 'Cancel'])
+    found[0]?.click()
+    found[1]?.click()
+    expect(ipc.sent).toEqual([
+      { type: 'takeover.resume', taskId: 'task-1', nodeId: 'login' },
+      { type: 'takeover.cancel', taskId: 'task-1', nodeId: 'login' },
+    ])
   })
 })
