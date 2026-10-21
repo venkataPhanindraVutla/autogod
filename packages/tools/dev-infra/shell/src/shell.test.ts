@@ -1,9 +1,10 @@
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { ESCALATION_TRIGGERS, ToolResultSchema } from '@omnis/capability-spec'
 import { createId, createLogger } from '@omnis/shared'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { assessCommand, executeShell, parseBash, shellCapability, shellTool, type ShellArgs, type ShellCall } from './index.js'
 
 const dirs: string[] = []
@@ -21,6 +22,25 @@ function alive(pid: number): boolean {
     return true
   } catch {
     return false
+  }
+}
+
+function readIfPresent(file: string): string {
+  try {
+    return readFileSync(file, 'utf8')
+  } catch {
+    return ''
+  }
+}
+
+// node:timers/promises is not affected by vi.useFakeTimers, so this polls in real time.
+async function waitFor<T>(probe: () => T | undefined, what: string, deadlineMs = 15000): Promise<T> {
+  const stop = Date.now() + deadlineMs
+  for (;;) {
+    const value = probe()
+    if (value !== undefined) return value
+    if (Date.now() > stop) throw new Error(`timed out waiting for ${what}`)
+    await sleep(20)
   }
 }
 
@@ -144,19 +164,36 @@ describe('T-120 dev shell', () => {
   it('timeout kills the whole group', async () => {
     const dir = scratch()
     const marker = path.join(dir, 'pid')
-    const result = await executeShell(
-      args(dir, `sleep 30 & echo $! > ${JSON.stringify(marker)}; wait`, { timeout_ms: 2000 }),
-      call(),
-    )
-    expect(result.ok).toBe(false)
-    expect(result.error).toEqual({
-      code: 'E_TIMEOUT',
-      explanation: 'the deadline elapsed before the process group exited',
-    })
-    const sleepPid = Number(readFileSync(marker, 'utf8').trim())
-    pids.push(sleepPid)
-    expect(sleepPid).toBeGreaterThan(0)
-    expect(alive(sleepPid)).toBe(false)
+    // The deadline is the product's own setTimeout, started at spawn. A real 2s
+    // deadline can fire before a loaded machine has started zsh and written the
+    // marker, so the timer is faked and fired only once the background child
+    // is known to be running. Everything else (spawn, pty, signals) stays real.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const running = executeShell(
+        args(dir, `sleep 30 & echo $! > ${JSON.stringify(marker)}; wait`, { timeout_ms: 2000 }),
+        call(),
+      )
+      const sleepPid = await waitFor(() => {
+        const pid = /^(\d+)\n$/.exec(readIfPresent(marker))?.[1]
+        return pid === undefined ? undefined : Number(pid)
+      }, 'the background sleep to start')
+      pids.push(sleepPid)
+      expect(sleepPid).toBeGreaterThan(0)
+      expect(alive(sleepPid)).toBe(true)
+      vi.advanceTimersByTime(2000)
+      const result = await running
+      expect(result.ok).toBe(false)
+      expect(result.error).toEqual({
+        code: 'E_TIMEOUT',
+        explanation: 'the deadline elapsed before the process group exited',
+      })
+      // SIGKILL is already delivered when the bridge exits, but the orphaned
+      // sleep stays visible to kill(pid, 0) as a zombie until init reaps it.
+      await waitFor(() => (alive(sleepPid) ? undefined : true), 'the background sleep to die')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('stdout, stderr and exit code captured', async () => {
