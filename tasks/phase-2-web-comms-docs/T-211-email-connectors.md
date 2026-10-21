@@ -3,59 +3,34 @@
 | Field | Value |
 |---|---|
 | Phase | Phase 2 — Web, comms, docs, GUI fallback |
-| Depends on | T-210 |
-| PRD use cases | COM-001, COM-002, COM-003 |
-| Target path | `packages/tools/comms/email` |
-| Size | M |
-| Owner | Cursor (builder) |
-| Reviewer | Claude (architect) |
+| Depends on | T-210, T-018, T-016 (contract `untrusted` fields) |
+| PRD use cases | COM-001, COM-002, COM-003; needed by UC-CMP-002 |
+| Target path | `packages/tools/comms/email`; additive files in `packages/tools/comms/gateway` |
+| Size | L |
 
 ## Goal
+Gmail API, Microsoft Graph mail and generic IMAP/SMTP as **connectors** behind the existing gateway capabilities (`comms.message.send/search/label/react`, `comms.account.status`), plus the new `comms.message.draft`. Sends are durably idempotent.
 
-Gmail API, Microsoft Graph and IMAP/SMTP behind one interface.
+## Read first
+`tasks/B10-builder-rules.md`, `packages/tools/comms/gateway` (README, `connector.ts`, `capabilities.ts`, `tokens.ts`), ADR-0005 amendment 1, `ARCHITECTURE.md` §6 and §7.4.
 
-## Context to read first
+## Requirements
+1. **Connectors.** `gmail` (REST via `fetch`, scopes `gmail.modify`, `gmail.compose`), `graph-mail` (Graph `/me/messages`, `/me/sendMail`, `Mail.ReadWrite`, `Mail.Send`), `imap-smtp` (`imapflow` + `nodemailer`; password via `{{cred:...}}` resolved at the last moment). Each implements the gateway `Connector`. Providers are data in `providers.ts` style; no real endpoint is contacted in tests (loopback fakes).
+2. **Draft.** Add `comms.message.draft` (tier 1, rung T1, undo = delete the draft) in a new gateway file `draft.ts` and an optional `draft` method on `Connector`. Draft is what the CMP-002 golden task needs before `comms.message.send`; move `comms.message.draft` out of `pending_capabilities` and make phase-2 alignment pass.
+3. **Send.** Tier 2; recipient outside the account's own domain (or not seen in the user's sent mail, via an injected address book) raises tier 3 through the existing `external_recipient` trigger. Recipients are read back before sending (the preview lists To/Cc/Bcc, subject, attachment names and sizes). Attachments: optional paths under granted roots, 25 MB total limit.
+4. **Durable idempotency** (B10 rules): add `gateway/src/send-journal.ts` (node:sqlite, per-user runtime dir passed in, 0600) and wrap every outbound gateway mutation (send, react, draft, presence) with it: generate a `client_id`, write `pending` before the connector call, `sent` with the provider message id after. Add an optional `Connector.findByClientId(account, client_id)` that the journal calls on resume to reconcile a `pending` entry before any retry (email: client-generated `Message-ID` header searched in Sent). T-212 implements the same method for chat in parallel, so keep its signature exactly: `findByClientId(req: { account: Account; client_id: string }, ctx: ConnectorContext): Promise<{ id: string } | null>`. Test: crash after provider accepted, before checkpoint → resume → exactly one send.
+5. **Search and read.** Results are tagged `untrusted: { source: 'email' }` (contract field from T-016) and include from, subject, date, snippet, thread id. Bodies are converted to plain text and length-capped; no HTML reaches the model.
+6. **Label/triage.** Gmail labels, Graph categories/folders, IMAP flags/folders; undo restores the previous set.
+7. Never log message bodies, addresses beyond the domain, or tokens.
 
-1. `AGENTS.md` (rules that always apply)
-2. `ARCHITECTURE.md`: §2 (layers), §3 (action ladder), §4 (orchestration), §6 (safety)
-3. `.cursor/rules/*.mdc`
-4. `packages/tools/comms/email/README.md`
-5. `packages/capability-spec` (once T-001 is merged, it is the only contract you may use)
-
-## Deliverables
-
-- Code, tests and an updated `README.md` under `packages/tools/comms/email`
-- Row for `T-211` moved to Done in `tasks/STATUS.md`
-- Matching rows in `docs/traceability.md` for the listed use cases (if any)
-
-## Interface
-
-Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add fields, tiers or rungs locally. If the brief seems to need one, stop and write it in **Questions** below.
-
-## Acceptance criteria
-
-- [ ] Send is tier 2
-- [ ] a new external recipient raises the tier to 3
-- [ ] draft mode works
+## Acceptance
+- [ ] Each connector passes the gateway connector contract suite (send, search, label, draft, status) against a loopback fake.
+- [ ] Send is tier 2; a new external recipient raises tier 3 (test).
+- [ ] Draft works and CMP-002 alignment passes with no pending ids (test).
+- [ ] Crash-after-send then resume yields exactly one send, for each connector (test).
+- [ ] Search results carry `untrusted.source = 'email'`; HTML is stripped (test).
+- [ ] An expired token refreshes once; `invalid_grant` returns E_DENIED with a reconnect explanation (test).
+- [ ] Lint, typecheck, full suite pass.
 
 ## Out of scope
-
-- Anything listed in a later task in `tasks/STATUS.md`
-- New capabilities not named in this brief
-- UI beyond what this brief names
-
-## Safety checklist (answer in the PR)
-
-- [ ] Every mutating capability declares tier, dry_run, an idempotency key, and an undo handle (or the reason it has none)
-- [ ] No secret, file body or screenshot is written to logs
-- [ ] Tainted (untrusted) input never reaches a tier ≥2 argument
-- [ ] Model calls go through `ModelGateway` only
-- [ ] Layer boundaries respected (`tools/*` imports only `capability-spec` and `shared`; `harness` never imports `tools/*`)
-
-## Done when
-
-PR merged with passing tests, README updated, STATUS row moved to Done, zero boundary-lint violations, and the reviewer's five gates passed (see `tasks/README.md`).
-
-## Questions
-
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+Push notifications and watch (T-304). Calendar. Rich HTML composition.
