@@ -64,6 +64,10 @@ Test seam: a connectivity fixture with `spawn_log` and `commands` makes the live
 
 Manual live check for join (changes the real network): `printf '%s\n' '{"id":"1","method":"net.wifi.connect","params":{"ssid":"<ssid>","password":"<psk>"}}' | omnis-macos-helper`, while a second shell runs `while true; do ps -axww -o args= | grep -F -- '<psk>' | grep -v grep; done` (nothing should print), then confirm `net.wifi.status` reports the SSID.
 
+### GUI live input is opt-in
+
+With no `OMNIS_GUI_FIXTURE`, the mutating `gui.*` methods act on the real OS only when `OMNIS_GUI_LIVE=1`; otherwise they return `E_UNSUPPORTED` and post nothing (`dry_run` still returns the plan). The launcher (T-017) sets it for production only.
+
 ## Build state: no Package.swift
 
 A `Package.swift` is not possible on this toolchain: `swift build` and `swift test` need `import Foundation`/XCTest, which the installed Command Line Tools cannot compile. The state is documented here instead of adding a manifest that cannot build. To enable it, the user must repair the Command Line Tools (`sudo rm -rf /Library/Developer/CommandLineTools && xcode-select --install`) or install Xcode, then add a `Package.swift` so `swift test` runs `Tests/`. Until then every build and test uses `/usr/bin/swiftc -parse-as-library`, as `test-helper-binary.ts` does.

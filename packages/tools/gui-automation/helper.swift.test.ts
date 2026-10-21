@@ -123,13 +123,28 @@ describe('T-230 GUI.swift fixture dispatch', () => {
     expect(result.error?.code).toBe('E_DENIED')
   })
 
-  it('failure path: with no GUI fixture the live path runs its permission gate first (permission fixture denies, nothing is posted)', () => {
-    writeFileSync(
-      path.join(work, 'perm-denied.json'),
-      JSON.stringify({ accessibility: 'denied', screen_recording: 'denied', microphone: 'denied', automation: 'denied' }),
-    )
-    const result = ask('gui.vision.click', { x: '1', y: '1' }, false, { OMNIS_PERMISSION_FIXTURE: path.join(work, 'perm-denied.json') })
-    expect(result.ok).toBe(false)
-    expect(result.error).toEqual({ code: 'E_DENIED', explanation: 'Accessibility permission is not granted' })
+  it('failure path: with no fixture and no OMNIS_GUI_LIVE every mutating method is E_UNSUPPORTED and posts nothing', () => {
+    // The gate returns before any permission read or framework call, so no event can be created.
+    const calls: Array<[string, Record<string, string>]> = [
+      ['gui.vision.click', { x: '1', y: '1' }],
+      ['gui.vision.type', { text: 'x' }],
+      ['gui.vision.key', { chord: 'cmd+a' }],
+      ['gui.vision.scroll', { dy: '5' }],
+      ['gui.ax.press', { ref: '1:0' }],
+      ['gui.ax.set_value', { ref: '1:0', value: 'v' }],
+    ]
+    for (const [method, params] of calls) {
+      const result = ask(method, params, false, {})
+      expect(result.ok, method).toBe(false)
+      expect(result.error, method).toEqual({
+        code: 'E_UNSUPPORTED',
+        explanation: 'live GUI input is disabled (OMNIS_GUI_LIVE not set)',
+      })
+    }
+  })
+
+  it('this suite never enables live input', () => {
+    expect(readFileSync(import.meta.filename, 'utf8').split('OMNIS_GUI_' + 'LIVE=1').length).toBe(1)
+    expect(process.env.OMNIS_GUI_LIVE).toBeUndefined()
   })
 })

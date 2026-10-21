@@ -13,12 +13,24 @@ import Darwin
 /// Synthetic events use a private event source and the session tap, so they do not
 /// move the HID counters that `gui.input.count` reads. A rising count is physical input.
 /// No private API is used here.
+/// Live input is opt-in. With no fixture, the mutating methods (press, set_value, click, type, key,
+/// scroll) act on the real OS only when OMNIS_GUI_LIVE is "1"; the launcher sets it for production.
+/// Otherwise a non-dry-run call is E_UNSUPPORTED and posts nothing. Reads are unaffected.
 
 private let guiMethods: Set<String> = [
   "gui.ax.find", "gui.ax.press", "gui.ax.set_value", "gui.ax.read_value",
   "gui.vision.screenshot", "gui.vision.click", "gui.vision.type", "gui.vision.key", "gui.vision.scroll",
   "gui.input.count",
 ]
+
+private let guiMutating: Set<String> = [
+  "gui.ax.press", "gui.ax.set_value", "gui.vision.click", "gui.vision.type", "gui.vision.key", "gui.vision.scroll",
+]
+
+private func guiLiveInputEnabled() -> Bool {
+  guard let pointer = getenv("OMNIS_GUI_LIVE") else { return false }
+  return String(cString: pointer) == "1"
+}
 
 func guiDispatch(method: String, params: [(String, JSON)], dryRun: Bool) -> JSON? {
   guard guiMethods.contains(method) else { return nil }
@@ -33,6 +45,9 @@ func guiDispatch(method: String, params: [(String, JSON)], dryRun: Bool) -> JSON
     if GUILive.shared == nil {
       return guiError(dryRun: dryRun, code: "E_UNSUPPORTED", explanation: "the macOS frameworks could not be loaded")
     }
+  }
+  if fixture == nil && !dryRun && guiMutating.contains(method) && !guiLiveInputEnabled() {
+    return guiError(dryRun: dryRun, code: "E_UNSUPPORTED", explanation: "live GUI input is disabled (OMNIS_GUI_LIVE not set)")
   }
   let args: JSON = .object(params)
   switch method {
