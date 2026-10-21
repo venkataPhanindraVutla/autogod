@@ -10,7 +10,6 @@ import type {
 } from './display.js'
 import {
   MODE_REVERT_MS,
-  addDisplayCapabilities,
   createDisplayTools,
   createHelperDisplayHost,
   register,
@@ -463,7 +462,7 @@ describe('T-102 native display capabilities', () => {
     expect(JSON.stringify(result)).not.toContain('file_body')
   })
 
-  it('register stays unwired until the integrator adds it', () => {
+  it('register adds each display capability exactly once', () => {
     const added: string[] = []
     const server = {
       add(tool: { id: string }) {
@@ -471,12 +470,12 @@ describe('T-102 native display capabilities', () => {
       },
     }
     register(server)
-    expect(added).toEqual([])
-    addDisplayCapabilities(server, new MemoryDisplay().host, new ManualClock())
-    expect(added).toEqual([
-      'native.display.set_brightness',
+    expect([...added].sort()).toEqual([
       'native.display.night_shift',
+      'native.display.set_brightness',
       'native.display.set_mode',
     ])
+    expect(new Set(added).size).toBe(added.length)
+    expect(added).toEqual(createDisplayTools(new MemoryDisplay().host, new ManualClock()).map((item) => item.id))
   })
 })

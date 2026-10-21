@@ -4,9 +4,10 @@ import type { NativeOsServer, NativeOsTool, NativeOsToolResult } from '../regist
 /**
  * Display capabilities for UC-SYS-001…003.
  *
- * `register` stays empty: T-100 asserts a fresh registry has no tools, and
- * `registry.ts` is integrator-owned. The integrator replaces that body with
- * `addDisplayCapabilities(server)`.
+ * `register` adds every display capability (brightness, Night Shift, mode) to
+ * the server, backed by the unconfigured host until a helper session is wired
+ * in. Tests and the real wiring use `addDisplayCapabilities` with their own
+ * host.
  *
  * Tiers stay the constants below. No argument is consulted, so none can lower
  * one. None of the closed escalation triggers apply to a display change.
@@ -956,7 +957,9 @@ export function addDisplayCapabilities(
   for (const item of createDisplayTools(host, clock)) server.add(item)
 }
 
-export function register(_server: NativeOsServer): void {}
+export function register(server: NativeOsServer, host?: DisplayHost, clock?: DisplayClock): void {
+  addDisplayCapabilities(server, host, clock)
+}
 
 function unconfigured(limitation: DisplayLimitation = 'unconfigured'): DisplayValue<never> {
   return { ok: false, code: codeFor(limitation), limitation }
