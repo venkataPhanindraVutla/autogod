@@ -1,0 +1,48 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "notify",
+        "capability": {
+          "id": "util.notify",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "util.notify",
+          "tier_escalation": []
+        },
+        "args": {
+          "title": "Timer",
+          "body": "tea is done"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "posted",
+          "equals": true
+        },
+        "rollback": "dismiss the notification"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "notify",
+      "after": {
+        "posted": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "notify",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

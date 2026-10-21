@@ -1,0 +1,38 @@
+{
+  "id": "uc-dev-006",
+  "uc": "UC-DEV-006",
+  "phrasings": [
+    "Install the project Node runtime",
+    "Pin the runtime for the work repo"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "runtime",
+        "capability": {
+          "id": "dev.runtime",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.runtime",
+          "tier_escalation": []
+        },
+        "args": {
+          "tool": "node",
+          "version": "22",
+          "path": "/tmp/work/repo"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "installed",
+          "equals": true
+        },
+        "rollback": "remove the installed runtime"
+      }
+    ]
+  }
+}

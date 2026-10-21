@@ -1,0 +1,45 @@
+{
+  "id": "uc-fil-008",
+  "uc": "UC-FIL-008",
+  "phrasings": [
+    "Transcode clip.mov to mp4",
+    "Convert the movie with typed fields"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "convert-av",
+        "capability": {
+          "id": "files.convert_av",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "files.convert_av",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "path": "/tmp/work/clip.mov",
+          "output": "/tmp/work/clip.mp4",
+          "roots": [
+            "/tmp/work"
+          ]
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "converted",
+          "equals": true
+        },
+        "rollback": "remove the transcoded file"
+      }
+    ]
+  }
+}

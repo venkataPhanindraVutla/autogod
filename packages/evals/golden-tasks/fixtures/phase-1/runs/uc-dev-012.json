@@ -1,0 +1,55 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "resolve",
+        "capability": {
+          "id": "dev.git.resolve",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.git.resolve",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "path": "/tmp/work/repo",
+          "roots": [
+            "/tmp/work"
+          ]
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "tested",
+          "equals": true
+        },
+        "rollback": "abort the merge"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "resolve",
+      "after": {
+        "tested": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "resolve",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "id": "uc-dev-003",
+  "uc": "UC-DEV-003",
+  "phrasings": [
+    "Rename the function with the language server",
+    "Refactor the symbol without a text replace"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "refactor",
+        "capability": {
+          "id": "dev.refactor",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.refactor",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "path": "/tmp/work/repo",
+          "roots": [
+            "/tmp/work"
+          ],
+          "symbol": "loadConfig",
+          "next": "readConfig",
+          "engine": "lsp"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "renamed",
+          "equals": true
+        },
+        "rollback": "rename the symbol back"
+      }
+    ]
+  }
+}

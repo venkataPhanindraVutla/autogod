@@ -1,0 +1,37 @@
+{
+  "id": "uc-dev-010",
+  "uc": "UC-DEV-010",
+  "phrasings": [
+    "Commit the staged files in the work repo",
+    "Create a commit on the current branch"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "commit",
+        "capability": {
+          "id": "dev.git.commit",
+          "tier": 1,
+          "rungs": [
+            "T1"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.git.commit",
+          "tier_escalation": []
+        },
+        "args": {
+          "path": "/tmp/work/repo",
+          "message": "Record the fixture"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T1",
+        "postcondition": {
+          "field": "committed",
+          "equals": true
+        },
+        "rollback": "reset the new commit"
+      }
+    ]
+  }
+}

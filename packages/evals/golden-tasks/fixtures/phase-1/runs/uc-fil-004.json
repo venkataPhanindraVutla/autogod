@@ -1,0 +1,56 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "permissions",
+        "capability": {
+          "id": "files.permissions",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "files.permissions:declared",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "path": "/tmp/work/notes.txt",
+          "roots": [
+            "/tmp/work"
+          ],
+          "mode": "644"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "mode",
+          "equals": "644"
+        },
+        "rollback": "restore the previous mode"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "permissions",
+      "after": {
+        "mode": "644"
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "permissions",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

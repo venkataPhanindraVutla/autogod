@@ -1,0 +1,46 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "battery",
+        "capability": {
+          "id": "native.power.battery",
+          "tier": 0,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": false,
+          "idempotency_key": "native.power.battery",
+          "tier_escalation": []
+        },
+        "args": {
+          "summary": true
+        },
+        "depends_on": [],
+        "risk_tier": 0,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "summary",
+          "equals": true
+        }
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "battery",
+      "after": {
+        "summary": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "battery",
+      "tier": 0,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

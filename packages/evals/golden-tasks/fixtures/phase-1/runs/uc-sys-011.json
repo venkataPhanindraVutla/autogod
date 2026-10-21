@@ -1,0 +1,47 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "airplane",
+        "capability": {
+          "id": "native.net.airplane",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.net.airplane",
+          "tier_escalation": []
+        },
+        "args": {
+          "enabled": true
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "remembered",
+          "equals": true
+        },
+        "rollback": "restore the remembered radio state"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "airplane",
+      "after": {
+        "remembered": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "airplane",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

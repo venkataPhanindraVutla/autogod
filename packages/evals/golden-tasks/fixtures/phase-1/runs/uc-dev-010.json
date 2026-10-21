@@ -1,0 +1,48 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "commit",
+        "capability": {
+          "id": "dev.git.commit",
+          "tier": 1,
+          "rungs": [
+            "T1"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.git.commit",
+          "tier_escalation": []
+        },
+        "args": {
+          "path": "/tmp/work/repo",
+          "message": "Record the fixture"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T1",
+        "postcondition": {
+          "field": "committed",
+          "equals": true
+        },
+        "rollback": "reset the new commit"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "commit",
+      "after": {
+        "committed": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "commit",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

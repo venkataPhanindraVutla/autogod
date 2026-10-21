@@ -1,0 +1,48 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "set-volume",
+        "capability": {
+          "id": "native.audio.set_volume",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.audio.set_volume",
+          "tier_escalation": []
+        },
+        "args": {
+          "percent": 40,
+          "mute": false
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "volume",
+          "equals": 40
+        },
+        "rollback": "restore the previous volume"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "set-volume",
+      "after": {
+        "volume": 40
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "set-volume",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

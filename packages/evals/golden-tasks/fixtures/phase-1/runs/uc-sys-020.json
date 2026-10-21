@@ -1,0 +1,48 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "focus",
+        "capability": {
+          "id": "native.window.focus",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.window.focus",
+          "tier_escalation": []
+        },
+        "args": {
+          "app": "Notes",
+          "action": "focus"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "focused",
+          "equals": true
+        },
+        "rollback": "restore the previous focused window"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "focus",
+      "after": {
+        "focused": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "focus",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

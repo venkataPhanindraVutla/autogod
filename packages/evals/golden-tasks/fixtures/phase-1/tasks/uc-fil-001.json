@@ -1,0 +1,44 @@
+{
+  "id": "uc-fil-001",
+  "uc": "UC-FIL-001",
+  "phrasings": [
+    "Find report.pdf under the work folder",
+    "Search the work folder for report.pdf"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "search",
+        "capability": {
+          "id": "files.search",
+          "tier": 0,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": false,
+          "idempotency_key": "files.search:declared",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "path": "/tmp/work/Documents",
+          "roots": [
+            "/tmp/work"
+          ],
+          "name": "report.pdf"
+        },
+        "depends_on": [],
+        "risk_tier": 0,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "found",
+          "equals": true
+        }
+      }
+    ]
+  }
+}

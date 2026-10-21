@@ -1,0 +1,36 @@
+{
+  "id": "uc-dev-015",
+  "uc": "UC-DEV-015",
+  "phrasings": [
+    "GET the local health URL",
+    "Send a typed request to the local service"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "http",
+        "capability": {
+          "id": "dev.http.request",
+          "tier": 0,
+          "rungs": [
+            "T1"
+          ],
+          "dry_run": false,
+          "idempotency_key": "dev.http.request",
+          "tier_escalation": []
+        },
+        "args": {
+          "method": "GET",
+          "url": "http://127.0.0.1:9/health"
+        },
+        "depends_on": [],
+        "risk_tier": 0,
+        "rung_preference": "T1",
+        "postcondition": {
+          "field": "status",
+          "equals": 200
+        }
+      }
+    ]
+  }
+}

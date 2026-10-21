@@ -1,0 +1,46 @@
+{
+  "id": "uc-fil-006",
+  "uc": "UC-FIL-006",
+  "phrasings": [
+    "Convert notes.md to docx",
+    "Turn the markdown file into a document"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "convert-doc",
+        "capability": {
+          "id": "files.convert_doc",
+          "tier": 1,
+          "rungs": [
+            "T0",
+            "T2"
+          ],
+          "dry_run": true,
+          "idempotency_key": "files.convert_doc",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "path": "/tmp/work/notes.md",
+          "output": "/tmp/work/notes.docx",
+          "roots": [
+            "/tmp/work"
+          ]
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "converted",
+          "equals": true
+        },
+        "rollback": "remove the converted document"
+      }
+    ]
+  }
+}

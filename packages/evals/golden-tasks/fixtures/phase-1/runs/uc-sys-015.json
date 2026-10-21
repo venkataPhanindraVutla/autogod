@@ -1,0 +1,47 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "profile",
+        "capability": {
+          "id": "native.power.profile",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.power.profile",
+          "tier_escalation": []
+        },
+        "args": {
+          "profile": "low"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "profile",
+          "equals": "low"
+        },
+        "rollback": "restore the previous power profile"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "profile",
+      "after": {
+        "profile": "low"
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "profile",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

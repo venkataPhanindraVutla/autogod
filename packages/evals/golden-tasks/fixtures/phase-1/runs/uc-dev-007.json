@@ -1,0 +1,48 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "pkg",
+        "capability": {
+          "id": "dev.pkg.install",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.pkg.install",
+          "tier_escalation": []
+        },
+        "args": {
+          "manager": "pnpm",
+          "path": "/tmp/work/repo"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "installed",
+          "equals": true
+        },
+        "rollback": "remove the installed package"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "pkg",
+      "after": {
+        "installed": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "pkg",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

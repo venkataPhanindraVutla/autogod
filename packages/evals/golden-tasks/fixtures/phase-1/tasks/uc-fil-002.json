@@ -1,0 +1,45 @@
+{
+  "id": "uc-fil-002",
+  "uc": "UC-FIL-002",
+  "phrasings": [
+    "Create notes.txt in the work folder",
+    "Add an empty notes file under the granted root"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "crud",
+        "capability": {
+          "id": "files.crud",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "files.crud:declared",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "action": "create",
+          "path": "/tmp/work/notes.txt",
+          "roots": [
+            "/tmp/work"
+          ]
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "created",
+          "equals": true
+        },
+        "rollback": "remove the created file"
+      }
+    ]
+  }
+}

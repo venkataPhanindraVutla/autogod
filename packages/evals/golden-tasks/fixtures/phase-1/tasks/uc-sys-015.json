@@ -1,0 +1,36 @@
+{
+  "id": "uc-sys-015",
+  "uc": "UC-SYS-015",
+  "phrasings": [
+    "Switch to the low power profile",
+    "Set the power profile to low"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "profile",
+        "capability": {
+          "id": "native.power.profile",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.power.profile",
+          "tier_escalation": []
+        },
+        "args": {
+          "profile": "low"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "profile",
+          "equals": "low"
+        },
+        "rollback": "restore the previous power profile"
+      }
+    ]
+  }
+}

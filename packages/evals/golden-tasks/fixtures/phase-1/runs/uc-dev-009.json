@@ -1,0 +1,48 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "clone",
+        "capability": {
+          "id": "dev.git.clone",
+          "tier": 1,
+          "rungs": [
+            "T1"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.git.clone",
+          "tier_escalation": []
+        },
+        "args": {
+          "url": "https://example.test/repo.git",
+          "path": "/tmp/work/repo"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T1",
+        "postcondition": {
+          "field": "cloned",
+          "equals": true
+        },
+        "rollback": "remove the cloned directory"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "clone",
+      "after": {
+        "cloned": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "clone",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

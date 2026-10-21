@@ -1,0 +1,36 @@
+{
+  "id": "uc-sys-014",
+  "uc": "UC-SYS-014",
+  "phrasings": [
+    "Sleep the Mac",
+    "Put the computer to sleep"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "sleep",
+        "capability": {
+          "id": "native.power.transition",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.power.transition",
+          "tier_escalation": []
+        },
+        "args": {
+          "action": "sleep"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "state",
+          "equals": "sleep"
+        },
+        "rollback": "wake the computer"
+      }
+    ]
+  }
+}

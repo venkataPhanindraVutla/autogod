@@ -1,0 +1,48 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "tune",
+        "capability": {
+          "id": "native.input.tune",
+          "tier": 1,
+          "rungs": [
+            "T0",
+            "T4"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.input.tune",
+          "tier_escalation": []
+        },
+        "args": {
+          "pointer_accel": "slow"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "applied",
+          "equals": true
+        },
+        "rollback": "restore the previous input setting"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "tune",
+      "after": {
+        "applied": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "tune",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

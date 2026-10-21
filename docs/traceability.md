@@ -4,38 +4,38 @@ Filled in as tasks merge (each task updates its rows; see `tasks/README.md`). Gr
 
 | UC | Short name | Capability id | Rung(s) | Grade | Task | Golden task | Status |
 |---|---|---|---|---|---|---|---|
-| UC-SYS-001 | Brightness | native.display.set_brightness | T0, T4 | B | T-102 | — | Planned |
-| UC-SYS-002 | Night Shift | native.display.night_shift | T0, T4 | B | T-102 | — | Planned |
-| UC-SYS-003 | Resolution and layout | native.display.set_mode | T0 | A | T-102 | — | Planned |
-| UC-SYS-004 | Master volume | native.audio.set_volume | T0 | A | T-101 | — | Planned |
-| UC-SYS-005 | Per-app audio | native.audio.app_volume | T2 | D (mac) | T-101 | — | Planned |
-| UC-SYS-006 | Route switching | native.audio.set_route | T0 | A | T-101 | — | Planned |
-| UC-SYS-007 | Mic gain | native.audio.set_input_gain | T0, T4 | B | T-101 | — | Planned |
-| UC-SYS-008 | Wi-Fi | native.net.wifi | T0 | A | T-103 | — | Planned |
-| UC-SYS-009 | Bluetooth | native.net.bluetooth | T0, T4 | B | T-103 | — | Planned |
+| UC-SYS-001 | Brightness | native.display.set_brightness | T0, T4 | B | T-102 | uc-sys-001 | Done |
+| UC-SYS-002 | Night Shift | native.display.night_shift | T0, T4 | B | T-102 | uc-sys-002 | Done |
+| UC-SYS-003 | Resolution and layout | native.display.set_mode | T0 | A | T-102 | uc-sys-003 | Done |
+| UC-SYS-004 | Master volume | native.audio.set_volume | T0 | A | T-101 | uc-sys-004 | Done |
+| UC-SYS-005 | Per-app audio | native.audio.app_volume | T2 | D (mac) | T-101 | uc-sys-005 | Done |
+| UC-SYS-006 | Route switching | native.audio.set_route | T0 | A | T-101 | uc-sys-006 | Done |
+| UC-SYS-007 | Mic gain | native.audio.set_input_gain | T0, T4 | B | T-101 | uc-sys-007 | Done |
+| UC-SYS-008 | Wi-Fi | native.net.wifi | T0 | A | T-103 | uc-sys-008 | Done |
+| UC-SYS-009 | Bluetooth | native.net.bluetooth | T0, T4 | B | T-103 | uc-sys-009 | Done |
 | UC-SYS-010 | Hotspot | native.net.hotspot | T4 | C (mac) | — | — | Not scheduled (documented limit) |
-| UC-SYS-011 | Airplane mode | native.net.airplane | T0 | B (emulated) | T-103 | — | Planned |
-| UC-SYS-012 | Input tuning | native.input.tune | T0, T4 | B | T-103 | — | Planned |
-| UC-SYS-013 | Eject | native.storage.eject | T0 | A | T-103 | — | Planned |
-| UC-SYS-014 | Power transitions | native.power.transition | T0 | A | T-104 | — | Planned |
-| UC-SYS-015 | Power profile | native.power.profile | T0 | B | T-104 | — | Planned |
-| UC-SYS-016 | Battery analytics | native.power.battery | T0 | B | T-104 | — | Planned |
-| UC-SYS-017 | Resource diagnostics | native.diag.resources | T0 | A | T-104 | — | Planned |
-| UC-SYS-018 | App launch and quit | native.app.launch_quit | T0 | A | T-105 | — | Planned |
-| UC-SYS-019 | Window tiling | native.window.tile | T0 | A | T-105 | — | Planned |
-| UC-SYS-020 | Focus and minimize | native.window.focus | T0 | A | T-105 | — | Planned |
-| UC-SYS-021 | Virtual desktops | native.space.* | T4 | C (mac) | T-105 | — | Planned |
-| UC-FIL-001 | Deep file search | files.search | T0 | A | T-110 | — | Planned |
-| UC-FIL-002 | File CRUD | files.crud | T0 | A | T-111 | — | Planned |
-| UC-FIL-003 | Batch rename | files.rename_batch | T0 | A | T-111 | — | Planned |
-| UC-FIL-004 | Permissions | files.permissions | T0 | A | T-111 | — | Planned |
-| UC-FIL-005 | Archives | files.archive | T0 | A | T-112 | — | Planned |
-| UC-FIL-006 | Document conversion | files.convert_doc | T0 | A | T-112 | — | Planned |
-| UC-FIL-007 | Image conversion | files.convert_image | T0 | A | T-112 | — | Planned |
-| UC-FIL-008 | Audio and video | files.convert_av | T0 | A | T-112 | — | Planned |
-| UC-FIL-009 | Storage hogs | files.size_scan | T0 | A | T-113 | — | Planned |
-| UC-FIL-010 | Cache cleanup | files.cache_cleanup | T0 | A | T-113 | — | Planned |
-| UC-FIL-011 | Duplicates | files.dedupe | T0 | A | T-113 | — | Planned |
+| UC-SYS-011 | Airplane mode | native.net.airplane | T0 | B (emulated) | T-103 | uc-sys-011 | Done |
+| UC-SYS-012 | Input tuning | native.input.tune | T0, T4 | B | T-103 | uc-sys-012 | Done |
+| UC-SYS-013 | Eject | native.storage.eject | T0 | A | T-103 | uc-sys-013 | Done |
+| UC-SYS-014 | Power transitions | native.power.transition | T0 | A | T-104 | uc-sys-014 | Done |
+| UC-SYS-015 | Power profile | native.power.profile | T0 | B | T-104 | uc-sys-015 | Done |
+| UC-SYS-016 | Battery analytics | native.power.battery | T0 | B | T-104 | uc-sys-016 | Done |
+| UC-SYS-017 | Resource diagnostics | native.diag.resources | T0 | A | T-104 | uc-sys-017 | Done |
+| UC-SYS-018 | App launch and quit | native.app.launch_quit | T0 | A | T-105 | uc-sys-018 | Done |
+| UC-SYS-019 | Window tiling | native.window.tile | T0 | A | T-105 | uc-sys-019 | Done |
+| UC-SYS-020 | Focus and minimize | native.window.focus | T0 | A | T-105 | uc-sys-020 | Done |
+| UC-SYS-021 | Virtual desktops | native.space.* | T4 | C (mac) | T-105 | uc-sys-021 | Done |
+| UC-FIL-001 | Deep file search | files.search | T0 | A | T-110 | uc-fil-001 | Done |
+| UC-FIL-002 | File CRUD | files.crud | T0 | A | T-111 | uc-fil-002 | Done |
+| UC-FIL-003 | Batch rename | files.rename_batch | T0 | A | T-111 | uc-fil-003 | Done |
+| UC-FIL-004 | Permissions | files.permissions | T0 | A | T-111 | uc-fil-004 | Done |
+| UC-FIL-005 | Archives | files.archive | T0 | A | T-112 | uc-fil-005 | Done |
+| UC-FIL-006 | Document conversion | files.convert_doc | T0, T2 | A | T-112 | uc-fil-006 | Done |
+| UC-FIL-007 | Image conversion | files.convert_image | T0 | A | T-112 | uc-fil-007 | Done |
+| UC-FIL-008 | Audio and video | files.convert_av | T0 | A | T-112 | uc-fil-008 | Done |
+| UC-FIL-009 | Storage hogs | files.size_scan | T0 | A | T-113 | uc-fil-009 | Done |
+| UC-FIL-010 | Cache cleanup | files.cache_cleanup | T0 | A | T-113 | uc-fil-010 | Done |
+| UC-FIL-011 | Duplicates | files.dedupe | T0 | A | T-113 | uc-fil-011 | Done |
 | UC-WEB-001 | Tab lifecycle | browser.tabs | T3 (bridge) | B | T-201 | — | Planned |
 | UC-WEB-002 | Navigation | browser.navigate | T3 | A | T-200 | — | Planned |
 | UC-WEB-003 | Incognito | browser.incognito | T3 | B | T-201 | — | Planned |
@@ -70,28 +70,28 @@ Filled in as tasks merge (each task updates its rows; see `tasks/README.md`). Gr
 | UC-MED-005 | Background removal | media.image.bgremove | T0 (local) | B | T-300 | — | Planned |
 | UC-MED-006 | Static capture | media.capture.still | T0 | A | T-300 | — | Planned |
 | UC-MED-007 | Screen recording | media.capture.record | T0 | B | T-300 | — | Planned |
-| UC-DEV-001 | Open project in IDE | dev.ide.open | T0 | A | T-125 | — | Planned |
-| UC-DEV-002 | Search and replace | dev.search.replace | T0 | A | T-125 | — | Planned |
-| UC-DEV-003 | Refactor | dev.refactor | T0 (LSP/ast-grep) | A | T-125 | — | Planned |
-| UC-DEV-004 | Shell execution | dev.shell.run | T0 | A | T-120 | — | Planned |
-| UC-DEV-005 | Env and PATH | dev.env.set | T0 | A | T-121 | — | Planned |
-| UC-DEV-006 | Runtime environments | dev.runtime | T0 | A | T-121 | — | Planned |
-| UC-DEV-007 | Package install | dev.pkg.install | T0 | A | T-121 | — | Planned |
-| UC-DEV-008 | System packages | dev.sys.install | T0 | A | T-121 | — | Planned |
-| UC-DEV-009 | Clone and init | dev.git.clone | T1 | A | T-122 | — | Planned |
-| UC-DEV-010 | Stage and commit | dev.git.commit | T1 | A | T-122 | — | Planned |
-| UC-DEV-011 | Push and sync | dev.git.push | T1 | A | T-122 | — | Planned |
-| UC-DEV-012 | Conflict resolution | dev.git.resolve | T0 | A | T-122 | — | Planned |
-| UC-DEV-013 | Test triage | dev.test.run | T0 | A | T-123 | — | Planned |
-| UC-DEV-014 | Port and server lifecycle | dev.port.* | T0 | A | T-123 | — | Planned |
-| UC-DEV-015 | HTTP requests | dev.http.request | T1 | A | T-123 | — | Planned |
-| UC-DEV-016 | Docker lifecycle | dev.docker.* | T0 | A | T-124 | — | Planned |
-| UC-DEV-017 | Compose | dev.compose.* | T0 | A | T-124 | — | Planned |
-| UC-DEV-018 | Cloud CLIs | dev.cloud.* | T0 | A | T-124 | — | Planned |
-| UC-UTL-001 | Calendar | util.calendar | T1 | A | T-130 | — | Planned |
-| UC-UTL-002 | Timers and clocks | util.timer | T0 | A | T-130 | — | Planned |
-| UC-UTL-003 | Clipboard | util.clipboard | T0 | A | T-130 | — | Planned |
-| UC-UTL-004 | Notifications and Focus | util.notify | T0 | B | T-130 | — | Planned |
+| UC-DEV-001 | Open project in IDE | dev.ide.open | T0 | A | T-125 | uc-dev-001 | Done |
+| UC-DEV-002 | Search and replace | dev.search.replace | T0 | A | T-125 | uc-dev-002 | Done |
+| UC-DEV-003 | Refactor | dev.refactor | T0 (LSP/ast-grep) | A | T-125 | uc-dev-003 | Done |
+| UC-DEV-004 | Shell execution | dev.shell.run | T0 | A | T-120 | uc-dev-004 | Done |
+| UC-DEV-005 | Env and PATH | dev.env.set | T0 | A | T-121 | uc-dev-005 | Done |
+| UC-DEV-006 | Runtime environments | dev.runtime | T0 | A | T-121 | uc-dev-006 | Done |
+| UC-DEV-007 | Package install | dev.pkg.install | T0 | A | T-121 | uc-dev-007 | Done |
+| UC-DEV-008 | System packages | dev.sys.install | T0 | A | T-121 | uc-dev-008 | Done |
+| UC-DEV-009 | Clone and init | dev.git.clone | T1 | A | T-122 | uc-dev-009 | Done |
+| UC-DEV-010 | Stage and commit | dev.git.commit | T1 | A | T-122 | uc-dev-010 | Done |
+| UC-DEV-011 | Push and sync | dev.git.push | T1 | A | T-122 | uc-dev-011 | Done |
+| UC-DEV-012 | Conflict resolution | dev.git.resolve | T0 | A | T-122 | uc-dev-012 | Done |
+| UC-DEV-013 | Test triage | dev.test.run | T0 | A | T-123 | uc-dev-013 | Done |
+| UC-DEV-014 | Port and server lifecycle | dev.port.* | T0 | A | T-123 | uc-dev-014 | Done |
+| UC-DEV-015 | HTTP requests | dev.http.request | T1 | A | T-123 | uc-dev-015 | Done |
+| UC-DEV-016 | Docker lifecycle | dev.docker.* | T0 | A | T-124 | uc-dev-016 | Done |
+| UC-DEV-017 | Compose | dev.compose.* | T0 | A | T-124 | uc-dev-017 | Done |
+| UC-DEV-018 | Cloud CLIs | dev.cloud.* | T0 | A | T-124 | uc-dev-018 | Done |
+| UC-UTL-001 | Calendar | util.calendar | T1 | A | T-130 | uc-utl-001 | Done |
+| UC-UTL-002 | Timers and clocks | util.timer | T0 | A | T-130 | uc-utl-002 | Done |
+| UC-UTL-003 | Clipboard | util.clipboard | T0 | A | T-130 | uc-utl-003 | Done |
+| UC-UTL-004 | Notifications and Focus | util.notify | T0 | B | T-130 | uc-utl-004 | Done |
 | UC-SAF-001 | Destructive confirmation | policy.confirm | — | — | T-005 | — | Planned (policy engine landed; golden task still open) |
 | UC-SAF-002 | Ledger and kill switch | ledger, watchdog | — | — | T-006, T-012 | — | Planned (watchdog T-012 and ledger T-006 landed; golden task still open) |
 | UC-CMP-001 | Meeting prep | recipe | composite | — | T-304, T-306 | — | Planned |
@@ -100,4 +100,4 @@ Filled in as tasks merge (each task updates its rows; see `tasks/README.md`). Gr
 | UC-CMP-004 | Feature to PR | recipe | composite | — | T-232 | — | Planned |
 | UC-CMP-005 | Incident recovery | recipe | composite | — | T-125, T-124 | — | Planned |
 
-Notes: UC-SYS-010 and UC-SYS-021 are marked as documented limitations, not failures. Keep the status column honest: a row is Done only when its golden task passes.
+Notes: UC-SYS-010 is not scheduled. UC-SYS-005 and UC-SYS-021 are documented limits (ADR-0001): their golden tasks pass when the read-back is E_UNSUPPORTED with the ADR-0001 explanation. A row is Done only when its golden task passes.

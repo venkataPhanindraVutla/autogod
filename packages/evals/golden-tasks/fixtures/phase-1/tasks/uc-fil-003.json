@@ -1,0 +1,46 @@
+{
+  "id": "uc-fil-003",
+  "uc": "UC-FIL-003",
+  "phrasings": [
+    "Prefix the files in the work folder with 2026-",
+    "Preview a batch rename, then apply it"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "rename",
+        "capability": {
+          "id": "files.rename_batch",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "files.rename_batch:declared",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "path": "/tmp/work/shots",
+          "roots": [
+            "/tmp/work"
+          ],
+          "rule": "prefix",
+          "prefix": "2026-"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "renamed",
+          "equals": true
+        },
+        "rollback": "undo journal restores the previous names"
+      }
+    ]
+  }
+}

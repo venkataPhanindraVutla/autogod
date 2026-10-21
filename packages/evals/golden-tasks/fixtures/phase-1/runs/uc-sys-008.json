@@ -1,0 +1,48 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "wifi",
+        "capability": {
+          "id": "native.net.wifi",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.net.wifi",
+          "tier_escalation": []
+        },
+        "args": {
+          "enabled": true,
+          "ssid": "Office"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "connected",
+          "equals": true
+        },
+        "rollback": "restore the previous Wi-Fi state"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "wifi",
+      "after": {
+        "connected": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "wifi",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

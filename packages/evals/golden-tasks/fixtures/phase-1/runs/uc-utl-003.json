@@ -1,0 +1,48 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "clipboard",
+        "capability": {
+          "id": "util.clipboard",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "util.clipboard",
+          "tier_escalation": []
+        },
+        "args": {
+          "action": "copy",
+          "text": "standup"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "copied",
+          "equals": true
+        },
+        "rollback": "restore the previous clipboard text"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "clipboard",
+      "after": {
+        "copied": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "clipboard",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

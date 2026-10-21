@@ -1,0 +1,53 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "compose",
+        "capability": {
+          "id": "dev.compose.lifecycle",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.compose.lifecycle",
+          "tier_escalation": [
+            {
+              "trigger": "docker_prune",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "action": "up",
+          "path": "/tmp/work/repo"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "started",
+          "equals": true
+        },
+        "rollback": "stop the compose project"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "compose",
+      "after": {
+        "started": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "compose",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

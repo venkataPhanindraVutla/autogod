@@ -1,0 +1,37 @@
+{
+  "id": "uc-sys-006",
+  "uc": "UC-SYS-006",
+  "phrasings": [
+    "Route sound to the office headphones",
+    "Switch the output device"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "set-route",
+        "capability": {
+          "id": "native.audio.set_route",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.audio.set_route",
+          "tier_escalation": []
+        },
+        "args": {
+          "direction": "output",
+          "device": "Office Headphones"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "output",
+          "equals": "Office Headphones"
+        },
+        "rollback": "restore the previous route"
+      }
+    ]
+  }
+}

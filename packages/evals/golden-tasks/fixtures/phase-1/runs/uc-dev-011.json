@@ -1,0 +1,55 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "push",
+        "capability": {
+          "id": "dev.git.push",
+          "tier": 2,
+          "rungs": [
+            "T1"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.git.push",
+          "tier_escalation": [
+            {
+              "trigger": "git_force_push",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "path": "/tmp/work/repo",
+          "remote": "origin",
+          "branch": "main",
+          "force": false
+        },
+        "depends_on": [],
+        "risk_tier": 2,
+        "rung_preference": "T1",
+        "postcondition": {
+          "field": "pushed",
+          "equals": true
+        },
+        "rollback": "the remote update is not undone automatically"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "push",
+      "after": {
+        "pushed": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "push",
+      "tier": 2,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

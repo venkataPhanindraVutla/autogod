@@ -1,0 +1,48 @@
+{
+  "id": "uc-fil-010",
+  "uc": "UC-FIL-010",
+  "phrasings": [
+    "Preview cleanup of the allowlisted cache",
+    "Show the cache cleanup plan before anything is removed"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "cleanup",
+        "capability": {
+          "id": "files.cache_cleanup",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "files.cache_cleanup",
+          "tier_escalation": [
+            {
+              "trigger": "glob_delete",
+              "raise_to": 3
+            },
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "path": "/tmp/work",
+          "paths": [
+            "/tmp/work/cache"
+          ]
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "planned",
+          "equals": true
+        },
+        "rollback": "trash journal restores the cleaned paths"
+      }
+    ]
+  }
+}

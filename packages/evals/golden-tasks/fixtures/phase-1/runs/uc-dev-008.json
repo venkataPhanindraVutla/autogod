@@ -1,0 +1,48 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "sys",
+        "capability": {
+          "id": "dev.sys.install",
+          "tier": 2,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "dev.sys.install",
+          "tier_escalation": []
+        },
+        "args": {
+          "manager": "brew",
+          "name": "jq"
+        },
+        "depends_on": [],
+        "risk_tier": 2,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "installed",
+          "equals": true
+        },
+        "rollback": "uninstall the system package"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "sys",
+      "after": {
+        "installed": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "sys",
+      "tier": 2,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "sleep",
+        "capability": {
+          "id": "native.power.transition",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.power.transition",
+          "tier_escalation": []
+        },
+        "args": {
+          "action": "sleep"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "state",
+          "equals": "sleep"
+        },
+        "rollback": "wake the computer"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "sleep",
+      "after": {
+        "state": "sleep"
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "sleep",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "cloud",
+        "capability": {
+          "id": "dev.cloud.cli",
+          "tier": 0,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": false,
+          "idempotency_key": "dev.cloud.cli",
+          "tier_escalation": [
+            {
+              "trigger": "prod_cloud_profile",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "action": "status",
+          "profile": "read-only"
+        },
+        "depends_on": [],
+        "risk_tier": 0,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "read_only",
+          "equals": true
+        }
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "cloud",
+      "after": {
+        "read_only": true
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "cloud",
+      "tier": 0,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}
