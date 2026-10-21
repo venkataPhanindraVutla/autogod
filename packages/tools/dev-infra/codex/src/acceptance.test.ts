@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -27,6 +27,7 @@ import {
 } from './index.js'
 import { lspRename } from './lsp.js'
 import { symbolAt } from './refactor-apply.js'
+import type { RgRunner } from './ripgrep.js'
 
 const dirs: string[] = []
 
@@ -71,6 +72,142 @@ function recordingIde(): IdeLauncher & { opens: string[]; closed: string[] } {
       return { ok: true }
     },
   }
+}
+
+/**
+ * Stands in for the `rg` binary so acceptance tests do not depend on the host.
+ * It walks the real temp tree, skips `.git` and names listed in `.gitignore`
+ * (as ripgrep does inside a git repo), and answers in ripgrep's `--json` shape:
+ * one `match` event per matching line with `absolute_offset` of the line and
+ * byte `submatches` relative to that line.
+ */
+function fakeRg(): RgRunner & { calls: { cwd: string; pattern: string }[] } {
+  const calls: { cwd: string; pattern: string }[] = []
+  const walk = (dir: string, ignored: ReadonlySet<string>, out: string[]): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true }).sort((l, r) => l.name.localeCompare(r.name))) {
+      if (entry.name === '.git' || ignored.has(entry.name)) continue
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) walk(full, ignored, out)
+      else if (entry.isFile()) out.push(full)
+    }
+  }
+  return {
+    calls,
+    async search({ cwd, pattern }) {
+      calls.push({ cwd, pattern })
+      const ignoreFile = path.join(cwd, '.gitignore')
+      const ignored = new Set(
+        existsSync(ignoreFile)
+          ? readFileSync(ignoreFile, 'utf8').split('\n').map((line) => line.trim()).filter((line) => line.length > 0)
+          : [],
+      )
+      const files: string[] = []
+      walk(cwd, ignored, files)
+      const expression = new RegExp(pattern, 'g')
+      const events: string[] = []
+      for (const file of files) {
+        const bytes = readFileSync(file)
+        const lines = bytes.toString('utf8').split('\n')
+        let offset = 0
+        let found = false
+        lines.forEach((line, index) => {
+          const submatches = [...line.matchAll(expression)]
+            .filter((hit) => hit[0].length > 0)
+            .map((hit) => {
+              const start = Buffer.byteLength(line.slice(0, hit.index), 'utf8')
+              return { match: { text: hit[0] }, start, end: start + Buffer.byteLength(hit[0], 'utf8') }
+            })
+          if (submatches.length > 0) {
+            found = true
+            events.push(
+              JSON.stringify({
+                type: 'match',
+                data: {
+                  path: { text: `./${path.relative(cwd, file)}` },
+                  lines: { text: `${line}\n` },
+                  line_number: index + 1,
+                  absolute_offset: offset,
+                  submatches,
+                },
+              }),
+            )
+          }
+          offset += Buffer.byteLength(line, 'utf8') + 1
+        })
+        if (found) events.push(JSON.stringify({ type: 'end', data: { path: { text: `./${path.relative(cwd, file)}` } } }))
+      }
+      return { ok: true, stdout: `${events.join('\n')}\n` }
+    },
+  }
+}
+
+function rgOnPath(): boolean {
+  const names = process.platform === 'win32' ? ['rg.exe'] : ['rg']
+  for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
+    if (dir.length === 0) continue
+    for (const name of names) {
+      try {
+        accessSync(path.join(dir, name), constants.X_OK)
+        return true
+      } catch {
+        // keep looking
+      }
+    }
+  }
+  return false
+}
+
+/** Shared by the fake-executor test and the opt-in real-`rg` test, so both assert the same behaviour. */
+async function previewApplyUndo(runner: RgRunner | undefined): Promise<void> {
+  const root = scratch()
+  const proj = path.join(root, 'proj')
+  const journal = path.join(root, 'journal')
+  mkdirSync(proj)
+  mkdirSync(journal)
+  git(proj, ['init', '-b', 'main'])
+  writeFileSync(path.join(proj, '.gitignore'), 'secret.txt\n')
+  writeFileSync(path.join(proj, 'secret.txt'), 'oldXAPI FILEBODYMARKER\n')
+  writeFileSync(path.join(proj, 'src.ts'), 'alpha oldXAPI beta\noldXAPI\n')
+  writeFileSync(path.join(proj, 'other.ts'), 'oldXAPI\n')
+  const lines: string[] = []
+  const tool = createSearchReplace(runner, createLogger((line) => lines.push(line)))
+  const args = tool.args.parse({
+    root: proj,
+    roots: [root],
+    pattern: 'old.API',
+    replacement: 'newAPI',
+    journal_dir: journal,
+  })
+  expect(rgArgs('old.API')).toEqual(['--json', '-n', '-e', 'old.API', '.'])
+  expect(rgArgs('old.API')).not.toContain('-F')
+  const preview = await tool.run(args, dry())
+  expect(preview.ok).toBe(true)
+  expect(preview.dry_run).toBe(true)
+  expect(readFileSync(path.join(proj, 'src.ts'), 'utf8')).toBe('alpha oldXAPI beta\noldXAPI\n')
+  expect(JSON.stringify(preview)).not.toContain('FILEBODYMARKER')
+  expect(JSON.stringify(preview)).not.toContain('oldXAPI')
+  expect(JSON.stringify(preview)).not.toContain('newAPI')
+  const applied = await tool.run(args, live('search-apply'))
+  expect(applied.ok).toBe(true)
+  expect(applied.undo_handle).toMatch(/^undo_/)
+  expect(readFileSync(path.join(proj, 'src.ts'), 'utf8')).toBe('alpha newAPI beta\nnewAPI\n')
+  expect(readFileSync(path.join(proj, 'other.ts'), 'utf8')).toBe('newAPI\n')
+  expect(readFileSync(path.join(proj, 'secret.txt'), 'utf8')).toBe('oldXAPI FILEBODYMARKER\n')
+  expect(JSON.stringify(applied)).not.toContain('FILEBODYMARKER')
+  expect(lines.join('\n')).not.toContain('FILEBODYMARKER')
+  expect(lines.join('\n')).not.toContain('oldXAPI')
+  const replay = await tool.run(args, live('search-apply'))
+  expect(replay.undo_handle).toBe(applied.undo_handle)
+  expect(readFileSync(path.join(proj, 'src.ts'), 'utf8')).toBe('alpha newAPI beta\nnewAPI\n')
+  const undoArgs = tool.args.parse({
+    root: proj,
+    roots: [root],
+    journal_dir: journal,
+    undo_handle: applied.undo_handle,
+  })
+  const restored = await tool.run(undoArgs, live('search-undo'))
+  expect(restored.ok).toBe(true)
+  expect(readFileSync(path.join(proj, 'src.ts'), 'utf8')).toBe('alpha oldXAPI beta\noldXAPI\n')
 }
 
 const SOURCE = 'function calculateTax() {\n  return "calculateTax"\n}\ncalculateTax()\n'
@@ -187,55 +324,17 @@ describe('T-125 IDE refactor and Codex worker', () => {
   })
 
   it('dev.search.replace previews and applies with ripgrep', async () => {
-    const root = scratch()
-    const proj = path.join(root, 'proj')
-    const journal = path.join(root, 'journal')
-    mkdirSync(proj)
-    mkdirSync(journal)
-    git(proj, ['init', '-b', 'main'])
-    writeFileSync(path.join(proj, '.gitignore'), 'secret.txt\n')
-    writeFileSync(path.join(proj, 'secret.txt'), 'oldXAPI FILEBODYMARKER\n')
-    writeFileSync(path.join(proj, 'src.ts'), 'alpha oldXAPI beta\noldXAPI\n')
-    writeFileSync(path.join(proj, 'other.ts'), 'oldXAPI\n')
-    const lines: string[] = []
-    const tool = createSearchReplace(undefined, createLogger((line) => lines.push(line)))
-    const args = tool.args.parse({
-      root: proj,
-      roots: [root],
-      pattern: 'old.API',
-      replacement: 'newAPI',
-      journal_dir: journal,
-    })
-    expect(rgArgs('old.API')).toEqual(['--json', '-n', '-e', 'old.API', '.'])
-    expect(rgArgs('old.API')).not.toContain('-F')
-    const preview = await tool.run(args, dry())
-    expect(preview.ok).toBe(true)
-    expect(preview.dry_run).toBe(true)
-    expect(readFileSync(path.join(proj, 'src.ts'), 'utf8')).toBe('alpha oldXAPI beta\noldXAPI\n')
-    expect(JSON.stringify(preview)).not.toContain('FILEBODYMARKER')
-    expect(JSON.stringify(preview)).not.toContain('oldXAPI')
-    expect(JSON.stringify(preview)).not.toContain('newAPI')
-    const applied = await tool.run(args, live('search-apply'))
-    expect(applied.ok).toBe(true)
-    expect(applied.undo_handle).toMatch(/^undo_/)
-    expect(readFileSync(path.join(proj, 'src.ts'), 'utf8')).toBe('alpha newAPI beta\nnewAPI\n')
-    expect(readFileSync(path.join(proj, 'other.ts'), 'utf8')).toBe('newAPI\n')
-    expect(readFileSync(path.join(proj, 'secret.txt'), 'utf8')).toBe('oldXAPI FILEBODYMARKER\n')
-    expect(JSON.stringify(applied)).not.toContain('FILEBODYMARKER')
-    expect(lines.join('\n')).not.toContain('FILEBODYMARKER')
-    expect(lines.join('\n')).not.toContain('oldXAPI')
-    const replay = await tool.run(args, live('search-apply'))
-    expect(replay.undo_handle).toBe(applied.undo_handle)
-    expect(readFileSync(path.join(proj, 'src.ts'), 'utf8')).toBe('alpha newAPI beta\nnewAPI\n')
-    const undoArgs = tool.args.parse({
-      root: proj,
-      roots: [root],
-      journal_dir: journal,
-      undo_handle: applied.undo_handle,
-    })
-    const restored = await tool.run(undoArgs, live('search-undo'))
-    expect(restored.ok).toBe(true)
-    expect(readFileSync(path.join(proj, 'src.ts'), 'utf8')).toBe('alpha oldXAPI beta\noldXAPI\n')
+    const runner = fakeRg()
+    await previewApplyUndo(runner)
+    // Each live or dry call searched the project root with the unmodified pattern.
+    expect(runner.calls.length).toBeGreaterThan(0)
+    expect(new Set(runner.calls.map((call) => call.pattern))).toEqual(new Set(['old.API']))
+  })
+
+  // Opt-in integration check against the host's real binary. Skipped, not passed,
+  // when `rg` is not resolvable on PATH, so the suite never depends on host tools.
+  it.skipIf(!rgOnPath())('dev.search.replace integration with real ripgrep (skipped when rg is not on PATH)', async () => {
+    await previewApplyUndo(undefined)
   })
 
   it('search replace is idempotent when the pattern would match again', async () => {
@@ -245,7 +344,7 @@ describe('T-125 IDE refactor and Codex worker', () => {
     mkdirSync(proj)
     mkdirSync(journal)
     writeFileSync(path.join(proj, 'a.txt'), 'a\n')
-    const tool = createSearchReplace()
+    const tool = createSearchReplace(fakeRg())
     const args = tool.args.parse({
       root: proj,
       roots: [root],
