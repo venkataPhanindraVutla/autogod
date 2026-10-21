@@ -1,0 +1,30 @@
+{
+  "success": false,
+  "numFailedTests": 1,
+  "numPassedTests": 1,
+  "numPendingTests": 0,
+  "testResults": [
+    {
+      "name": "sample.test.js",
+      "assertionResults": [
+        {
+          "ancestorTitles": ["math"],
+          "fullName": "math adds",
+          "title": "adds",
+          "status": "passed",
+          "failureMessages": []
+        },
+        {
+          "ancestorTitles": ["math"],
+          "fullName": "math subtracts",
+          "title": "subtracts",
+          "status": "failed",
+          "failureMessages": [
+            "Error: expect(received).toBe(expected)\n\nExpected: 2\nReceived: 1\n    at Object.<anonymous> (sample.test.js:12:18)"
+          ],
+          "location": { "line": 12, "column": 18 }
+        }
+      ]
+    }
+  ]
+}
