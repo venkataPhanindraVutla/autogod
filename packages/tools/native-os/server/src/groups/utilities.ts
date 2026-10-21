@@ -1621,35 +1621,35 @@ const notifySchema = schema(['post', 'list', 'focus', 'undo'], {
 
 export const utilityCapabilities = [
   {
-    id: 'util.calendar',
+    id: 'util.calendar.run',
     tier: 1 as const,
     rungs: ['T0'] as const,
     dry_run: true,
-    idempotency_key: 'util.calendar:declared',
+    idempotency_key: 'util.calendar.run:declared',
     tier_escalation: [{ trigger: 'external_recipient' as const, raise_to: 2 as const }],
   },
   {
-    id: 'util.timer',
+    id: 'util.timer.run',
     tier: 1 as const,
     rungs: ['T0'] as const,
     dry_run: true,
-    idempotency_key: 'util.timer:declared',
+    idempotency_key: 'util.timer.run:declared',
     tier_escalation: [] as const,
   },
   {
-    id: 'util.clipboard',
+    id: 'util.clipboard.run',
     tier: 1 as const,
     rungs: ['T0'] as const,
     dry_run: true,
-    idempotency_key: 'util.clipboard:declared',
+    idempotency_key: 'util.clipboard.run:declared',
     tier_escalation: [] as const,
   },
   {
-    id: 'util.notify',
+    id: 'util.notify.send',
     tier: 1 as const,
     rungs: ['T0'] as const,
     dry_run: true,
-    idempotency_key: 'util.notify:declared',
+    idempotency_key: 'util.notify.send:declared',
     tier_escalation: [] as const,
   },
 ]
@@ -1689,7 +1689,7 @@ function tool(
 }
 
 export const utilCalendar = tool(
-  'util.calendar',
+  'util.calendar.run',
   'Query, create, and update EventKit events and reminders. Invitees escalate. dry_run does not call the helper.',
   utilityCapabilities[0]!.tier_escalation,
   calendarSchema,
@@ -1697,7 +1697,7 @@ export const utilCalendar = tool(
   runCalendar,
 )
 export const utilTimer = tool(
-  'util.timer',
+  'util.timer.run',
   'Persist countdown timers and alarms, and read an IANA world clock. Timers survive a process restart because Clock has no API.',
   utilityCapabilities[1]!.tier_escalation,
   timerSchema,
@@ -1705,7 +1705,7 @@ export const utilTimer = tool(
   runTimer,
 )
 export const utilClipboard = tool(
-  'util.clipboard',
+  'util.clipboard.run',
   'Read and write pasteboard text. History is off until enabled. Concealed and password-manager entries are skipped.',
   utilityCapabilities[2]!.tier_escalation,
   clipboardSchema,
@@ -1713,7 +1713,7 @@ export const utilClipboard = tool(
   runClipboard,
 )
 export const utilNotify = tool(
-  'util.notify',
+  'util.notify.send',
   'Post a notification and switch Focus through the fixed Omnis Focus shortcut. Focus has no public toggle API.',
   utilityCapabilities[3]!.tier_escalation,
   notifySchema,

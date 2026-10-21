@@ -99,10 +99,10 @@ export async function executeSearch(
   }
 
   if (ctx.signal?.aborted) {
-    return fail('E_TIMEOUT', 'files.search was aborted before it finished')
+    return fail('E_TIMEOUT', 'files.search.query was aborted before it finished')
   }
   if (!path.isAbsolute(args.path)) {
-    return fail('E_UNSUPPORTED', 'files.search path must be absolute')
+    return fail('E_UNSUPPORTED', 'files.search.query path must be absolute')
   }
 
   let rootStat
@@ -110,19 +110,19 @@ export async function executeSearch(
     rootStat = await stat(args.path)
   } catch (error) {
     const code = errno(error)
-    if (code === 'ENOENT') return fail('E_UNSUPPORTED', 'files.search cannot search a path that does not exist')
-    if (code === 'EACCES' || code === 'EPERM') return fail('E_DENIED', 'files.search cannot read the root directory')
-    return fail('E_UNSUPPORTED', 'files.search cannot search that path')
+    if (code === 'ENOENT') return fail('E_UNSUPPORTED', 'files.search.query cannot search a path that does not exist')
+    if (code === 'EACCES' || code === 'EPERM') return fail('E_DENIED', 'files.search.query cannot read the root directory')
+    return fail('E_UNSUPPORTED', 'files.search.query cannot search that path')
   }
-  if (!rootStat.isDirectory()) return fail('E_UNSUPPORTED', 'files.search root must be a directory')
+  if (!rootStat.isDirectory()) return fail('E_UNSUPPORTED', 'files.search.query root must be a directory')
 
   let root: string
   try {
     root = await realpath(args.path)
   } catch (error) {
     const code = errno(error)
-    if (code === 'EACCES' || code === 'EPERM') return fail('E_DENIED', 'files.search cannot read the root directory')
-    return fail('E_UNSUPPORTED', 'files.search cannot search that path')
+    if (code === 'EACCES' || code === 'EPERM') return fail('E_DENIED', 'files.search.query cannot read the root directory')
+    return fail('E_UNSUPPORTED', 'files.search.query cannot search that path')
   }
 
   const granted = await resolveGrantedRoots(args.roots)
@@ -140,8 +140,8 @@ export async function executeSearch(
     } catch (error) {
       const code = errno(error)
       if (code === 'ENOENT') continue
-      if (code === 'EACCES' || code === 'EPERM') return fail('E_DENIED', 'files.search cannot read the root directory')
-      return fail('E_UNSUPPORTED', 'files.search cannot search that path')
+      if (code === 'EACCES' || code === 'EPERM') return fail('E_DENIED', 'files.search.query cannot read the root directory')
+      return fail('E_UNSUPPORTED', 'files.search.query cannot search that path')
     }
     if (!isInsideAny(resolved, granted.roots)) return fail('E_DENIED', OUTSIDE_GRANT)
     inside.push({ ...file, path: resolved })

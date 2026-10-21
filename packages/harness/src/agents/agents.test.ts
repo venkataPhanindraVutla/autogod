@@ -136,8 +136,8 @@ function promptIds(input: unknown): string[] {
 
 const brightness = cap({ id: 'native.display.set_brightness', tier: 1 })
 const volume = cap({ id: 'native.audio.set_volume', tier: 1 })
-const search = cap({ id: 'files.search', tier: 0 })
-const rename = cap({ id: 'files.rename_batch', tier: 1, trigger: 'path_outside_root', raiseTo: 3 })
+const search = cap({ id: 'files.search.query', tier: 0 })
+const rename = cap({ id: 'files.crud.rename_batch', tier: 1, trigger: 'path_outside_root', raiseTo: 3 })
 const commit = cap({ id: 'dev.git.commit', tier: 1 })
 const shell = cap({ id: 'dev.shell.run', tier: 2 })
 const browser = cap({ id: 'browser.page.open', tier: 1 })
@@ -167,7 +167,7 @@ describe('T-131 specialist agents', () => {
     const system = await indexed('system')
     const files = await indexed('files', {
       calls: reasonCalls,
-      output: { nodes: [{ id: 'find', capability_id: 'files.search', args: { query: 'notes' } }] },
+      output: { nodes: [{ id: 'find', capability_id: 'files.search.query', args: { query: 'notes' } }] },
     })
     const dev = await indexed('dev')
 
@@ -177,8 +177,8 @@ describe('T-131 specialist agents', () => {
     const planned = await files.plan('find notes')
 
     expect(catalogForSpecialist('files', catalog).map((entry) => entry.capability.id)).toEqual([
-      'files.search',
-      'files.rename_batch',
+      'files.search.query',
+      'files.crud.rename_batch',
     ])
     expect(capabilityIds(systemView).every((id) => id.startsWith('native.'))).toBe(true)
     expect(capabilityIds(filesView).every((id) => id.startsWith('files.'))).toBe(true)
@@ -193,11 +193,11 @@ describe('T-131 specialist agents', () => {
     for (const id of ['browser.page.open', 'comms.email.send', 'docs.pdf.read', 'media.image.convert']) {
       expect(owned).not.toContain(id)
     }
-    const renameTool = filesView.tools.find((tool) => tool.kind === 'capability' && tool.id === 'files.rename_batch')
+    const renameTool = filesView.tools.find((tool) => tool.kind === 'capability' && tool.id === 'files.crud.rename_batch')
     expect(renameTool && renameTool.kind === 'capability' ? renameTool.capability : undefined).toMatchObject({
       tier: 1,
       dry_run: true,
-      idempotency_key: 'files.rename_batch:once',
+      idempotency_key: 'files.crud.rename_batch:once',
       tier_escalation: [{ trigger: 'path_outside_root', raise_to: 3 }],
     })
     expect(promptIds(reasonCalls[0]?.input).every((id) => id.startsWith('files.'))).toBe(true)
@@ -246,7 +246,7 @@ describe('T-131 specialist agents', () => {
     })
     expect(handoff?.input).toMatchObject({ specialists: ['system', 'files', 'dev'] })
     expect(JSON.stringify(handoff?.input)).not.toContain('velvet')
-    expect(JSON.stringify(handoff?.input)).not.toContain('files.rename_batch')
+    expect(JSON.stringify(handoff?.input)).not.toContain('files.crud.rename_batch')
     expect(calls.every((call) => call.alias === 'fast')).toBe(true)
     expect(lines.join('\n')).not.toContain('rename the notes')
 
@@ -281,7 +281,7 @@ describe('T-131 specialist agents', () => {
     })
     await expect(system.load('notes')).rejects.toMatchObject({
       code: 'E_UNSUPPORTED',
-      message: 'capability files.search is outside this specialist',
+      message: 'capability files.search.query is outside this specialist',
     })
   })
 
@@ -464,7 +464,7 @@ describe('T-131 specialist agents', () => {
     const result = await scoped.focus('files', 'notes')
     expect(result.trace.handoffs).toEqual([])
     expect(result.trace.focused).toEqual([{ from: 'manager', to: 'files' }])
-    expect(capabilityIds(result.view)).toEqual(['files.search'])
+    expect(capabilityIds(result.view)).toEqual(['files.search.query'])
     await expect(scoped.focus('browser', 'notes')).rejects.toMatchObject({
       code: 'E_UNSUPPORTED',
       message: 'specialist is not one of system, files, dev',
@@ -577,7 +577,7 @@ describe('T-131 specialist agents', () => {
         hit(search, 'FILEBODY_SENTINEL'),
       ]).retriever,
       gateway: reasonGateway(
-        { nodes: [{ id: 'find', capability_id: 'files.search', args: { query: 'notes' } }] },
+        { nodes: [{ id: 'find', capability_id: 'files.search.query', args: { query: 'notes' } }] },
         calls,
       ),
     })
@@ -677,7 +677,7 @@ describe('T-131 specialist agents', () => {
     const dev = createSpecialist({
       id: 'dev',
       retriever: retrieverReturning([...cores(), hit(shell)]).retriever,
-      gateway: reasonGateway({ nodes: [{ id: 'find', capability_id: 'files.search', args: {} }] }, []),
+      gateway: reasonGateway({ nodes: [{ id: 'find', capability_id: 'files.search.query', args: {} }] }, []),
     })
     await expect(dev.plan('find the notes')).rejects.toMatchObject({
       name: 'PlannerError',

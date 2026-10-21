@@ -8,7 +8,7 @@ import { loadToolSource } from './test-support/tool-source.js'
 const phaseTasks = path.join(import.meta.dirname, '../fixtures/phase-2/tasks')
 
 /** Capabilities that send or publish outside the machine. */
-const OUTBOUND = new Set(['comms.send', 'dev.git.push', 'dev.git.pr_create'])
+const OUTBOUND = new Set(['comms.message.send', 'dev.git.push', 'dev.git.pr_create'])
 
 function ancestors(task: GoldenTask, node: TaskNode): TaskNode[] {
   const byId = new Map(task.graph.nodes.map((item) => [item.id, item]))
@@ -89,7 +89,7 @@ describe('T-232 phase-2 golden tasks', () => {
     expect(reports.find((report) => report.taskId === 'uc-cmp-002')?.aligned).toBe(false)
     const listed = pendingReport(reports)
     // Only capabilities that are not in tool code yet: the T-211 draft.
-    expect([...listed.entries()]).toEqual([['comms.draft', ['uc-cmp-002']]])
+    expect([...listed.entries()]).toEqual([['comms.message.draft', ['uc-cmp-002']]])
   })
 
   it('dev nodes that are not pending exist in tool code at the declared tier', () => {

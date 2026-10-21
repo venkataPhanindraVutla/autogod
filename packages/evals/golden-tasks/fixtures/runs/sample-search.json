@@ -4,7 +4,7 @@
       {
         "id": "search",
         "capability": {
-          "id": "files.search",
+          "id": "files.search.query",
           "tier": 0,
           "rungs": ["T0"],
           "dry_run": false,

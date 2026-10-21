@@ -31,8 +31,8 @@ interface Row {
 }
 
 const ROWS: readonly Row[] = [
-  { id: 'files.rename_batch', tier: 1, token: 'renamebatch', recall: true, trigger: 'path_outside_root', raiseTo: 3 },
-  { id: 'files.search', tier: 0, token: 'spotlightquery', recall: true },
+  { id: 'files.crud.rename_batch', tier: 1, token: 'renamebatch', recall: true, trigger: 'path_outside_root', raiseTo: 3 },
+  { id: 'files.search.query', tier: 0, token: 'spotlightquery', recall: true },
   { id: 'native.display.set_brightness', tier: 1, token: 'brightnesslevel', recall: true },
   { id: 'native.audio.set_volume', tier: 1, token: 'volumelevel', recall: true },
   { id: 'native.power.sleep', tier: 1, token: 'sleepdisplay', recall: true },
@@ -90,7 +90,7 @@ const ROWS: readonly Row[] = [
     trigger: 'prod_cloud_profile',
     raiseTo: 3,
   },
-  { id: 'files.list', tier: 0, token: 'directorylisting', recall: false },
+  { id: 'test.fixture.list', tier: 0, token: 'directorylisting', recall: false },
   { id: 'native.display.read', tier: 0, token: 'displayreading', recall: false },
   { id: 'comms.email.list', tier: 0, token: 'inboxlisting', recall: false },
   { id: 'dev.docker.list', tier: 0, token: 'containerlist', recall: false },

@@ -88,12 +88,12 @@ export const RefactorArgsSchema = z
 export type RefactorArgs = z.infer<typeof RefactorArgsSchema>
 
 export const refactorCapability = defineCapability({
-  id: 'dev.refactor',
+  id: 'dev.code.refactor',
   tier: 1,
   rungs: ['T0'],
   args: RefactorArgsSchema as never,
   dry_run: true,
-  idempotency_key: 'dev.refactor',
+  idempotency_key: 'dev.code.refactor',
   tier_escalation: outside,
 })
 
