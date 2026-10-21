@@ -66,6 +66,7 @@ struct HelperBridge {
       if let result = connectivityDispatch(method: method, params: params, dryRun: dryRun) { return result }
       if let result = appsDispatch(method: method, params: params, dryRun: dryRun) { return result }
       if let result = utilitiesDispatch(method: method, params: params, dryRun: dryRun) { return result }
+      if let result = guiDispatch(method: method, params: params, dryRun: dryRun) { return result }
       return failure(dryRun: dryRun, code: "E_UNSUPPORTED", explanation: "the helper does not implement that method")
     }
   }
