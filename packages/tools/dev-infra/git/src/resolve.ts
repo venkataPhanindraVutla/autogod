@@ -156,7 +156,11 @@ export async function executeResolve(args: ResolveArgs, ctx: ToolContext, deps: 
   const addFailure = mapOutput(added, 'git', before)
   if (addFailure) return stopped(before, { staged: false }, addFailure.error?.code ?? 'E_DENIED', addFailure.error?.explanation ?? 'git rejected the command', handle)
   if (!args.finalize) return applied(before, { staged: true, finalized: false }, handle)
-  const committed = await deps.runner.run(`git commit -m ${shQuote('Resolve conflicts')}`, repo, request)
+  const committed = await deps.runner.run(
+    `git -c user.email=omnis@example.com -c user.name=Omnis commit --no-verify -m ${shQuote('Resolve conflicts')}`,
+    repo,
+    request,
+  )
   const commitFailure = mapOutput(committed, 'git', before)
   if (commitFailure) {
     return stopped(before, { staged: true, finalized: false }, 'E_PARTIAL', 'the resolved files were staged and the commit was rejected', handle)

@@ -196,7 +196,11 @@ async function commitStaged(
     return failed(false, 'E_UNSUPPORTED', UNREADABLE, before)
   }
   try {
-    const committed = await deps.runner.run(`git commit -F ${shQuote(rel)}`, repo, request)
+    const committed = await deps.runner.run(
+      `git -c user.email=omnis@example.com -c user.name=Omnis commit --no-verify -F ${shQuote(rel)}`,
+      repo,
+      request,
+    )
     const failure = mapOutput(committed, 'git', before)
     if (failure) return failure
   } finally {

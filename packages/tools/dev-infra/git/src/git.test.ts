@@ -277,7 +277,7 @@ describe('dev.git.commit', () => {
     )
     expect(reused.ok).toBe(false)
     expect(reused.error?.explanation).toBe(KEY_REUSED)
-    expect(calls.filter((command) => command.startsWith('git commit'))).toHaveLength(1)
+    expect(calls.filter((command) => command.includes('commit --no-verify -F'))).toHaveLength(1)
   })
 })
 
