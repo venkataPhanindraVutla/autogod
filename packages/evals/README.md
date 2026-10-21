@@ -1,6 +1,6 @@
 # `packages/evals`
 
-Golden-task format, graph scorer, and injection-set loader (T-015).
+Golden-task format, graph scorer, and injection-set loader (T-015). T-232 adds the phase-2 composite golden tasks and the injection corpus.
 
 | Path | Role |
 |---|---|

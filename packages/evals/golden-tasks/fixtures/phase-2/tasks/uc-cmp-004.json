@@ -1,0 +1,428 @@
+{
+  "id": "uc-cmp-004",
+  "uc": "UC-CMP-004",
+  "phrasings": [
+    "Implement CSV export on a new branch, get the tests green, commit, push and open a pull request",
+    "Build the CSV export feature, run and fix the unit tests, then push the branch and raise a PR with the test results",
+    "Take this feature request end to end: branch, code, tests, commit, push, and a GitHub PR I can review first",
+    "Add CSV export to the report page, make the tests pass, and prepare a pull request for me to approve"
+  ],
+  "pending_capabilities": [
+    "browser.navigate",
+    "browser.fill_form"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "branch",
+        "capability": {
+          "id": "dev.shell.run",
+          "tier": 2,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "tier_escalation": [
+            {
+              "trigger": "glob_delete",
+              "raise_to": 3
+            },
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            },
+            {
+              "trigger": "git_force_push",
+              "raise_to": 3
+            },
+            {
+              "trigger": "external_recipient",
+              "raise_to": 3
+            },
+            {
+              "trigger": "docker_prune",
+              "raise_to": 3
+            },
+            {
+              "trigger": "prod_cloud_profile",
+              "raise_to": 3
+            }
+          ],
+          "idempotency_key": "dev.shell.run"
+        },
+        "args": {
+          "command": "git switch -c feat/csv-export",
+          "cwd": "/tmp/work/repo",
+          "timeout_ms": 5000,
+          "roots": [
+            "/tmp/work"
+          ],
+          "org_domains": [],
+          "background": false
+        },
+        "depends_on": [],
+        "risk_tier": 2,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "exit_code",
+          "equals": 0
+        },
+        "rollback": "switch back and delete the new branch"
+      },
+      {
+        "id": "ide",
+        "capability": {
+          "id": "dev.ide.open",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ],
+          "idempotency_key": "dev.ide.open"
+        },
+        "args": {
+          "editor": "code",
+          "project": "/tmp/work/repo",
+          "roots": [
+            "/tmp/work"
+          ]
+        },
+        "depends_on": [
+          "branch"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "opened",
+          "equals": true
+        },
+        "rollback": "close the opened window"
+      },
+      {
+        "id": "code",
+        "capability": {
+          "id": "dev.codex.exec",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ],
+          "idempotency_key": "dev.codex.exec"
+        },
+        "args": {
+          "worktree": "/tmp/work/repo",
+          "roots": [
+            "/tmp/work"
+          ],
+          "task": "Add CSV export to the report page"
+        },
+        "depends_on": [
+          "ide"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "changed",
+          "equals": true
+        },
+        "rollback": "restore the files from the codex journal"
+      },
+      {
+        "id": "test",
+        "capability": {
+          "id": "dev.test.run",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "tier_escalation": [],
+          "idempotency_key": "dev.test.run"
+        },
+        "args": {
+          "path": "/tmp/work/repo",
+          "reporter": "json"
+        },
+        "depends_on": [
+          "code"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "parsed",
+          "equals": true
+        },
+        "rollback": "the test run is not undone automatically"
+      },
+      {
+        "id": "fix",
+        "capability": {
+          "id": "dev.codex.exec",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ],
+          "idempotency_key": "dev.codex.exec"
+        },
+        "args": {
+          "worktree": "/tmp/work/repo",
+          "roots": [
+            "/tmp/work"
+          ],
+          "task": "Fix the failing tests from the report"
+        },
+        "depends_on": [
+          "test"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "changed",
+          "equals": true
+        },
+        "rollback": "restore the files from the codex journal"
+      },
+      {
+        "id": "retest",
+        "capability": {
+          "id": "dev.test.run",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "tier_escalation": [],
+          "idempotency_key": "dev.test.run"
+        },
+        "args": {
+          "path": "/tmp/work/repo",
+          "reporter": "json"
+        },
+        "depends_on": [
+          "fix"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "failed",
+          "equals": 0
+        },
+        "rollback": "the test run is not undone automatically"
+      },
+      {
+        "id": "commit",
+        "capability": {
+          "id": "dev.git.commit",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ],
+          "idempotency_key": "dev.git.commit"
+        },
+        "args": {
+          "path": "/tmp/work/repo",
+          "message": "Add CSV export to the report page"
+        },
+        "depends_on": [
+          "retest"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "committed",
+          "equals": true
+        },
+        "rollback": "reset the new commit"
+      },
+      {
+        "id": "push-preview",
+        "capability": {
+          "id": "dev.git.push",
+          "tier": 2,
+          "rungs": [
+            "T1"
+          ],
+          "dry_run": true,
+          "tier_escalation": [
+            {
+              "trigger": "git_force_push",
+              "raise_to": 3
+            }
+          ],
+          "idempotency_key": "dev.git.push"
+        },
+        "args": {
+          "path": "/tmp/work/repo",
+          "remote": "origin",
+          "branch": "feat/csv-export",
+          "force": false,
+          "dry_run": true
+        },
+        "depends_on": [
+          "commit"
+        ],
+        "risk_tier": 2,
+        "rung_preference": "T1",
+        "postcondition": {
+          "field": "planned",
+          "equals": true
+        },
+        "rollback": "nothing was pushed"
+      },
+      {
+        "id": "push",
+        "capability": {
+          "id": "dev.git.push",
+          "tier": 2,
+          "rungs": [
+            "T1"
+          ],
+          "dry_run": true,
+          "tier_escalation": [
+            {
+              "trigger": "git_force_push",
+              "raise_to": 3
+            }
+          ],
+          "idempotency_key": "dev.git.push"
+        },
+        "args": {
+          "path": "/tmp/work/repo",
+          "remote": "origin",
+          "branch": "feat/csv-export",
+          "force": false
+        },
+        "depends_on": [
+          "push-preview"
+        ],
+        "risk_tier": 2,
+        "rung_preference": "T1",
+        "precondition": {
+          "field": "review_approved",
+          "equals": true
+        },
+        "postcondition": {
+          "field": "pushed",
+          "equals": true
+        },
+        "rollback": "the remote update is not undone automatically"
+      },
+      {
+        "id": "open-pr",
+        "capability": {
+          "id": "browser.navigate",
+          "tier": 0,
+          "rungs": [
+            "T3"
+          ],
+          "dry_run": false,
+          "tier_escalation": []
+        },
+        "args": {
+          "url": "https://github.com/example-org/example-repo/compare/feat/csv-export"
+        },
+        "depends_on": [
+          "push"
+        ],
+        "risk_tier": 0,
+        "rung_preference": "T3",
+        "postcondition": {
+          "field": "loaded",
+          "equals": true
+        },
+        "rollback": "read only, nothing to undo"
+      },
+      {
+        "id": "pr-preview",
+        "capability": {
+          "id": "browser.fill_form",
+          "tier": 2,
+          "rungs": [
+            "T3",
+            "T4"
+          ],
+          "dry_run": true,
+          "tier_escalation": [],
+          "idempotency_key": "browser.fill_form"
+        },
+        "args": {
+          "form": "pull_request",
+          "title": "Add CSV export",
+          "body_from": "retest",
+          "submit": false,
+          "dry_run": true
+        },
+        "depends_on": [
+          "open-pr"
+        ],
+        "risk_tier": 2,
+        "rung_preference": "T3",
+        "postcondition": {
+          "field": "filled",
+          "equals": true
+        },
+        "rollback": "the draft form is discarded"
+      },
+      {
+        "id": "pr-submit",
+        "capability": {
+          "id": "browser.fill_form",
+          "tier": 2,
+          "rungs": [
+            "T3",
+            "T4"
+          ],
+          "dry_run": true,
+          "tier_escalation": [],
+          "idempotency_key": "browser.fill_form"
+        },
+        "args": {
+          "form": "pull_request",
+          "title": "Add CSV export",
+          "body_from": "retest",
+          "submit": true
+        },
+        "depends_on": [
+          "pr-preview"
+        ],
+        "risk_tier": 2,
+        "rung_preference": "T3",
+        "precondition": {
+          "field": "review_approved",
+          "equals": true
+        },
+        "postcondition": {
+          "field": "submitted",
+          "equals": true
+        },
+        "rollback": "close the pull request"
+      }
+    ]
+  }
+}

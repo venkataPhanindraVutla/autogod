@@ -35,11 +35,29 @@ export const GraphSchema = z.object({
 })
 export type TaskGraph = z.infer<typeof GraphSchema>
 
-export const GoldenTaskSchema = z.object({
-  id: z.string().min(1),
-  phrasings: z.array(z.string().min(1)).min(1),
-  graph: GraphSchema,
-})
+/**
+ * `pending_capabilities` names node capability ids whose tool code is still
+ * being built. The alignment check treats them as expected-missing and never
+ * as aligned. A task without pending ids omits the field.
+ */
+export const GoldenTaskSchema = z
+  .object({
+    id: z.string().min(1),
+    phrasings: z.array(z.string().min(1)).min(1),
+    graph: GraphSchema,
+    pending_capabilities: z.array(z.string().min(1)).default([]),
+  })
+  .superRefine((task, ctx) => {
+    const ids = new Set(task.graph.nodes.map((node) => node.capability.id))
+    task.pending_capabilities.forEach((id, index) => {
+      if (!ids.has(id)) {
+        ctx.addIssue({ code: 'custom', message: 'pending id is not a node capability', path: ['pending_capabilities', index] })
+      }
+    })
+    if (new Set(task.pending_capabilities).size !== task.pending_capabilities.length) {
+      ctx.addIssue({ code: 'custom', message: 'pending ids repeat', path: ['pending_capabilities'] })
+    }
+  })
 export type GoldenTask = z.infer<typeof GoldenTaskSchema>
 
 /**
