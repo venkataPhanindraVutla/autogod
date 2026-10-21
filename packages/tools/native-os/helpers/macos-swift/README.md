@@ -97,3 +97,9 @@ printf '%s\n' '{"id":"2","method":"permissions.probe","params":{"target_bundle_i
 ```
 
 `swift-format` is not on this machine, so the sources are not passed through it.
+
+## Keychain (T-108)
+
+`Keychain.swift` owns `keychain.get|set|delete|exists` on generic passwords through Security.framework (loaded in `Runtime.swift`). Params: `service` (must start with `omnis.`, else `E_DENIED` before any Security call), `account` (1-128 printable), `secret` (set only, in the JSON, never argv). Items are `AfterFirstUnlockThisDeviceOnly` and not synchronised. `OMNIS_KEYCHAIN_FIXTURE=<file>` swaps the Keychain for a JSON file (tests only).
+
+Manual live check: pipe `keychain.set` for service `omnis.test`, `keychain.get` it back, `keychain.delete` it, and view the item in Keychain Access in between.
