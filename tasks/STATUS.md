@@ -21,7 +21,7 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-014 | [Shell UI skeleton on mocks](phase-0-foundations/T-014-shell-ui-skeleton-on-mocks.md) | Phase 0 — Foundations | T-000 | Done |
 | T-015 | [Evals skeleton](phase-0-foundations/T-015-evals-skeleton.md) | Phase 0 — Foundations | T-008 | Done |
 | T-016 | [Taint in the execution path](phase-2-web-comms-docs/T-016-taint-in-the-execution-path.md) | Phase 2 — Web, comms, docs, GUI fallback | T-007, T-010, T-013 | Done |
-| T-017 | [Tool server manifest and launcher](phase-2-web-comms-docs/T-017-tool-server-manifest-and-launcher.md) | Phase 2 — Web, comms, docs, GUI fallback | T-002, T-003, T-009, T-012 | Ready |
+| T-017 | [Tool server manifest and launcher](phase-2-web-comms-docs/T-017-tool-server-manifest-and-launcher.md) | Phase 2 — Web, comms, docs, GUI fallback | T-002, T-003, T-009, T-012 | Done |
 | T-018 | [Capability id conformance](phase-2-web-comms-docs/T-018-capability-id-conformance.md) | Phase 2 — Web, comms, docs, GUI fallback | ADR-0005 amendment 1 | Done |
 | T-100 | [Swift helper scaffold and bridge](phase-1-macos-core/T-100-swift-helper-scaffold-and-bridge.md) | Phase 1 — macOS core | T-002 | Done |
 | T-101 | [Native audio capabilities](phase-1-macos-core/T-101-native-audio-capabilities.md) | Phase 1 — macOS core | T-100 | Done |
