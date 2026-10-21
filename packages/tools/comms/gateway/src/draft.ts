@@ -18,6 +18,10 @@ export interface JournalPlan {
   reconcile?(clientId: string): Promise<Outcome | null>
   /** The connector cannot reconcile, so a retry after a possible send is refused rather than risked. */
   reconcileRequired?: boolean
+  /** The connector's lookup is not authoritative: a miss must not trigger an automatic retry. */
+  requireConfirmation?: boolean
+  /** The caller explicitly confirmed a resend. */
+  confirmed?: boolean
   build(outcome: Outcome): ToolResultBody
 }
 

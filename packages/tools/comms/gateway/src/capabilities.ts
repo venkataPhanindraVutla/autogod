@@ -38,7 +38,8 @@ export interface GatewayDeps {
 
 const ConnectorIdSchema = z.object({ connector: z.string().regex(/^[a-z][a-z0-9_]{0,31}$/) })
 const READ_ONLY = 'read-only capability; nothing changes'
-const RUNGS = ['T0'] as const
+// Official provider APIs are rung T1 (B10 rules).
+const RUNGS = ['T1'] as const
 
 interface UndoEntry {
   connector: string
@@ -68,6 +69,12 @@ function failure(dryRun: boolean, code: ErrorCode, explanation: string): ToolRes
     undo_unavailable_reason: 'nothing was changed',
     error: { code, explanation },
   })
+}
+
+function withoutResend(args: unknown): unknown {
+  if (typeof args !== 'object' || args === null) return args
+  const { resend_confirmed: _ignored, ...rest } = args as Record<string, unknown>
+  return rest
 }
 
 function fingerprint(value: unknown): string {
@@ -129,7 +136,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
     const journal = deps.journal
     if (plan && journal) {
       const key = ctx.idempotencyKey
-      const print = fingerprint(args)
+      const print = fingerprint(withoutResend(args))
       return guarded(id, false, connectorId, async () => {
         // The pending row is committed before the connector is called.
         const { entry, created } = journal.begin({ capability: id, key, connector: connectorId, account: plan.account, fingerprint: print })
@@ -141,6 +148,10 @@ export function createGateway(deps: GatewayDeps): Gateway {
           if (found !== null) {
             journal.complete(id, key, found)
             return plan.build(found)
+          }
+          if (plan.requireConfirmation && !plan.confirmed) {
+            // The lookup is not authoritative for this connector, so "not found" does not prove "not sent".
+            return failure(false, 'E_PARTIAL', `the message may have been sent; confirm before resending (journal ${entry.client_id}, pass resend_confirmed: true)`)
           }
         } else if (!created && plan.reconcileRequired) {
           return failure(false, 'E_PARTIAL', 'a previous attempt may have been sent and this connector cannot confirm it; check the mailbox before retrying')
@@ -162,7 +173,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
     return out
   }
 
-  const sendArgs = ConnectorIdSchema.and(SendRequestSchema)
+  const sendArgs = ConnectorIdSchema.and(SendRequestSchema).and(z.object({ resend_confirmed: z.boolean().optional() }))
   const send = defineTool({
     id: 'comms.message.send',
     description: 'Send a message through a connector. Tier 2; new external recipients raise it to tier 3.',
@@ -173,7 +184,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
     tier_escalation: [{ trigger: 'external_recipient', raise_to: 3 }],
     args: sendArgs,
     async run(raw, ctx) {
-      const { connector: connectorId, ...request } = sendArgs.parse(raw)
+      const { connector: connectorId, resend_confirmed: resendConfirmed, ...request } = sendArgs.parse(raw)
       const build = (outcome: Outcome): ToolResultBody => {
         const sent = outcome as { message_id: string; thread_id?: string | null }
         return result({
@@ -197,6 +208,8 @@ export function createGateway(deps: GatewayDeps): Gateway {
       })()
       const plan: JournalPlan | undefined = known === null ? undefined : {
         account: request.account,
+        requireConfirmation: known.lookupAuthoritative === false,
+        confirmed: resendConfirmed === true,
         execute: async (clientId) => {
           const c = connector()
           const files = attachments()

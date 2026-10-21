@@ -58,6 +58,7 @@ export function createImapSmtpConnector(options: ImapSmtpOptions): Connector {
     id: 'imap_smtp',
     provider: 'imap',
     contentSource: 'email',
+    lookupAuthoritative: false,
     async send(request, ctx) {
       const config = options.configFor(request.account)
       const password = await ctx.resolve(ctx.credentialRef)

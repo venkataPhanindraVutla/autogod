@@ -198,7 +198,13 @@ export function runConnectorContract(label: string, make: () => Promise<Contract
       const first = await tool('comms.message.send').run(sendArgs(), live('retry-1'))
       expect(first.ok).toBe(false)
       expect(backend.sentCount()).toBe(0)
-      const second = await tool('comms.message.send').run(sendArgs(), live('retry-1'))
+      // A non-authoritative lookup (IMAP) cannot prove the first attempt failed, so the retry must be confirmed.
+      const needsConfirm = backend.connector.lookupAuthoritative === false
+      if (needsConfirm) {
+        expect(await tool('comms.message.send').run(sendArgs(), live('retry-1'))).toMatchObject({ ok: false, error: { code: 'E_PARTIAL' } })
+        expect(backend.sentCount()).toBe(0)
+      }
+      const second = await tool('comms.message.send').run(needsConfirm ? { ...sendArgs(), resend_confirmed: true } : sendArgs(), live('retry-1'))
       expect(second.ok).toBe(true)
       expect(backend.sentCount()).toBe(1)
     })

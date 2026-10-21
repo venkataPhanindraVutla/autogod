@@ -100,6 +100,11 @@ export interface Connector {
   label(request: LabelRequest, ctx: ConnectorContext): Promise<{ before: string[]; after: string[] }>
   react(request: ReactRequest, ctx: ConnectorContext): Promise<{ applied: boolean }>
   status(request: StatusRequest, ctx: ConnectorContext): Promise<ConnectorStatus>
+  /**
+   * False when a `findByClientId` miss cannot prove the message was not sent (IMAP/SMTP without a
+   * server-filed Sent copy). The journal then refuses an automatic retry. Default true.
+   */
+  readonly lookupAuthoritative?: boolean
   /** Kind of content search returns, for the result's `untrusted` tag. Defaults to `tool_output`. */
   readonly contentSource?: 'email' | 'chat' | 'web_page' | 'document' | 'tool_output'
   /** Saves a draft without sending. A connector without drafts omits it. */
