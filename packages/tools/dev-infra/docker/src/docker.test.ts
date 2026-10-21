@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { ToolResultSchema, type ToolResult } from '@omnis/capability-spec'
 import { createId } from '@omnis/shared'
-import { afterEach, describe, expect, it } from 'vitest'
+import { beforeAll, afterEach, describe, expect, it } from 'vitest'
 import {
   composeDownCapability,
   composePlanCapability,
@@ -35,6 +35,12 @@ import {
   type CliRunner,
   CliTimedOut,
 } from './index.js'
+import { useHelperPty } from '../../shell/src/testing/helper-binary.js'
+
+// T-127: the PTY comes from the compiled helper, not /usr/bin/python3.
+beforeAll(() => {
+  useHelperPty()
+}, 240_000)
 
 const dirs: string[] = []
 const SECRET = 'supersecretvalue'

@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { beforeAll, afterEach, describe, expect, it } from 'vitest'
 import { createId, createLogger, type ToolContext } from './deps.js'
 import {
   IdeOpenArgsSchema,
@@ -28,6 +28,12 @@ import {
 import { lspRename } from './lsp.js'
 import { symbolAt } from './refactor-apply.js'
 import type { RgRunner } from './ripgrep.js'
+import { useHelperPty } from '../../shell/src/testing/helper-binary.js'
+
+// T-127: the PTY comes from the compiled helper, not /usr/bin/python3.
+beforeAll(() => {
+  useHelperPty()
+}, 240_000)
 
 const dirs: string[] = []
 

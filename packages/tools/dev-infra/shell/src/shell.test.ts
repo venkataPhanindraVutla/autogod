@@ -4,8 +4,14 @@ import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { ESCALATION_TRIGGERS, ToolResultSchema } from '@omnis/capability-spec'
 import { createId, createLogger } from '@omnis/shared'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { assessCommand, executeShell, parseBash, shellCapability, shellTool, type ShellArgs, type ShellCall } from './index.js'
+import { useHelperPty } from './testing/helper-binary.js'
+
+// T-127: the PTY comes from the compiled helper, not /usr/bin/python3.
+beforeAll(() => {
+  useHelperPty()
+}, 240_000)
 
 const dirs: string[] = []
 const pids: number[] = []
@@ -261,6 +267,33 @@ describe('T-120 dev shell', () => {
     // Exit plus the 250ms drain grace, with slack for a loaded machine; far below the 30s hold.
     expect(elapsed).toBeLessThan(10_000)
   }, 30_000)
+
+  it('T-127 runs through the helper with python unavailable, stderr separate, and the exit code kept', async () => {
+    const dir = scratch()
+    const result = await executeShell(
+      args(dir, 'echo out; echo err >&2; test -t 1 && echo tty; exit 7'),
+      call({ python: path.join(dir, 'no-python') }),
+    )
+    expect(result.ok).toBe(true)
+    expect(result.after).toMatchObject({ stdout: 'out\r\ntty\r\n', stderr: 'err\n', exit_code: 7 })
+  })
+
+  it('T-127 with no helper and no python returns E_UNSUPPORTED with an install explanation', async () => {
+    const dir = scratch()
+    const result = await executeShell(args(dir, 'echo hi'), call({ helper: '', python: path.join(dir, 'no-python') }))
+    expect(result.ok).toBe(false)
+    expect(result.error?.code).toBe('E_UNSUPPORTED')
+    expect(result.error?.explanation).toContain('OMNIS_MACOS_HELPER')
+    expect(result.error?.explanation).toContain('xcode-select --install')
+  })
+
+  it('T-127 a missing helper path with no python is E_UNSUPPORTED naming the path', async () => {
+    const dir = scratch()
+    const missing = path.join(dir, 'no-helper')
+    const result = await executeShell(args(dir, 'echo hi'), call({ helper: missing, python: path.join(dir, 'no-python') }))
+    expect(result.error?.code).toBe('E_UNSUPPORTED')
+    expect(result.error?.explanation).toContain(missing)
+  })
 
   it('stdout is a pty', async () => {
     const dir = scratch()

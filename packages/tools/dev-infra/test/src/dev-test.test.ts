@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { beforeAll, afterEach, describe, expect, it } from 'vitest'
 import { assessCommand, executeShell, shellCapability, type ShellArgs, type ShellCall } from '../../shell/src/index.js'
 import { CapabilitySchema, createId, createLogger, type ToolContext, type ToolResult } from './deps.js'
 import {
@@ -27,6 +27,12 @@ import {
   type PortKillArgs,
   type TestRunArgs,
 } from './index.js'
+import { useHelperPty } from '../../shell/src/testing/helper-binary.js'
+
+// T-127: the PTY comes from the compiled helper, not /usr/bin/python3.
+beforeAll(() => {
+  useHelperPty()
+}, 240_000)
 
 const dirs: string[] = []
 const SECRET = 'plain-secret-t123'
