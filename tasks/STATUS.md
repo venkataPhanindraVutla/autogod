@@ -23,7 +23,7 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-016 | [Taint in the execution path](phase-2-web-comms-docs/T-016-taint-in-the-execution-path.md) | Phase 2 — Web, comms, docs, GUI fallback | T-007, T-010, T-013 | Done |
 | T-017 | [Tool server manifest and launcher](phase-2-web-comms-docs/T-017-tool-server-manifest-and-launcher.md) | Phase 2 — Web, comms, docs, GUI fallback | T-002, T-003, T-009, T-012 | Done |
 | T-018 | [Capability id conformance](phase-2-web-comms-docs/T-018-capability-id-conformance.md) | Phase 2 — Web, comms, docs, GUI fallback | ADR-0005 amendment 1 | Done |
-| T-019 | [Test suite stability](phase-2-web-comms-docs/T-019-test-suite-stability.md) | Phase 2 — Web, comms, docs, GUI fallback | B10 | Ready |
+| T-019 | [Test suite stability](phase-2-web-comms-docs/T-019-test-suite-stability.md) | Phase 2 — Web, comms, docs, GUI fallback | B10 | Done |
 | T-100 | [Swift helper scaffold and bridge](phase-1-macos-core/T-100-swift-helper-scaffold-and-bridge.md) | Phase 1 — macOS core | T-002 | Done |
 | T-101 | [Native audio capabilities](phase-1-macos-core/T-101-native-audio-capabilities.md) | Phase 1 — macOS core | T-100 | Done |
 | T-102 | [Native display capabilities](phase-1-macos-core/T-102-native-display-capabilities.md) | Phase 1 — macOS core | T-100 | Done |
@@ -33,7 +33,7 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-106 | [Live native helper wiring](phase-1-macos-core/T-106-live-native-helper-wiring.md) | Phase 1 — macOS core | T-100, T-101, T-102, T-103, T-104, T-105, T-130 | Done |
 | T-107 | [Swift runtime consolidation and secure Wi-Fi join](phase-1-macos-core/T-107-swift-runtime-consolidation.md) | Phase 1 — macOS core | T-106, T-230 | Done |
 | T-108 | [Keychain backend](phase-1-macos-core/T-108-keychain-backend.md) | Phase 1 — macOS core | T-011, T-107, T-210 | Done |
-| T-127 | [PTY bridge without Python](phase-1-macos-core/T-127-pty-without-python.md) | Phase 1 — macOS core | T-120, T-107 | Ready |
+| T-127 | [PTY bridge without Python](phase-1-macos-core/T-127-pty-without-python.md) | Phase 1 — macOS core | T-120, T-107 | Done |
 | T-110 | [Files search](phase-1-macos-core/T-110-files-search.md) | Phase 1 — macOS core | T-002 | Done |
 | T-111 | [Files CRUD and rename](phase-1-macos-core/T-111-files-crud-and-rename.md) | Phase 1 — macOS core | T-002 | Done |
 | T-112 | [Archive and conversion](phase-1-macos-core/T-112-archive-and-conversion.md) | Phase 1 — macOS core | T-002 | Done |
@@ -83,4 +83,4 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 
 **Gate 1: PASSED** on 2026-10-21 — evidence in `reports/gate-1.md`.
 
-**Gate 2: criteria met** on 2026-10-22 — sign-off pending one clean full-suite run on native arm64 Node; evidence in `reports/gate-2.md`.
+**Gate 2: PASSED** on 2026-10-22 — evidence in `reports/gate-2.md`.
