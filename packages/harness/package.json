@@ -12,7 +12,9 @@
     "./executor": "./src/executor/index.ts",
     "./taint": "./src/taint/index.ts",
     "./credentials": "./src/credentials/index.ts",
-    "./retriever": "./src/retriever/index.ts"
+    "./retriever": "./src/retriever/index.ts",
+    "./launcher": "./src/launcher/index.ts",
+    "./daemon": "./src/daemon/index.ts"
   },
   "dependencies": {
     "@omnis/capability-spec": "workspace:*",
@@ -22,5 +24,8 @@
   "scripts": {
     "build": "tsc -p tsconfig.json --noEmit",
     "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "bin": {
+    "omnisd": "src/daemon/main.ts"
   }
 }

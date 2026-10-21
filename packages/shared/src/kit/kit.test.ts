@@ -97,6 +97,7 @@ describe('T-002 tool-server kit', () => {
         name: tool.id,
         description: tool.description,
         inputSchema: tool.args.toJSONSchema(),
+        _meta: expect.objectContaining({ 'omnis/capability': expect.objectContaining({ id: tool.id }) }),
       },
     ])
     const called = await client.request('tools/call', {
