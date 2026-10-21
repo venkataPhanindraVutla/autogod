@@ -31,3 +31,9 @@ The ledger package still accepts `approver: voice` at tier 3. The demo refuses t
 ## Not in this evidence
 
 Phase-1 branches were reviewed on their own branches and were not merged. The list is in `tasks/reports/B5.md`. T-112 is on that list at `accab8dc61102f59900a48db46b9a62cb2a582ac`.
+
+## Gate decision (recorded 2026-10-21)
+
+**Gate 0: PASSED.** Reviewed by Claude against the four criteria above. Caveats accepted: the kill-switch chord was tested through `Watchdog::on_hotkey`, not by a live keypress; the ledger still accepts `approver: voice` at tier 3 and is tracked as a follow-up, not a gate blocker, because the demo refuses that pair before the ledger is written.
+
+Phase-1 branches are merged in order T-100, T-110, T-111, T-112, T-113, T-120. Each merge is followed by the root checks.
