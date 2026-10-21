@@ -104,6 +104,7 @@ const PAYMENT_TOKENS = new Set([
   'pay',
   'purchase',
   'purchases',
+  'buy',
   'billing',
   'subscribe',
   'donate',
@@ -125,8 +126,37 @@ const PAYMENT_AUTOCOMPLETE = new Set([
 const PAYMENT_LABEL =
   /\b(?:buy|pay|purchase|place\s+order|complete\s+order|subscribe|checkout|check\s+out|confirm\s+payment)\b/i
 
+/**
+ * Strong markers also match as a token prefix, so "checkoutnow" (paypal.com)
+ * and "paymentmethods" count. Short markers (pay, cart, buy) never prefix-
+ * match: that would flag "payroll" and "cartography".
+ */
+const PAYMENT_PREFIXES = ['checkout', 'payment', 'purchase', 'billing']
+
+/**
+ * Payment processors, matched as an exact host label (not a hyphen part, so
+ * "paypal-docs.example.com" stays quiet). Any page on these hosts escalates,
+ * including docs pages such as docs.stripe.com: conservative on purpose.
+ */
+const PROCESSOR_LABELS = new Set([
+  'paypal',
+  'stripe',
+  'braintreegateway',
+  'adyen',
+  'klarna',
+  'afterpay',
+  'affirm',
+  'squareup',
+  'checkout',
+  'razorpay',
+  'paddle',
+  '2checkout',
+  'authorize',
+])
+
 function hasPaymentTokens(tokens: string[]): boolean {
   if (tokens.some((token) => PAYMENT_TOKENS.has(token))) return true
+  if (tokens.some((token) => PAYMENT_PREFIXES.some((prefix) => token.startsWith(prefix)))) return true
   for (let i = 0; i + 1 < tokens.length; i += 1) {
     const pair = `${tokens[i]}+${tokens[i + 1]}`
     if (pair === 'order+confirm' || pair === 'confirm+order') return true
@@ -152,6 +182,7 @@ function urlIsPayment(value: string): boolean {
   } catch {
     // keep the raw path: a malformed escape must not hide a marker
   }
+  if (host.split('.').some((label) => PROCESSOR_LABELS.has(label))) return true
   return hasPaymentTokens(tokensOf(host)) || hasPaymentTokens(tokensOf(path))
 }
 

@@ -28,6 +28,14 @@ describe('payment_or_purchase trigger', () => {
     ['https://example.com/about', false],
     ['https://paypal-docs.example.com/', false],
     ['https://example.com/order/status', false],
+    ['https://www.paypal.com/checkoutnow?token=x', true],
+    ['https://www.amazon.com/gp/buy/spc/handlers/display.html', true],
+    ['https://checkout.stripe.com/c/pay/cs_test', true],
+    ['https://pay.google.com/', true],
+    ['https://www.klarna.com/x', true],
+    ['https://docs.stripe.com/api', true],
+    ['https://example.com/payroll', false],
+    ['https://example.com/cartography', false],
   ])('url %s -> %s', (url, expected) => {
     expect(fires({ url })).toBe(expected)
     expect(fires({ page_url: url })).toBe(expected)
