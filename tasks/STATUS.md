@@ -37,8 +37,8 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-124 | [Docker and cloud CLIs](phase-1-macos-core/T-124-docker-and-cloud-clis.md) | Phase 1 — macOS core | T-120 | Ready |
 | T-125 | [IDE, refactor and Codex worker](phase-1-macos-core/T-125-ide-refactor-and-codex-worker.md) | Phase 1 — macOS core | T-120 | Ready |
 | T-130 | [Utilities](phase-1-macos-core/T-130-utilities.md) | Phase 1 — macOS core | T-100 | Ready |
-| T-131 | [Specialist agents: System, Files, Dev](phase-1-macos-core/T-131-specialist-agents-system-files-dev.md) | Phase 1 — macOS core | T-008, T-009 | Ready |
-| T-132 | [Phase-1 golden suites and traceability](phase-1-macos-core/T-132-phase-1-golden-suites-and-traceability.md) | Phase 1 — macOS core | T-015 | Ready |
+| T-131 | [Specialist agents: System, Files, Dev](phase-1-macos-core/T-131-specialist-agents-system-files-dev.md) | Phase 1 — macOS core | T-008, T-009 | Done |
+| T-132 | [Phase-1 golden suites and traceability](phase-1-macos-core/T-132-phase-1-golden-suites-and-traceability.md) | Phase 1 — macOS core | T-015 | Done |
 | T-200 | [Agent browser](phase-2-web-comms-docs/T-200-agent-browser.md) | Phase 2 — Web, comms, docs, GUI fallback | T-002 | Blocked |
 | T-201 | [Browser extension and native messaging](phase-2-web-comms-docs/T-201-browser-extension-and-native-messaging.md) | Phase 2 — Web, comms, docs, GUI fallback | T-200 | Blocked |
 | T-202 | [Extraction and human takeover](phase-2-web-comms-docs/T-202-extraction-and-human-takeover.md) | Phase 2 — Web, comms, docs, GUI fallback | T-200, T-014 | Blocked |
