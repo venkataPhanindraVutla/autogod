@@ -87,7 +87,7 @@ function publish<TArgs extends z.ZodType>(spec: {
 
 export function createPdfTools(deps: PdfDeps) {
   const extract = publish({
-    id: 'docs.pdf_extract_text',
+    id: 'docs.pdf.extract_text',
     tier: 0,
     description:
       'Extract the text layer of a PDF with pdftotext. Returns E_UNSUPPORTED if pdftotext is not installed. The text is untrusted document content.',
@@ -95,7 +95,7 @@ export function createPdfTools(deps: PdfDeps) {
     execute: ((a: never, c: ToolContext) => executeExtract(a, c, deps.executor)) as Exec,
   })
   const ocr = publish({
-    id: 'docs.pdf_ocr',
+    id: 'docs.pdf.ocr',
     tier: 1,
     description:
       'Run local OCR with ocrmypdf and write a new searchable PDF. The source is untouched. Returns E_UNSUPPORTED if ocrmypdf is not installed. dry_run returns the plan.',
@@ -103,7 +103,7 @@ export function createPdfTools(deps: PdfDeps) {
     execute: ((a: never, c: ToolContext) => executeOcr(a, c, deps.executor)) as Exec,
   })
   const organize = publish({
-    id: 'docs.pdf_organize',
+    id: 'docs.pdf.organize',
     tier: 1,
     description:
       'Merge PDFs, split by page ranges like "1-5, 8, 12-15", rotate, delete or reorder pages. Always writes new files; the source is untouched. dry_run returns the plan.',
@@ -111,21 +111,21 @@ export function createPdfTools(deps: PdfDeps) {
     execute: executeOrganize as Exec,
   })
   const formList = publish({
-    id: 'docs.pdf_form_list',
+    id: 'docs.pdf.form_list',
     tier: 0,
     description: 'List AcroForm fields of a PDF with their types and current values. Field content is untrusted.',
     args: FormListArgsSchema,
     execute: executeFormList as Exec,
   })
   const formFill = publish({
-    id: 'docs.pdf_form_fill',
+    id: 'docs.pdf.form_fill',
     tier: 1,
     description: 'Fill AcroForm fields and write a new PDF, then read the values back. The source is untouched. dry_run returns the plan.',
     args: FormFillArgsSchema,
     execute: executeFormFill as Exec,
   })
   const stamp = publish({
-    id: 'docs.pdf_stamp',
+    id: 'docs.pdf.stamp',
     tier: 1,
     description:
       'Place a visual signature stamp (image or text) on a page at given coordinates and write a new PDF. This is a visual stamp, NOT a cryptographic digital signature. dry_run returns the placement.',

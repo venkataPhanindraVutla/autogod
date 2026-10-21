@@ -10,12 +10,12 @@
 
 | id | tier | what |
 |---|---|---|
-| `docs.pdf_extract_text` | 0 | `pdftotext` through an injected executor. Text is untrusted. |
-| `docs.pdf_ocr` | 1 | `ocrmypdf --skip-text` to a new PDF through the executor. |
-| `docs.pdf_organize` | 1 | `merge`, `split` (ranges like `"1-5, 8, 12-15"`), `rotate`, `delete`, `reorder`. |
-| `docs.pdf_form_list` | 0 | AcroForm fields, types, values (untrusted). |
-| `docs.pdf_form_fill` | 1 | Fill fields, write a new PDF, read values back. |
-| `docs.pdf_stamp` | 1 | Image or text **visual stamp** at page coordinates (points, origin bottom-left). |
+| `docs.pdf.extract_text` | 0 | `pdftotext` through an injected executor. Text is untrusted. |
+| `docs.pdf.ocr` | 1 | `ocrmypdf --skip-text` to a new PDF through the executor. |
+| `docs.pdf.organize` | 1 | `merge`, `split` (ranges like `"1-5, 8, 12-15"`), `rotate`, `delete`, `reorder`. |
+| `docs.pdf.form_list` | 0 | AcroForm fields, types, values (untrusted). |
+| `docs.pdf.form_fill` | 1 | Fill fields, write a new PDF, read values back. |
+| `docs.pdf.stamp` | 1 | Image or text **visual stamp** at page coordinates (points, origin bottom-left). |
 
 ## Behaviour
 
