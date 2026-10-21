@@ -813,4 +813,6 @@ export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
   ]
 }
 
-export function register(_server: NativeOsServer): void {}
+export function register(server: NativeOsServer): void {
+  for (const tool of createPowerTools()) server.add(tool)
+}
