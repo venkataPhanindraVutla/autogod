@@ -11,8 +11,8 @@ const TOKEN = JSON.stringify({ access_token: 'fake-access-4417', expires_at: nul
 let binary = ''
 let dir = ''
 
-beforeAll(() => {
-  binary = buildHelperForTest()
+beforeAll(async () => {
+  binary = await buildHelperForTest()
   dir = mkdtempSync(path.join(tmpdir(), 'omnis-gw-kc-'))
 }, 240_000)
 afterAll(() => rmSync(dir, { recursive: true, force: true }))

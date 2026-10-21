@@ -13,8 +13,8 @@ const SECRET = 'fake-broker-secret-5521'
 let binary = ''
 let dir = ''
 
-beforeAll(() => {
-  binary = buildHelperForTest()
+beforeAll(async () => {
+  binary = await buildHelperForTest()
   dir = mkdtempSync(path.join(tmpdir(), 'omnis-harness-kc-'))
 }, 240_000)
 afterAll(() => rmSync(dir, { recursive: true, force: true }))

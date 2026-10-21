@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
+import { promisify } from 'node:util'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -12,10 +13,13 @@ import path from 'node:path'
  * through `arch -arm64` there.
  */
 let swiftcSetup: { env: NodeJS.ProcessEnv; prefix: string[] } | undefined
-function swiftcRun(prefix: string[], env: NodeJS.ProcessEnv, args: string[], cwd?: string): void {
-  execFileSync(prefix[0] ?? '/usr/bin/swiftc', [...prefix.slice(1), ...args], { cwd, env, stdio: 'pipe' })
+// Async on purpose: a synchronous compile blocks the worker's event loop, and a compile that
+// outlasts vitest's 60 s worker RPC timeout shows up as "Timeout calling onTaskUpdate".
+const execFileAsync = promisify(execFile)
+async function swiftcRun(prefix: string[], env: NodeJS.ProcessEnv, args: string[], cwd?: string): Promise<void> {
+  await execFileAsync(prefix[0] ?? '/usr/bin/swiftc', [...prefix.slice(1), ...args], { cwd, env })
 }
-export function swiftc(args: string[], cwd?: string): void {
+export async function swiftc(args: string[], cwd?: string): Promise<void> {
   if (!swiftcSetup) {
     let prefix = ['/usr/bin/swiftc']
     if (process.arch === 'x64') {
@@ -44,7 +48,7 @@ export function swiftc(args: string[], cwd?: string): void {
         for (const name of candidates) {
           const trial = { ...process.env, SDKROOT: path.join(sdks, name) }
           try {
-            swiftcRun(prefix, trial, ['-parse-as-library', '-o', path.join(probeDir, 'probe'), source])
+            await swiftcRun(prefix, trial, ['-parse-as-library', '-o', path.join(probeDir, 'probe'), source])
             env = trial
             break
           } catch {
@@ -57,7 +61,7 @@ export function swiftc(args: string[], cwd?: string): void {
     }
     swiftcSetup = { env, prefix }
   }
-  swiftcRun(swiftcSetup.prefix, swiftcSetup.env, args, cwd)
+  await swiftcRun(swiftcSetup.prefix, swiftcSetup.env, args, cwd)
 }
 
 /**
@@ -65,7 +69,7 @@ export function swiftc(args: string[], cwd?: string): void {
  * and uses the same content-hash cache directory the native-os tests use (a binary built by either
  * is reused by both). Compiles with `/usr/bin/swiftc -parse-as-library` when the cache is cold.
  */
-export function buildHelperForTest(): string {
+export async function buildHelperForTest(): Promise<string> {
   const root = path.resolve(import.meta.dirname, '../../../../native-os/helpers/macos-swift')
   const files = readdirSync(path.join(root, 'Sources'))
     .filter((name) => name.endsWith('.swift'))
@@ -79,7 +83,7 @@ export function buildHelperForTest(): string {
   if (existsSync(ready)) return binary
   mkdirSync(dir, { recursive: true })
   const temp = `${binary}.${process.pid}`
-  swiftc(['-parse-as-library', '-o', temp, ...files], root)
+  await swiftc(['-parse-as-library', '-o', temp, ...files], root)
   renameSync(temp, binary)
   writeFileSync(ready, '')
   return binary

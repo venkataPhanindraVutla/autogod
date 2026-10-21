@@ -355,12 +355,12 @@ describe('T-104 native power and diagnostics', () => {
     expect(text).not.toContain('sk-')
   })
 
-  it('swift helper refuses live power changes and drops raw metrics', () => {
+  it('swift helper refuses live power changes and drops raw metrics', async () => {
     const work = mkdtempSync(path.join(tmpdir(), 'omnis-t104-'))
     try {
       const helper = path.resolve(import.meta.dirname, '../../../helpers/macos-swift')
       const binary = path.join(work, 'power-tests')
-      swiftc([
+      await swiftc([
           '-parse-as-library',
           '-o',
           binary,

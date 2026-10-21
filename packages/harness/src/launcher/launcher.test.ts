@@ -4,6 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
+import type { Logger } from '@omnis/shared'
 import type { ModelGateway } from '../gateway/index.js'
 import { createMemoryVectorStore, createToolRetriever } from '../retriever/index.js'
 import { writeFakeScripts } from './fake-server.js'
@@ -218,9 +219,21 @@ describe('T-017 acceptance', () => {
 
   it('A crashing server restarts with backoff and its capabilities report unavailable meanwhile', async () => {
     const log = path.join(tempDir(), 'crash.log')
+    // Launcher-side clock: stamp when the launcher notices a crash and when it begins each
+    // restart. The gap is the backoff timer alone, free of child start-up and handshake jitter.
+    const downAt: number[] = []
+    const restartingAt: number[] = []
+    const events: Logger = {
+      info: (event) => {
+        if (event === 'launcher.server_restarting') restartingAt.push(Date.now())
+      },
+      error: (event) => {
+        if (event === 'launcher.server_down') downAt.push(Date.now())
+      },
+    }
     const { launcher } = await launch(
       manifestOf([fakeServer('flaky', ['flaky.state.read'], { FAKE_LOG: log, FAKE_CRASH: 'first:3' })]),
-      { backoff: { baseMs: 300, maxMs: 5000 }, maxRestartsPerMinute: 10 },
+      { backoff: { baseMs: 300, maxMs: 5000 }, maxRestartsPerMinute: 10, log: events },
     )
     await until(() => !launcher.isAvailable('flaky.state.read'))
     expect(launcher.capabilities()).toEqual([{ id: 'flaky.state.read', server: 'flaky', available: false }])
@@ -228,10 +241,15 @@ describe('T-017 acceptance', () => {
     expect(down.ok).toBe(false)
     expect(down.error?.code).toBe('E_UNSUPPORTED')
     await until(() => launcher.isAvailable('flaky.state.read') && lines(log).length === 4, 15_000)
-    const starts = lines(log).map((entry) => entry.at as number)
-    const gaps = starts.slice(1).map((at, i) => at - starts[i]!)
+    expect(lines(log)).toHaveLength(4)
+    const gaps = restartingAt.slice(0, 3).map((at, i) => at - downAt[i]!)
+    expect(gaps).toHaveLength(3)
     // Delays double (300, 600, 1200 ms); spawn jitter is far below the 900 ms difference.
     expect(gaps[2]! - gaps[0]!).toBeGreaterThan(400)
+    // A timer never fires meaningfully early, so each gap is at least its configured delay.
+    expect(gaps[0]!).toBeGreaterThanOrEqual(290)
+    expect(gaps[1]!).toBeGreaterThanOrEqual(590)
+    expect(gaps[2]!).toBeGreaterThanOrEqual(1190)
     expect(launcher.status()[0]).toMatchObject({ state: 'up', restarts: 3 })
     expect((await launcher.callTool('flaky.state.read', {})).ok).toBe(true)
   }, 30_000)
