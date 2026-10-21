@@ -225,6 +225,43 @@ describe('T-120 dev shell', () => {
     expect(bAt - aAt).toBeGreaterThan(250)
   })
 
+  it('returns the full output of a large write that exits immediately', async () => {
+    const dir = scratch()
+    const size = 2 * 1024 * 1024
+    // No newlines: the pty would rewrite \n to \r\n and change the byte count.
+    writeFileSync(path.join(dir, 'big.txt'), 'a'.repeat(size))
+    const command = `head -c ${size} big.txt`
+    for (let i = 0; i < 20; i += 1) {
+      const result = await executeShell(args(dir, command, { timeout_ms: 30000 }), call())
+      expect(result.ok, `iteration ${i} ${JSON.stringify(result.error)}`).toBe(true)
+      const after = result.after as { stdout: string; exit_code: number }
+      expect(after.exit_code, `iteration ${i}`).toBe(0)
+      expect(after.stdout.length, `iteration ${i}`).toBe(size)
+    }
+  }, 120_000)
+
+  it('resolves within the drain grace when a background child holds the output open', async () => {
+    const dir = scratch()
+    const marker = path.join(dir, 'pid')
+    const started = Date.now()
+    const result = await executeShell(
+      args(dir, `sleep 30 & echo $! > ${JSON.stringify(marker)}; printf foreground`, { timeout_ms: 20000 }),
+      call(),
+    )
+    const elapsed = Date.now() - started
+    const sleepPid = await waitFor(() => {
+      const pid = Number(readIfPresent(marker).trim())
+      return pid > 0 ? pid : undefined
+    }, 'the background sleep pid')
+    pids.push(sleepPid)
+    // The child inherited the pty slave and the stderr pipe, and is still running.
+    expect(alive(sleepPid)).toBe(true)
+    expect(result.ok, JSON.stringify(result.error)).toBe(true)
+    expect(result.after).toMatchObject({ stdout: 'foreground', exit_code: 0 })
+    // Exit plus the 250ms drain grace, with slack for a loaded machine; far below the 30s hold.
+    expect(elapsed).toBeLessThan(10_000)
+  }, 30_000)
+
   it('stdout is a pty', async () => {
     const dir = scratch()
     const result = await executeShell(
