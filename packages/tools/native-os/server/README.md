@@ -57,3 +57,22 @@ case "audio.write_input_gain":
 Wi-Fi connect accepts only `{{cred:name}}`. The broker resolves it into the helper request. A raw password is `E_DENIED` and is not copied into the result, the error, or the log. Airplane mode turns Wi-Fi and Bluetooth off and restores the radios captured before the first on. A second on does not replace that snapshot. Cellular is `absent`. Eject lists blocking processes as pid and name and does not eject while any remain. Keyboard backlight without a public API returns `E_UNSUPPORTED` and does not write the other input settings. Hotspot always returns `E_UNSUPPORTED`: `Hotspot setup (UC-SYS-010): System Settings via GUI, grade C.`
 
 The default session does not spawn. Tests inject a fake session. This package still has no npm dependency on `@omnis/capability-spec` or `@omnis/shared`.
+
+## Live helper wiring, lane L1 (T-106): power, audio, display
+
+With `OMNIS_MACOS_HELPER` set, audio, display and power bind to one shared helper session (`src/helper-session.ts`). Unset: audio and display return `E_UNSUPPORTED` as before, power keeps its local `pmset` host. Only `OMNIS_<GROUP>_FIXTURE` variables are forwarded to the helper.
+
+Hook for `Bridge.swift` (in the `default:` branch, before the final `failure`):
+
+```swift
+if let result = audioDispatch(method: method, params: params, dryRun: dryRun) { return result }
+if let result = displayDispatch(method: method, params: params, dryRun: dryRun) { return result }
+if method.hasPrefix("power.") { return powerDispatch(method: method, params: params, dryRun: dryRun, source: powerFixtureFromProcess()) }
+```
+
+No framework is linked. `Audio.swift` and `Display.swift` call CoreAudio, CoreGraphics, CoreFoundation, IOKit, DisplayServices and CoreBrightness through `dlopen`/`dlsym`, because `import` of a system framework does not compile under the Command Line Tools here. Private APIs, each in one function with a risk comment: DisplayServices brightness (built-in), IOAVService DDC/CI (external, Apple Silicon), CBBlueLightClient (Night Shift; Kelvin is never exposed, so live Kelvin is `null`). Live modes use public CoreGraphics, session-only; rotation changes and `secondary_only` are `E_UNSUPPORTED`.
+
+Manual live checks (never run by tests):
+1. Audio: set `OMNIS_MACOS_HELPER`, call `native.audio.set_volume` `{action:'set',level:30}`; `after.volume` must equal the System Settings slider; undo with the returned handle. `set_route` list, then switch output to another device and back. `set_input_gain` on a mic that exposes gain.
+2. Display: `native.display.set_brightness` builtin 50 then undo; external on a DDC monitor, and on a dock without DDC expect the DDC limitation. `night_shift` enabled true then false. `set_mode` to a listed resolution, confirm, and let an unconfirmed one revert after 15 s.
+3. Power: `native.power.battery`, `native.diag.resources`, `native.power.profile` low_power then balanced. Do not run `transition` live except on a machine you can restart.
