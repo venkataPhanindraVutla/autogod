@@ -23,7 +23,14 @@ Windows adapters for the file and dev capabilities, in the adapter seams that T-
    - Env: user environment variables through the helper (`env.user.read|write`, writing `HKCU\Environment`, with a backup and undo). The PowerShell profile managed block is optional, behind a flag.
    - Installs: `winget` (tier 2; tier 3 for machine scope).
    - `.exe` resolution through `PATHEXT`.
-3. **Tests.** Every adapter is tested on the host with an injected `win32` platform and fake runners. Add the manual Windows steps to `tasks/TODO.md` §3.
+3. **From T-400 and T-411.**
+   - **Where the Windows code goes.** T-411 left `os` seams in `createPortHost`, `executeSys` and the shell executor that return `E_UNSUPPORTED` on win32. Fill those in.
+   - **`proc.list` on Windows** (from the T-400 README): `uid` is null, `state` is always `R`, `cmdline` is the image path, and `cpu_ticks` is in 1/100 s.
+   - **`proc.kill_tree` on Windows:** accepts only `TERM` and `KILL`, and refuses pids 0–4, the helper and its parents, and any tree that is not the user's own.
+   - **`--pty` on Windows:** the first stdout line is `{"pty_pid":N}`. There is no fd 3.
+   - **Other limits:** `storage.mount` and Bluetooth connect, disconnect and battery are `E_UNSUPPORTED`. `native.space.*` stays `E_UNSUPPORTED`. A keychain secret is limited to 2560 bytes.
+   - **Missing helper methods:** if the Windows search or env adapters need helper methods that do not exist yet (`search.query`, `env.user.read|write`), add them to `omnis-helper-windows`, with fake-tested logic and a compile check.
+4. **Tests.** Every adapter is tested on the host with an injected `win32` platform and fake runners. Add the manual Windows steps to `tasks/TODO.md` §3.
 
 ## Acceptance
 - [ ] Adapter tests pass for `win32` through the injected platform.
