@@ -15,6 +15,9 @@ pub const ALLOWED_METHODS: &[&str] = &[
     "task.list",
     "voice.session",
     "voice.tool_call",
+    "voice.local_config",
+    "voice.turn",
+    "voice.close",
     "settings.set_api_key",
     "trigger.create",
     "trigger.enable",
@@ -57,6 +60,9 @@ mod tests {
         assert!(is_allowed("task.confirm"));
         assert!(is_allowed("voice.session"));
         assert!(is_allowed("voice.tool_call"));
+        assert!(is_allowed("voice.local_config"));
+        assert!(is_allowed("voice.turn"));
+        assert!(is_allowed("voice.close"));
     }
 
     #[test]

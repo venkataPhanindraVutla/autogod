@@ -5,7 +5,17 @@
   "style_instructions": "Speak gently, calmly and quietly, in a reassuring tone.",
   "pace": "slow",
   "energy": "low",
-  "text_style": { "tone": "gentle and reassuring", "brevity": "brief", "emoji": "none" },
-  "contexts": ["night"],
-  "neutral_for_confirmations": true
+  "text_style": {
+    "tone": "gentle and reassuring",
+    "brevity": "brief",
+    "emoji": "none"
+  },
+  "contexts": [
+    "night"
+  ],
+  "neutral_for_confirmations": true,
+  "local_voice": {
+    "design_prompt": "A synthetic adult female voice: gentle, quiet and calm, soft breathy warmth, slow and reassuring, low energy.",
+    "kokoro_voice": "af_sky"
+  }
 }

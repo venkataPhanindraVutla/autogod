@@ -38,3 +38,13 @@ Errors: JSON-RPC `-32000` with `data.code` (`E_DENIED`, `E_UNSUPPORTED`); `-3260
 ## Trigger API (T-304)
 
 Schemas: `triggers.ts`. `trigger.create|enable|disable|delete` take `method: click|key` (a voice method is `-32602`); `trigger.list`; `trigger.cancel_fire {fire_id, method}` cancels a fire inside its window. The `trigger.fired` event (`parseTriggerEvent`) has phases `announced`, `cancelled`, `started`, `skipped` and carries ids and counts only, never payload text.
+
+## Local voice API (T-308, ADR-0009)
+
+Schemas: `voice.ts`. The helper listens and speaks; the daemon decides what to say.
+
+| Method | Notes |
+|---|---|
+| `voice.local_config {persona_context, settings?}` | `{mode, glossary, stt_engine, native_voice, persona:{id, strategy, ref_voice?, instruct?, kokoro_voice?, speed}, design_prompt, design_prompt_hash}`. `settings` (`stt_engine`, `native_voice`, `strategy`) are the user's Settings, owned by the UI. `E_UNSUPPORTED` when a call or screen share silences voice. |
+| `voice.turn {conversation_id, transcript, persona_context}` | A short tool-calling conversation on the `fast` alias with exactly `delegate`, `status`, `cancel`. Returns `{segments}` (plain reply sentences, persona register). History: 12 turns per conversation, in memory. |
+| `voice.close {conversation_id}` | Drops that conversation's history. |

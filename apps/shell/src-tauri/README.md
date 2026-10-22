@@ -40,3 +40,7 @@ Environment for `omnisd` as in `packages/harness/src/daemon/main.ts` (`OMNIS_GAT
 3. Type a text task and press Enter. The timeline shows `task.*` events. For a tier-3 step the confirm sheet opens with the whole plan, targets, tier and read-back; click Confirm (or activate it with the keyboard). The task finishes in the timeline.
 4. Press the kill chord: the running task shows as aborted (`kill_switch`) and the stack restarts.
 5. Tray, Quit: `omnisd` and `omnis-watchdog` are gone (`pgrep -f omnis`).
+
+## Voice helper (T-308, ADR-0009)
+
+`voice_io.rs` supervises `$OMNIS_VOICE_HELPER --voice` (the `omnis-voice-helper` binary from T-307) as a process-group leader with the same restart backoff as the daemon, passing `OMNIS_SPEECH_SIDECAR` through. The kill switch kills its group at once (it restarts under backoff) and quit stops it with the daemon (`Supervisor::attach_voice`). Helper stdout lines that are JSON objects reach the webview as the `voice-io` event; a `{"event":"helper.exited"}` line is added when it dies. The webview's only door is the `voice_io_send(cmd)` command, which accepts the appendix A commands only, with caps (glossary 200 entries of at most 60 characters, segments 20 of at most 2,000 characters, `ref_voice` an absolute `.wav` path without `..`). With `OMNIS_VOICE_HELPER` unset the command fails with `voice engine not installed`.

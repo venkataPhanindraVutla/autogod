@@ -5,7 +5,18 @@
   "style_instructions": "Speak in a low, warm, relaxed voice with soft consonants and slightly longer pauses. Warm voice quality only; stay calm and task-focused.",
   "pace": "slow",
   "energy": "low",
-  "text_style": { "tone": "warm and unhurried", "brevity": "normal", "emoji": "none" },
-  "contexts": ["night","casual"],
-  "neutral_for_confirmations": true
+  "text_style": {
+    "tone": "warm and unhurried",
+    "brevity": "normal",
+    "emoji": "none"
+  },
+  "contexts": [
+    "night",
+    "casual"
+  ],
+  "neutral_for_confirmations": true,
+  "local_voice": {
+    "design_prompt": "A synthetic adult female voice: low, warm, slow and intimate in voice quality, soft consonants, relaxed and unhurried, calm and task-focused.",
+    "kokoro_voice": "af_nicole"
+  }
 }

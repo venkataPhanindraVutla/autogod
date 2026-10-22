@@ -5,7 +5,17 @@
   "style_instructions": "Speak with a confident, assertive, crisp delivery. Use short sentences and do not hedge.",
   "pace": "fast",
   "energy": "high",
-  "text_style": { "tone": "direct and confident", "brevity": "brief", "emoji": "none" },
-  "contexts": ["focus"],
-  "neutral_for_confirmations": true
+  "text_style": {
+    "tone": "direct and confident",
+    "brevity": "brief",
+    "emoji": "none"
+  },
+  "contexts": [
+    "focus"
+  ],
+  "neutral_for_confirmations": true,
+  "local_voice": {
+    "design_prompt": "A synthetic adult female voice: confident and assertive, crisp articulation, medium-low pitch, short firm phrasing, steady energy.",
+    "kokoro_voice": "af_bella"
+  }
 }

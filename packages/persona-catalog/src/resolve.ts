@@ -1,6 +1,6 @@
 import { getPersona, type PersonaCatalog } from './catalog.js'
 import type { Persona, PersonaId } from './schema.js'
-import { validateCustomStyle } from './validator.js'
+import { validateCustomStyle, validateDesignPrompt } from './validator.js'
 
 export type DeliveryMode = 'voice' | 'whisper' | 'text_only' | 'silent'
 
@@ -53,7 +53,15 @@ export function resolvePersona(
   if (id === 'custom') {
     const check = validateCustomStyle(prefs.customStyle ?? '')
     // An invalid or missing style never reaches the model; fall back to a safe persona.
-    if (check.ok) persona = { ...persona, style_instructions: check.style }
+    if (check.ok) {
+      // Lower case keeps the design prompt free of name-like words; the style already passed its own rules.
+      const prompt = validateDesignPrompt(`A synthetic adult female voice: ${check.style.toLowerCase().replace(/[.!]+$/, '')}.`)
+      persona = {
+        ...persona,
+        style_instructions: check.style,
+        ...(prompt.ok ? { local_voice: { ...persona.local_voice, design_prompt: prompt.prompt } } : {}),
+      }
+    }
     else {
       id = 'professional'
       persona = getPersona(catalog, id)

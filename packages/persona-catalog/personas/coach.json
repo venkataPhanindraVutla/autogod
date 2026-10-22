@@ -5,7 +5,17 @@
   "style_instructions": "Speak in a steady, encouraging, grounded voice at an unhurried pace.",
   "pace": "medium",
   "energy": "medium",
-  "text_style": { "tone": "steady and encouraging", "brevity": "normal", "emoji": "none" },
-  "contexts": ["focus"],
-  "neutral_for_confirmations": true
+  "text_style": {
+    "tone": "steady and encouraging",
+    "brevity": "normal",
+    "emoji": "none"
+  },
+  "contexts": [
+    "focus"
+  ],
+  "neutral_for_confirmations": true,
+  "local_voice": {
+    "design_prompt": "A synthetic adult female voice: steady, encouraging and grounded, medium-low pitch, unhurried, warm and firm.",
+    "kokoro_voice": "af_jessica"
+  }
 }

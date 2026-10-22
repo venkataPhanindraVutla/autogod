@@ -56,6 +56,80 @@ export interface NarrationPayload {
   awaiting_voice_approval: boolean
 }
 
+/** One JSON line from the voice helper (ADR-0009 appendix A). Replies carry no `event`. */
+export interface HelperMessage {
+  id?: string
+  event?: string
+  type?: string
+  ok?: boolean
+  [field: string]: unknown
+}
+
+/** The shell's two voice doors: the validated command and the forwarded helper lines. */
+export interface VoiceIo {
+  send(command: Record<string, unknown>): Promise<void>
+  onEvent(handler: (message: HelperMessage) => void): Promise<() => void>
+}
+
+export interface SpeakSegment {
+  text: string
+  register: 'persona' | 'neutral'
+}
+
+export interface HelperPersona {
+  id: string
+  strategy: 'designed' | 'instruct' | 'kokoro' | 'native'
+  ref_voice?: string
+  instruct?: string
+  kokoro_voice?: string
+  speed: number
+}
+
+/** `voice.local_config` result. */
+export interface LocalConfig {
+  mode: 'voice' | 'whisper'
+  glossary: string[]
+  stt_engine: 'apple' | 'parakeet'
+  native_voice: string
+  persona: HelperPersona
+  design_prompt: string
+  design_prompt_hash: string
+}
+
+export interface LocalVoiceSettings {
+  mode: 'local' | 'realtime'
+  stt_engine: 'apple' | 'parakeet'
+  /** A native voice id from `voices.native`; empty is the system default. */
+  native_voice: string
+  strategy: 'designed' | 'instruct' | 'kokoro' | 'native'
+}
+
+export interface LocalVoiceClientOptions {
+  ipc: IpcCall
+  io: VoiceIo
+  personaContext?: () => VoicePersonaContext
+  /** The user's local-voice preferences, read at each press. */
+  settings?: () => LocalVoiceSettings
+  /** The prepared reference clip for a persona, if its design prompt has not changed since. */
+  preparedVoice?: (personaId: string, designPromptHash: string) => string | undefined
+  locale?: string
+  onState?: (state: OrbState) => void
+  onError?: (message: string) => void
+}
+
+/** What both voice clients offer the host. */
+export interface VoiceClientSurface {
+  readonly state: OrbState
+  readonly sessionId: string | null
+  pressTalk(): Promise<void>
+  releaseTalk(): void
+  setSessionOpen(open: boolean): void
+  requestReconfigure(): void
+  handleNarration(payload: NarrationPayload): void
+  stop(): Promise<void>
+  close(): void
+}
+
 export interface VoiceClientOptions {
   ipc: IpcCall
   createPeerConnection: () => PeerConnectionLike

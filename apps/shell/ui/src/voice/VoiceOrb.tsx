@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Button } from '../components/ui/button'
 import { createVoiceClient } from './client'
-import type { OrbState, VoiceClientOptions } from './types'
+import { createLocalVoiceClient } from './localClient'
+import type { LocalVoiceClientOptions, OrbState, VoiceClientOptions, VoiceClientSurface } from './types'
 
 const LABEL: Record<OrbState, string> = {
   idle: 'Idle',
@@ -32,18 +33,27 @@ export function VoiceOrb({ state }: { state: OrbState }) {
  */
 export function VoicePanel({
   options,
+  local,
+  mode = 'realtime',
   onClient,
 }: {
   options: Omit<VoiceClientOptions, 'onState'>
+  /** ADR-0009: the local client's options. Used when `mode` is `local`. */
+  local?: Omit<LocalVoiceClientOptions, 'onState' | 'onError'>
+  /** `voice.mode`: which client this panel owns. */
+  mode?: 'local' | 'realtime'
   /** T-305: lets the host drive push-to-talk and narration on the client this panel owns. */
-  onClient?: (client: ReturnType<typeof createVoiceClient>) => void
+  onClient?: (client: VoiceClientSurface) => void
 }) {
   const [state, setState] = useState<OrbState>('idle')
   const [error, setError] = useState<string | null>(null)
-  const client = useMemo(
-    () => createVoiceClient({ ...options, onState: setState, onError: setError }),
-    // The client owns a live connection; rebuild only if the caller swaps its IPC.
-    [options.ipc],
+  const client: VoiceClientSurface = useMemo(
+    () =>
+      mode === 'local' && local
+        ? createLocalVoiceClient({ ...local, onState: setState, onError: setError })
+        : createVoiceClient({ ...options, onState: setState, onError: setError }),
+    // The client owns a live connection; rebuild only if the caller swaps its IPC or the mode.
+    [options.ipc, mode],
   )
   useEffect(() => {
     onClient?.(client)

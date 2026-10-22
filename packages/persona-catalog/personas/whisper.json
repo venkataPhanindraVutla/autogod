@@ -5,7 +5,17 @@
   "style_instructions": "Speak in a hushed, very quiet voice suited to shared spaces.",
   "pace": "slow",
   "energy": "very_low",
-  "text_style": { "tone": "hushed and brief", "brevity": "brief", "emoji": "none" },
-  "contexts": ["meeting"],
-  "neutral_for_confirmations": true
+  "text_style": {
+    "tone": "hushed and brief",
+    "brevity": "brief",
+    "emoji": "none"
+  },
+  "contexts": [
+    "meeting"
+  ],
+  "neutral_for_confirmations": true,
+  "local_voice": {
+    "design_prompt": "A synthetic adult female voice: hushed and very quiet, soft and close, slow, suited to shared spaces.",
+    "kokoro_voice": "af_river"
+  }
 }

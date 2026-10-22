@@ -5,7 +5,17 @@
   "style_instructions": "Speak in a bright, playful, bubbly voice with upward inflection.",
   "pace": "fast",
   "energy": "high",
-  "text_style": { "tone": "bright and playful", "brevity": "brief", "emoji": "some" },
-  "contexts": ["casual"],
-  "neutral_for_confirmations": true
+  "text_style": {
+    "tone": "bright and playful",
+    "brevity": "brief",
+    "emoji": "some"
+  },
+  "contexts": [
+    "casual"
+  ],
+  "neutral_for_confirmations": true,
+  "local_voice": {
+    "design_prompt": "A synthetic adult female voice: bright, bubbly and light, higher pitch, upward inflection, quick and cheerful.",
+    "kokoro_voice": "af_heart"
+  }
 }
