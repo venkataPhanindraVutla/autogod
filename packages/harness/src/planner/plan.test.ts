@@ -240,8 +240,8 @@ describe('T-008 intent router and planner', () => {
       () => null,
       (error: unknown) => error,
     )
-    expect(emptyResult).toBeInstanceOf(ExecutorError)
-    expect(emptyResult).toMatchObject({ message: 'task graph does not match the executor schema' })
+    // T-031: no steps is its own signal, not a schema failure.
+    expect(emptyResult).toMatchObject({ code: 'E_NO_STEPS' })
 
     const cycle = gatewayOf(() => ({
       nodes: [
@@ -304,6 +304,15 @@ describe('T-008 intent router and planner', () => {
       })
       expect(fake.calls.map((call) => call.alias)).toEqual(['reason', 'reason'])
     }
+  })
+
+  it('T-031 an empty graph is E_NO_STEPS, not a schema failure', async () => {
+    const files = cap({ id: 'files.search.query', tier: 0 })
+    const fake = gatewayOf(() => ({ nodes: [] }))
+    const error = await planGraph({ intent: 'what can you do', capabilities: [files] }, fake.gateway).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(PlannerError)
+    expect(error).toMatchObject({ code: 'E_NO_STEPS' })
+    expect(error).not.toBeInstanceOf(ExecutorError)
   })
 
   it('free-text model output is rejected', async () => {

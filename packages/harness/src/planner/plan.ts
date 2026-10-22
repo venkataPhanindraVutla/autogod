@@ -19,10 +19,13 @@ import { CheckSchema, parseGraph, type TaskGraph, type TaskNode } from '../execu
 
 const TIER_KEYS = ['risk_tier', 'tier', 'capability'] as const
 
-export class PlannerError extends Error {
-  readonly code: ErrorCode
+/** `E_NO_STEPS`: the model found nothing to run. The runtime answers the request directly instead of failing it. */
+export type PlannerErrorCode = ErrorCode | 'E_NO_STEPS'
 
-  constructor(code: ErrorCode, explanation: string) {
+export class PlannerError extends Error {
+  readonly code: PlannerErrorCode
+
+  constructor(code: PlannerErrorCode, explanation: string) {
     super(explanation)
     this.name = 'PlannerError'
     this.code = code
@@ -235,6 +238,8 @@ function dropReadChecks(graph: TaskGraph): TaskGraph {
 
 function readModelGraph(output: unknown): { nodes: ModelNode[] } {
   const record = structuredRecord(output)
+  // Before the executor's schema, which would call an empty graph malformed.
+  if (Array.isArray(record.nodes) && record.nodes.length === 0) throw new PlannerError('E_NO_STEPS', 'the plan has no steps')
   if (Array.isArray(record.nodes)) {
     for (const node of record.nodes) {
       assertNoTierPick(node)

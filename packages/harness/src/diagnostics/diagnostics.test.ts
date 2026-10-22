@@ -90,6 +90,15 @@ describe('T-503 diagnostics', () => {
     expect(raw).not.toMatch(/secret|\/Users|Trash|could not open/)
   })
 
+  it('T-031 drops the reply of a finished task', () => {
+    const { diagnostics, lines } = setup()
+    diagnostics.setEnabled(true)
+    diagnostics.observe({ type: 'task.finished', payload: { task_id: 't1', nodes: [{ node_id: 'n1', status: 'succeeded', undo_handle: null }], reply: 'Battery is at 82 percent' } })
+    const raw = lines().join('\n')
+    expect(raw).toContain('task.finished')
+    expect(raw).not.toMatch(/Battery|82|reply/)
+  })
+
   it('retention drops events older than 30 days', () => {
     const { diagnostics, clock, lines } = setup()
     diagnostics.setEnabled(true)

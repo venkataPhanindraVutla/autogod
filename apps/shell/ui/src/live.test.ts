@@ -48,6 +48,16 @@ describe('T-305 live shell on a fake daemon', () => {
     expect(page).toContain('succeeded')
   })
 
+  it('T-031 shows the reply under Finished as text, never as markup', () => {
+    let live = reduceEvent(emptyLive, created('t1'))
+    live = reduceEvent(live, finished('t1', 'Battery is at 82%. <script>alert(1)</script>'))
+    expect(live.tasks.t1?.reply).toBe('Battery is at 82%. <script>alert(1)</script>')
+    const page = html(toView(live))
+    expect(page).toContain('Battery is at 82%. &lt;script&gt;alert(1)&lt;/script&gt;')
+    expect(page).not.toContain('<script>alert(1)')
+    expect(html(toView(reduceEvent(emptyLive, finished('t2'))))).not.toContain('data-step-detail')
+  })
+
   it('shows the takeover panel for needs_human and clears it when the node restarts', () => {
     let live = reduceEvent(emptyLive, created('t1'))
     live = reduceEvent(live, needsHuman('t1'))

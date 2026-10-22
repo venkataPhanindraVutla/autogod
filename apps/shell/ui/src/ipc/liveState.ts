@@ -16,6 +16,8 @@ export interface LiveTask {
   excerpt: string
   state: string
   question: string | null
+  /** The answer the daemon composed when the task finished (T-031). Shown as plain text. */
+  reply: string | null
   plan: GraphRow[]
   pending: ConfirmItem[]
   waiting: Waiting[]
@@ -50,7 +52,7 @@ export interface StatusSeed {
 const tier = (value: number): Tier => Math.min(3, Math.max(0, Math.trunc(value))) as Tier
 
 function blank(taskId: string): LiveTask {
-  return { taskId, excerpt: '', state: 'planning', question: null, plan: [], pending: [], waiting: [], steps: [] }
+  return { taskId, excerpt: '', state: 'planning', question: null, reply: null, plan: [], pending: [], waiting: [], steps: [] }
 }
 
 function upsert(steps: StepView[], step: StepView): StepView[] {
@@ -166,9 +168,12 @@ export function reduceEvent(live: LiveState, event: TaskEvent): LiveState {
       }
       break
     }
-    case 'task.finished':
-      task = { ...settle(task, 'succeeded'), steps: upsert(task.steps, { id: 'end', title: 'Finished', state: 'done' }) }
+    case 'task.finished': {
+      const p: Payload<'task.finished'> = event.payload
+      const reply = p.reply ?? null
+      task = { ...settle(task, 'succeeded'), reply, steps: upsert(task.steps, { id: 'end', title: 'Finished', state: 'done', ...(reply ? { detail: reply } : {}) }) }
       break
+    }
     case 'task.failed': {
       const p: Payload<'task.failed'> = event.payload
       task = { ...settle(task, 'failed'), steps: upsert(task.steps, { id: 'end', title: p.reason, state: 'failed' }) }
