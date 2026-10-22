@@ -38,6 +38,7 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-111 | [Files CRUD and rename](phase-1-macos-core/T-111-files-crud-and-rename.md) | Phase 1 — macOS core | T-002 | Done |
 | T-112 | [Archive and conversion](phase-1-macos-core/T-112-archive-and-conversion.md) | Phase 1 — macOS core | T-002 | Done |
 | T-113 | [Storage hogs, cleanup and dedupe](phase-1-macos-core/T-113-storage-hogs-cleanup-and-dedupe.md) | Phase 1 — macOS core | T-002 | Done |
+| T-114 | [AV trim and audio replace](phase-1-macos-core/T-114-av-trim-and-audio-replace.md) | Phase 1 — macOS core | T-112, T-306 | In progress (B12) |
 | T-120 | [Dev shell executor and command policy](phase-1-macos-core/T-120-dev-shell-executor-and-command-policy.md) | Phase 1 — macOS core | T-005 | Done |
 | T-121 | [Dev environment, runtimes and packages](phase-1-macos-core/T-121-dev-environment-runtimes-and-packages.md) | Phase 1 — macOS core | T-120 | Done |
 | T-122 | [Git, gh and secret scan](phase-1-macos-core/T-122-git-gh-and-secret-scan.md) | Phase 1 — macOS core | T-120 | Done |
@@ -62,13 +63,14 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-231 | [Specialist agents: Browser, Comms, Docs](phase-2-web-comms-docs/T-231-specialist-agents-browser-comms-docs.md) | Phase 2 — Web, comms, docs, GUI fallback | T-131 | Done |
 | T-232 | [Phase-2 evals and injection set](phase-2-web-comms-docs/T-232-phase-2-evals-and-injection-set.md) | Phase 2 — Web, comms, docs, GUI fallback | T-015 | Done |
 | T-020 | [Task runtime and IPC task API](phase-3-voice-recipes/T-020-task-runtime-and-ipc-api.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-007, T-008, T-016, T-017, T-202, T-231 | Done |
+| T-022 | [Publish trigger](phase-3-voice-recipes/T-022-publish-trigger.md) | Phase 3 — Voice, personas, media, recipes | ADR-0008, T-200, T-306 | In progress (B12) |
 | T-300 | [Media tools](phase-3-voice-recipes/T-300-media-tools.md) | Phase 3 — Voice, personas, media, recipes | T-100 | Done |
 | T-301 | [Voice front-of-house](phase-3-voice-recipes/T-301-voice-front-of-house.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-014 | In progress (B12 wave B) |
 | T-302 | [Voice personas](phase-3-voice-recipes/T-302-voice-personas.md) | Phase 3 — Voice, personas, media, recipes | T-301 | Done |
 | T-303 | [Recipes](phase-3-voice-recipes/T-303-recipes.md) | Phase 3 — Voice, personas, media, recipes | T-007 | Done |
 | T-304 | [Event bus and proactive triggers](phase-3-voice-recipes/T-304-event-bus-and-proactive-triggers.md) | Phase 3 — Voice, personas, media, recipes | T-303 | In progress (B12 wave B) |
 | T-305 | [Tauri shell host and live UI](phase-3-voice-recipes/T-305-shell-wired-to-real-ipc.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-014 | In progress (B12 wave B) |
-| T-306 | [Composite evals and voice rules](phase-3-voice-recipes/T-306-composite-evals-and-voice-rules.md) | Phase 3 — Voice, personas, media, recipes | T-015 | In progress (B12 wave B) |
+| T-306 | [Composite evals and voice rules](phase-3-voice-recipes/T-306-composite-evals-and-voice-rules.md) | Phase 3 — Voice, personas, media, recipes | T-015 | Done |
 | T-400 | [Windows helper scaffold and system capabilities](phase-4-windows-linux/T-400-windows-helper-scaffold-and-system-capabilities.md) | Phase 4 — Windows and Linux | T-002 | Blocked |
 | T-401 | [Windows files and dev parity](phase-4-windows-linux/T-401-windows-files-and-dev-parity.md) | Phase 4 — Windows and Linux | T-400 | Blocked |
 | T-402 | [Windows browser, comms and docs parity](phase-4-windows-linux/T-402-windows-browser-comms-and-docs-parity.md) | Phase 4 — Windows and Linux | T-400 | Blocked |
