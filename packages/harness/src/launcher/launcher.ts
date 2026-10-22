@@ -431,8 +431,11 @@ export async function startLauncher(options: LauncherOptions): Promise<Launcher>
   try {
     await options.index.index(toStart.flatMap((entry) => entry.listed))
   } catch (error) {
+    // Retriever and gateway messages are fixed text with no key or response body, so the cause is safe to show.
     const code = (error as { code?: unknown }).code
-    return abort(new LauncherError('E_INDEX', `indexing capabilities failed${typeof code === 'string' ? ` (${code})` : ''}`))
+    const detail = typeof code === 'string' && error instanceof Error ? error.message.slice(0, 200) : ''
+    const cause = typeof code === 'string' ? ` (${code}${detail ? `: ${detail}` : ''})` : ''
+    return abort(new LauncherError('E_INDEX', `indexing capabilities failed${cause}`))
   }
 
   // ---- heartbeat and watchdog ---------------------------------------------

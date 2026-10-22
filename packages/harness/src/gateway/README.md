@@ -18,6 +18,8 @@ Traces and the log sink are passed through `redact`. The object returned from `c
 
 `complete` takes `record_content?: boolean` (default `true`). With `false`, the log line and trace span keep only metadata: alias, resolved model, token counts, latency, status (and `error_code` on failure) and the input and output lengths. Input, output and tool arguments are dropped, and a failed call logs no error message. `voice.turn` passes `false` on every step so transcripts and spoken replies never reach local logs or traces. The gateway has no on-disk prompt or response cache; if one is added, `record_content: false` calls must bypass it.
 
+`embed(text)` and `embedMany(texts)` (T-026) resolve the `embed` alias and post `{model, input}` to `embeddings.url` (config, default `https://api.openai.com/v1/embeddings`), not to the Responses endpoint. Retry, budget (usage `prompt_tokens`), redaction and tracing match `complete`; vectors are never traced, and `record_content: false` keeps only the input length. The retriever embeds descriptions in batches of 100.
+
 The lint rule `omnis/no-openai-sdk` rejects `openai` and `@openai/*` imports outside this folder.
 
 ## Questions

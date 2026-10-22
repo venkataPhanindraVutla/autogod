@@ -90,6 +90,12 @@ describe.skipIf(!enabled)('T-406 phase-4 golden tasks on Linux, through the real
   const gateway: ModelGateway = {
     resolve: (alias) => alias,
     spentTokens: () => 0,
+    async embed(text, options) {
+      return ((await this.complete('embed', { input: text }, options)).output as { embedding: number[] }).embedding
+    },
+    async embedMany(texts, options) {
+      return Promise.all(texts.map((text) => this.embed(text, options)))
+    },
     async complete(alias, input) {
       if (alias === 'embed') {
         z.object({ input: z.string() }).parse(input)

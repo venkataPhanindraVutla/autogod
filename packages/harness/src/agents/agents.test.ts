@@ -62,6 +62,12 @@ function embedGateway(): ModelGateway {
   return {
     resolve: () => 'alias-embed',
     spentTokens: () => 0,
+    async embed(text, options) {
+      return ((await this.complete('embed', { input: text }, options)).output as { embedding: number[] }).embedding
+    },
+    async embedMany(texts, options) {
+      return Promise.all(texts.map((text) => this.embed(text, options)))
+    },
     async complete(alias) {
       if (alias !== 'embed') throw new Error(alias)
       return {
@@ -79,6 +85,12 @@ function reasonGateway(output: unknown, calls: Array<{ alias: string; input: unk
   return {
     resolve: () => 'alias-reason',
     spentTokens: () => 0,
+    async embed(text, options) {
+      return ((await this.complete('embed', { input: text }, options)).output as { embedding: number[] }).embedding
+    },
+    async embedMany(texts, options) {
+      return Promise.all(texts.map((text) => this.embed(text, options)))
+    },
     async complete(alias, input) {
       calls.push({ alias, input })
       if (alias !== 'reason') throw new Error(alias)
@@ -98,6 +110,12 @@ function scripted(classify: unknown, handoff: unknown) {
   const gateway: ModelGateway = {
     resolve: (alias) => `alias-${alias}`,
     spentTokens: () => 0,
+    async embed(text, options) {
+      return ((await this.complete('embed', { input: text }, options)).output as { embedding: number[] }).embedding
+    },
+    async embedMany(texts, options) {
+      return Promise.all(texts.map((text) => this.embed(text, options)))
+    },
     async complete(alias, input) {
       calls.push({ alias, input })
       if (alias !== 'fast') throw new Error(`unexpected alias ${alias}`)

@@ -37,6 +37,12 @@ function gatewayOf(respond: (alias: string, input: unknown) => unknown): {
     gateway: {
       resolve: (alias) => `alias-${alias}`,
       spentTokens: () => 0,
+      async embed(text, options) {
+        return ((await this.complete('embed', { input: text }, options)).output as { embedding: number[] }).embedding
+      },
+      async embedMany(texts, options) {
+        return Promise.all(texts.map((text) => this.embed(text, options)))
+      },
       async complete(alias, input, options) {
         calls.push({ alias, input, signal: options?.signal })
         return {
