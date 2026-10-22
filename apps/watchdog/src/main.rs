@@ -80,7 +80,10 @@ fn main() -> ExitCode {
     };
 
     unsafe {
-        libc::signal(libc::SIGUSR1, on_kill_signal as extern "C" fn(libc::c_int) as libc::sighandler_t);
+        libc::signal(
+            libc::SIGUSR1,
+            on_kill_signal as extern "C" fn(libc::c_int) as libc::sighandler_t,
+        );
     }
 
     loop {
