@@ -1,0 +1,26 @@
+{
+  "task": "uc-fil-011",
+  "nodes": {
+    "dedupe": {
+      "args": {
+        "path": "{{work}}"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.groups.0.duplicates",
+          "equals": [
+            "two/b.txt"
+          ]
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

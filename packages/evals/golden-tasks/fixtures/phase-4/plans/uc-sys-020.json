@@ -1,0 +1,18 @@
+{
+  "task": "uc-sys-020",
+  "nodes": {
+    "focus": {
+      "args": {
+        "action": "focus",
+        "window_id": "321:1"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        }
+      ]
+    }
+  },
+  "linux": {}
+}

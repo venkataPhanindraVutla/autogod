@@ -1,0 +1,25 @@
+{
+  "task": "uc-sys-004",
+  "nodes": {
+    "set-volume": {
+      "args": {
+        "action": "set",
+        "level": 25
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.volume",
+          "equals": 25
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

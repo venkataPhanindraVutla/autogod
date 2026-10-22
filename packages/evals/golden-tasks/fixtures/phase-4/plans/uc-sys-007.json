@@ -1,0 +1,25 @@
+{
+  "task": "uc-sys-007",
+  "nodes": {
+    "set-gain": {
+      "args": {
+        "action": "set",
+        "gain": 50
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.gain",
+          "equals": 50
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

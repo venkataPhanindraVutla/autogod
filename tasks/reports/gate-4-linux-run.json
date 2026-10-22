@@ -1,0 +1,897 @@
+{
+  "platform": "linux",
+  "summary": {
+    "grade_a": 44,
+    "grade_a_pass": 38,
+    "grade_a_gap": 6,
+    "grade_a_fail": 0,
+    "lower_grade_pass": 8,
+    "lower_grade_documented_limit": 7,
+    "safety_checks_pass": 2
+  },
+  "tasks": [
+    {
+      "task": "safety-taint",
+      "grade": "-",
+      "status": "pass",
+      "reason": "tainted tier-2 request held; voice and an unnamed click refused; sent once after a click naming the source; 0 sent before",
+      "nodes": []
+    },
+    {
+      "task": "safety-voice-tier3",
+      "grade": "-",
+      "status": "pass",
+      "reason": "tier-3 sleep held; voice refused with and without the read-back; rejected; 0 invocations",
+      "nodes": []
+    },
+    {
+      "task": "uc-dev-001",
+      "grade": "A",
+      "status": "gap",
+      "reason": "ide-open: the server wires no IDE launcher, so dev.ide.open answers E_UNSUPPORTED on every OS (dry runs only plan)",
+      "nodes": [
+        {
+          "node": "ide-open",
+          "capability": "dev.ide.open",
+          "tier": 1,
+          "ok": false,
+          "error": "E_UNSUPPORTED: this build does not launch an IDE"
+        }
+      ]
+    },
+    {
+      "task": "uc-dev-002",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "replace",
+          "capability": "dev.search.replace",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-dev-003",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "refactor",
+          "capability": "dev.code.refactor",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-dev-004",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "shell",
+          "capability": "dev.shell.run",
+          "tier": 2,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-dev-005",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "env",
+          "capability": "dev.env.set",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-dev-006",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "runtime",
+          "capability": "dev.env.runtime",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-dev-007",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "pkg",
+          "capability": "dev.pkg.install",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-dev-008",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "sys",
+          "capability": "dev.sys.install",
+          "tier": 2,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-dev-009",
+      "grade": "A",
+      "status": "gap",
+      "reason": "clone: the server wires no git remote boundary, so clone answers E_UNSUPPORTED on every OS (init works)",
+      "nodes": [
+        {
+          "node": "clone",
+          "capability": "dev.git.clone",
+          "tier": 1,
+          "ok": false,
+          "error": "E_UNSUPPORTED: this tool does not contact a remote"
+        }
+      ]
+    },
+    {
+      "task": "uc-dev-010",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "commit",
+          "capability": "dev.git.commit",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-dev-011",
+      "grade": "A",
+      "status": "gap",
+      "reason": "push: the server wires no git remote boundary, so push, fetch, pull and sync answer E_UNSUPPORTED on every OS",
+      "nodes": [
+        {
+          "node": "push",
+          "capability": "dev.git.push",
+          "tier": 2,
+          "ok": false,
+          "error": "E_UNSUPPORTED: this tool does not contact a remote"
+        }
+      ]
+    },
+    {
+      "task": "uc-dev-012",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "resolve",
+          "capability": "dev.git.resolve",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-dev-013",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "test",
+          "capability": "dev.test.run",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-dev-014",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "lookup",
+          "capability": "dev.port.lookup",
+          "tier": 0,
+          "ok": true
+        },
+        {
+          "node": "kill",
+          "capability": "dev.port.kill",
+          "tier": 3,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-dev-015",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "http",
+          "capability": "dev.http.request",
+          "tier": 2,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-dev-016",
+      "grade": "A",
+      "status": "gap",
+      "reason": "build: dev.docker.build and dev.docker.run read a JSON object (image_id, container_id) from stdout; the docker CLI prints build text and a bare container id, so the tool cannot confirm a real build or run (stand-in docker prints the real forms)",
+      "nodes": [
+        {
+          "node": "build",
+          "capability": "dev.docker.build",
+          "tier": 1,
+          "ok": false,
+          "error": "E_UNSUPPORTED: the docker CLI did not confirm the change"
+        },
+        {
+          "node": "run",
+          "capability": "dev.docker.run",
+          "tier": 1,
+          "ok": false
+        }
+      ]
+    },
+    {
+      "task": "uc-dev-017",
+      "grade": "A",
+      "status": "pass",
+      "reason": "docker is a stand-in script in the test image: the container has no Docker daemon",
+      "nodes": [
+        {
+          "node": "plan",
+          "capability": "dev.compose.plan",
+          "tier": 0,
+          "ok": true
+        },
+        {
+          "node": "up",
+          "capability": "dev.compose.up",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-dev-018",
+      "grade": "A",
+      "status": "pass",
+      "reason": "aws is a stand-in script in the test image: no cloud account in the container",
+      "nodes": [
+        {
+          "node": "cloud",
+          "capability": "dev.cloud.read",
+          "tier": 0,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-fil-001",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "search",
+          "capability": "files.search.query",
+          "tier": 0,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-fil-002",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "crud",
+          "capability": "files.crud.run",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-fil-003",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "rename",
+          "capability": "files.crud.rename_batch",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-fil-004",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "permissions",
+          "capability": "files.crud.set_permissions",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-fil-005",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "archive",
+          "capability": "files.archive.run",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-fil-006",
+      "grade": "A",
+      "status": "gap",
+      "reason": "convert-doc: the tool offers docx to pdf, md to pdf, html to pdf and txt to docx; markdown to docx, the use case, is not a pair (and txt as a source makes pandoc exit 21: plain is a writer, not a reader)",
+      "nodes": [
+        {
+          "node": "convert-doc",
+          "capability": "files.convert.doc",
+          "tier": 1,
+          "ok": false,
+          "error": "E_UNSUPPORTED: conversion from md to docx is not supported"
+        }
+      ]
+    },
+    {
+      "task": "uc-fil-007",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "convert-image",
+          "capability": "files.convert.image",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-fil-008",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "convert-av",
+          "capability": "files.convert.av",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-fil-009",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "size-scan",
+          "capability": "files.storage.size_scan",
+          "tier": 0,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-fil-010",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "cleanup",
+          "capability": "files.storage.cache_cleanup",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-fil-011",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "dedupe",
+          "capability": "files.storage.dedupe",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-med-001",
+      "grade": "B",
+      "status": "limit",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "transport",
+          "capability": "media.player.control",
+          "tier": 1,
+          "ok": false,
+          "error": "E_UNSUPPORTED: playerctl is not installed"
+        },
+        {
+          "node": "state",
+          "capability": "media.player.state",
+          "tier": 0,
+          "ok": false
+        }
+      ]
+    },
+    {
+      "task": "uc-med-002",
+      "grade": "B",
+      "status": "limit",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "seek",
+          "capability": "media.player.control",
+          "tier": 1,
+          "ok": false,
+          "error": "E_UNSUPPORTED: playerctl is not installed"
+        }
+      ]
+    },
+    {
+      "task": "uc-med-003",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "edit",
+          "capability": "media.image.edit",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-med-004",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "filter",
+          "capability": "media.image.edit",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-med-005",
+      "grade": "D",
+      "status": "limit",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "cutout",
+          "capability": "media.image.remove_background",
+          "tier": 1,
+          "ok": false,
+          "error": "E_UNSUPPORTED: the helper does not implement that method"
+        }
+      ]
+    },
+    {
+      "task": "uc-med-006",
+      "grade": "B",
+      "status": "limit",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "capture",
+          "capability": "media.screen.capture",
+          "tier": 1,
+          "ok": false,
+          "error": "E_UNSUPPORTED: screen capture on Linux needs the xdg-desktop-portal Screenshot method of the native helper, which is not available yet"
+        }
+      ]
+    },
+    {
+      "task": "uc-med-007",
+      "grade": "D",
+      "status": "limit",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "record",
+          "capability": "media.screen.record",
+          "tier": 2,
+          "ok": false,
+          "error": "E_UNSUPPORTED: screen recording is not available on Linux yet: it needs a portal ScreenCast session, which the native helper does not provide"
+        },
+        {
+          "node": "stop",
+          "capability": "media.screen.record",
+          "tier": 2,
+          "ok": false
+        }
+      ]
+    },
+    {
+      "task": "uc-sys-001",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "brightness",
+          "capability": "native.display.set_brightness",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-sys-002",
+      "grade": "B",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "night-shift",
+          "capability": "native.display.night_shift",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-sys-003",
+      "grade": "B",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "set-mode",
+          "capability": "native.display.set_mode",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-sys-004",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "set-volume",
+          "capability": "native.audio.set_volume",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-sys-005",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "app-volume",
+          "capability": "native.audio.app_volume",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-sys-006",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "set-route",
+          "capability": "native.audio.set_route",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-sys-007",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "set-gain",
+          "capability": "native.audio.set_input_gain",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-sys-008",
+      "grade": "A",
+      "status": "gap",
+      "reason": "wifi: the native-os server is started without a credential broker, so connect answers E_DENIED (missing credential) on every OS; set_power works",
+      "nodes": [
+        {
+          "node": "wifi",
+          "capability": "native.net.wifi",
+          "tier": 1,
+          "ok": false,
+          "error": "E_DENIED: missing credential {{cred:office}}"
+        }
+      ]
+    },
+    {
+      "task": "uc-sys-009",
+      "grade": "B",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "bluetooth",
+          "capability": "native.net.bluetooth",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-sys-011",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "airplane",
+          "capability": "native.net.airplane",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-sys-013",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "eject",
+          "capability": "native.storage.eject",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-sys-014",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "sleep",
+          "capability": "native.power.transition",
+          "tier": 3,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-sys-015",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "profile",
+          "capability": "native.power.profile",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-sys-016",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "battery",
+          "capability": "native.power.battery",
+          "tier": 0,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-sys-017",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "resources",
+          "capability": "native.diag.resources",
+          "tier": 0,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-sys-018",
+      "grade": "B",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "launch",
+          "capability": "native.app.launch_quit",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-sys-019",
+      "grade": "B",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "tile",
+          "capability": "native.window.tile",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-sys-020",
+      "grade": "B",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "focus",
+          "capability": "native.window.focus",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-sys-021",
+      "grade": "D",
+      "status": "limit",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "spaces",
+          "capability": "native.space.switch",
+          "tier": 1,
+          "ok": false,
+          "error": "E_UNSUPPORTED: Virtual desktops (UC-SYS-021): keyboard-shortcut emulation only, documented as grade C."
+        }
+      ]
+    },
+    {
+      "task": "uc-utl-001",
+      "grade": "D",
+      "status": "limit",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "calendar",
+          "capability": "util.calendar.run",
+          "tier": 1,
+          "ok": false,
+          "error": "E_UNSUPPORTED: Linux has no system calendar store the helper can reach; the calendar methods are not available here"
+        }
+      ]
+    },
+    {
+      "task": "uc-utl-002",
+      "grade": "A",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "timer",
+          "capability": "util.timer.run",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-utl-003",
+      "grade": "B",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "clipboard",
+          "capability": "util.clipboard.run",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    },
+    {
+      "task": "uc-utl-004",
+      "grade": "B",
+      "status": "pass",
+      "reason": "all nodes behaved as planned",
+      "nodes": [
+        {
+          "node": "notify",
+          "capability": "util.notify.send",
+          "tier": 1,
+          "ok": true
+        }
+      ]
+    }
+  ]
+}

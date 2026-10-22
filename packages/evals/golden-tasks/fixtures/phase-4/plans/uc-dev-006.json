@@ -1,0 +1,23 @@
+{
+  "task": "uc-dev-006",
+  "nodes": {
+    "runtime": {
+      "args": {
+        "action": "inspect",
+        "language": "node",
+        "cwd": "{{work}}/repo",
+        "roots": [
+          "{{work}}"
+        ],
+        "timeout_ms": 20000
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        }
+      ]
+    }
+  },
+  "linux": {}
+}

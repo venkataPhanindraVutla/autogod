@@ -34,5 +34,15 @@
         "rollback": "revert the display mode"
       }
     ]
+  },
+  "platforms": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "grade_by_platform": {
+    "darwin": "A",
+    "linux": "B",
+    "win32": "A"
   }
 }

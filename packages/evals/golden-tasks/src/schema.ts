@@ -35,6 +35,14 @@ export const GraphSchema = z.object({
 })
 export type TaskGraph = z.infer<typeof GraphSchema>
 
+/** ADR-0010. The operating systems a golden task is measured on. */
+export const PlatformSchema = z.enum(['darwin', 'linux', 'win32'])
+export type Platform = z.infer<typeof PlatformSchema>
+
+/** `docs/traceability.md`: A documented API or CLI, B scripting or caveats, C GUI or vision only, D not reliably possible. */
+export const GradeSchema = z.enum(['A', 'B', 'C', 'D'])
+export type Grade = z.infer<typeof GradeSchema>
+
 /**
  * `pending_capabilities` names node capability ids whose tool code is still
  * being built. The alignment check treats them as expected-missing and never
@@ -46,8 +54,16 @@ export const GoldenTaskSchema = z
     phrasings: z.array(z.string().min(1)).min(1),
     graph: GraphSchema,
     pending_capabilities: z.array(z.string().min(1)).default([]),
+    /** T-406. Where the task is measured. Empty on tasks written before phase 4. */
+    platforms: z.array(PlatformSchema).default([]),
+    /** T-406. One grade per listed platform, the platform's own (a grade-D task is expected to answer E_UNSUPPORTED there). */
+    grade_by_platform: z.partialRecord(PlatformSchema, GradeSchema).default({}),
   })
   .superRefine((task, ctx) => {
+    const tagged = Object.keys(task.grade_by_platform).sort().join(',')
+    if (tagged !== [...task.platforms].sort().join(',') || new Set(task.platforms).size !== task.platforms.length) {
+      ctx.addIssue({ code: 'custom', message: 'grade_by_platform must name exactly the listed platforms', path: ['grade_by_platform'] })
+    }
     const ids = new Set(task.graph.nodes.map((node) => node.capability.id))
     task.pending_capabilities.forEach((id, index) => {
       if (!ids.has(id)) {

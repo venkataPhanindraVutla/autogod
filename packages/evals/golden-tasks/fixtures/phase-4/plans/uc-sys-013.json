@@ -1,0 +1,22 @@
+{
+  "task": "uc-sys-013",
+  "nodes": {
+    "eject": {
+      "args": {
+        "action": "eject",
+        "volume": "External"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.ejected",
+          "equals": true
+        }
+      ]
+    }
+  },
+  "linux": {}
+}

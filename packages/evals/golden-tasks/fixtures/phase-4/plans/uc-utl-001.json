@@ -1,0 +1,17 @@
+{
+  "task": "uc-utl-001",
+  "nodes": {
+    "calendar": {
+      "args": {
+        "action": "query",
+        "store": "event",
+        "start": "2030-01-01T00:00:00Z",
+        "end": "2030-02-01T00:00:00Z"
+      },
+      "checks": [],
+      "expect": "E_UNSUPPORTED",
+      "explanation_matches": "no system calendar"
+    }
+  },
+  "linux": {}
+}

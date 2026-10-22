@@ -8,6 +8,11 @@
 #   docker/linux-test.sh test                     # just the vitest suite
 #   docker/linux-test.sh vitest run packages/shared   # any pnpm command (after the install)
 #
+# T-406: the suite includes the phase-4 golden run (packages/harness/src/daemon/phase4-linux-golden.test.ts): the real
+# daemon, launcher, tool servers and Linux helper, driving every Linux golden task. It needs OMNIS_LINUX_LIVE=1 (the
+# default). OMNIS_PHASE4_PUBLISH=1 copies its per-task results to tasks/reports/gate-4-linux-run.json; OMNIS_PHASE4_DEBUG=1
+# prints every tool result. The image also carries stand-ins for docker and aws (docker/linux-test-standins).
+#
 # T-411: unless OMNIS_LINUX_LIVE=0, the Rust Linux helper is built first (in the helper test image, the way
 # docker/linux-helper-test.sh does) and handed to the suite as OMNIS_NATIVE_HELPER. With OMNIS_LINUX_LIVE=1
 # the suites that drive real tools run: bash through the helper's --pty, plocate, fd, rg, soffice, sharp.
@@ -59,7 +64,10 @@ else
   steps="pnpm lint && pnpm typecheck && $test_cmd"
 fi
 
-live_env="export OMNIS_LINUX_HELPER_BIN=/repo/.linux-helper/omnis-native-helper"
+# T-406: the phase-4 golden run writes its per-task results into the copy; OMNIS_PHASE4_PUBLISH=1 copies them
+# to tasks/reports/gate-4-linux-run.json afterwards. OMNIS_PHASE4_DEBUG=1 prints every tool result.
+live_env="export OMNIS_LINUX_HELPER_BIN=/repo/.linux-helper/omnis-native-helper OMNIS_PHASE4_REPORT=/repo/.phase4-out/linux.json"
+[ -n "${OMNIS_PHASE4_DEBUG:-}" ] && live_env="$live_env OMNIS_PHASE4_DEBUG=$OMNIS_PHASE4_DEBUG"
 if [ "$live" = "1" ]; then
   live_env="$live_env OMNIS_LINUX_LIVE=1 OMNIS_NATIVE_HELPER=/repo/.linux-helper/omnis-native-helper"
 fi
@@ -74,9 +82,16 @@ INNER
 
 # The named volume caches the pnpm store between runs; it holds downloaded packages only.
 # /tmp is a tmpfs, as on a CI runner: sqlite-heavy tests are an order of magnitude slower on the VM's overlay disk.
+set +e
 docker run --rm --init \
   --tmpfs /tmp:rw,exec,mode=1777 \
   --volume "$copy:/repo" \
   --volume omnis-linux-test-pnpm-store:/home/omnis/.local/share/pnpm \
   --user root "$image" \
   bash -c 'chown -R omnis:omnis /repo /home/omnis/.local 2>/dev/null; exec su omnis -c "bash /repo/.linux-test-inner.sh"'
+status=$?
+set -e
+if [ "${OMNIS_PHASE4_PUBLISH:-0}" = "1" ] && [ -f "$copy/.phase4-out/linux.json" ]; then
+  cp "$copy/.phase4-out/linux.json" "$root/tasks/reports/gate-4-linux-run.json"
+fi
+exit "$status"

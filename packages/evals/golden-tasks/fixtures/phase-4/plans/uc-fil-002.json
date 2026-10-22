@@ -1,0 +1,30 @@
+{
+  "task": "uc-fil-002",
+  "nodes": {
+    "crud": {
+      "args": {
+        "roots": [
+          "{{work}}"
+        ],
+        "action": "write",
+        "path": "{{work}}/notes.txt",
+        "content": "hello",
+        "journal_dir": "{{work}}/journal"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "file": "{{work}}/notes.txt",
+          "contains": "hello"
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

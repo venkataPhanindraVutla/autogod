@@ -1,0 +1,33 @@
+{
+  "task": "uc-dev-012",
+  "nodes": {
+    "resolve": {
+      "args": {
+        "repo": "{{work}}/repo",
+        "roots": [
+          "{{work}}"
+        ],
+        "paths": [
+          "a.txt"
+        ],
+        "rule": "ours",
+        "test_runner": "node",
+        "test_script": "check.js"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.staged",
+          "equals": true
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

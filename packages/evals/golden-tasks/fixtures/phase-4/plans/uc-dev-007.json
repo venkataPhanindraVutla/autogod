@@ -1,0 +1,30 @@
+{
+  "task": "uc-dev-007",
+  "nodes": {
+    "pkg": {
+      "args": {
+        "action": "install",
+        "manager": "npm",
+        "packages": [
+          "left-pad"
+        ],
+        "cwd": "{{work}}/repo",
+        "roots": [
+          "{{work}}"
+        ],
+        "timeout_ms": 60000,
+        "journal_dir": "{{work}}/journal"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "task": "uc-sys-003",
+  "nodes": {
+    "set-mode": {
+      "args": {
+        "target": "external",
+        "width": 1920,
+        "height": 1080,
+        "refresh_hz": 60
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.width",
+          "equals": 1920
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

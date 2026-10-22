@@ -1,0 +1,23 @@
+{
+  "task": "uc-med-007",
+  "nodes": {
+    "record": {
+      "args": {
+        "action": "start",
+        "dest": "{{work}}/clip.mov",
+        "duration_seconds": 30
+      },
+      "checks": [],
+      "expect": "E_UNSUPPORTED"
+    },
+    "stop": {
+      "args": {
+        "action": "stop",
+        "recording_id": "rec_example"
+      },
+      "checks": [],
+      "expect": "not_run"
+    }
+  },
+  "linux": {}
+}

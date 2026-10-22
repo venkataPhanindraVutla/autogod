@@ -1,0 +1,20 @@
+{
+  "task": "uc-utl-004",
+  "nodes": {
+    "notify": {
+      "args": {
+        "action": "post",
+        "title": "Timer",
+        "body": "tea is done",
+        "state_dir": "{{work}}/state"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        }
+      ]
+    }
+  },
+  "linux": {}
+}

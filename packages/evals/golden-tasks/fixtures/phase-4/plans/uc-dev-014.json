@@ -1,0 +1,52 @@
+{
+  "task": "uc-dev-014",
+  "nodes": {
+    "lookup": {
+      "args": {
+        "port": "{{#port}}",
+        "protocol": "tcp",
+        "cwd": "{{work}}/repo",
+        "roots": [
+          "{{work}}"
+        ],
+        "timeout_ms": 5000
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.listeners.0.owned",
+          "equals": true
+        }
+      ]
+    },
+    "kill": {
+      "args": {
+        "port": "{{#port}}",
+        "protocol": "tcp",
+        "pid": "{{#pid}}",
+        "cwd": "{{work}}/repo",
+        "roots": [
+          "{{work}}"
+        ],
+        "timeout_ms": 5000
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.signal",
+          "equals": "SIGTERM"
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

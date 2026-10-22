@@ -6,6 +6,8 @@ export {
   ApprovalSchema,
   CheckSchema,
   GoldenTaskSchema,
+  GradeSchema,
+  PlatformSchema,
   GraphSchema,
   TaskNodeSchema,
   parseGoldenTask,
@@ -15,8 +17,12 @@ export type {
   Approval,
   Check,
   GoldenTask,
+  Grade,
+  Platform,
   ObservedRun,
   PolicyDecision,
   TaskGraph,
   TaskNode,
 } from './schema.js'
+export { loadPlans, parsePlanFile, PlanFileSchema, resolvePlan, substitute } from './plans.js'
+export type { PlanCheck, PlanFile, ResolvedPlan, ResolvedPlanNode } from './plans.js'

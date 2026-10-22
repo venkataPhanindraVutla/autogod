@@ -1,0 +1,26 @@
+{
+  "task": "uc-sys-005",
+  "nodes": {
+    "app-volume": {
+      "args": {
+        "app": "Player",
+        "action": "set",
+        "level": 20
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.0.volume",
+          "equals": 20
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

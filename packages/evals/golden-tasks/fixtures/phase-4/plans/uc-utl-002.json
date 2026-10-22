@@ -1,0 +1,27 @@
+{
+  "task": "uc-utl-002",
+  "nodes": {
+    "timer": {
+      "args": {
+        "action": "set_timer",
+        "duration_seconds": 300,
+        "label": "tea",
+        "state_dir": "{{work}}/state"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.label",
+          "equals": "tea"
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

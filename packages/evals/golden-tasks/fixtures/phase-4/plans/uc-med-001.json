@@ -1,0 +1,21 @@
+{
+  "task": "uc-med-001",
+  "nodes": {
+    "transport": {
+      "args": {
+        "player": "spotify",
+        "action": "pause"
+      },
+      "checks": [],
+      "expect": "E_UNSUPPORTED"
+    },
+    "state": {
+      "args": {
+        "player": "spotify"
+      },
+      "checks": [],
+      "expect": "not_run"
+    }
+  },
+  "linux": {}
+}

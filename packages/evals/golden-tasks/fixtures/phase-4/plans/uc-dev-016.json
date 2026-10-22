@@ -1,0 +1,59 @@
+{
+  "task": "uc-dev-016",
+  "nodes": {
+    "build": {
+      "args": {
+        "context": "{{work}}/repo",
+        "tag": "web:dev",
+        "bin": "docker",
+        "cwd": "{{work}}/repo",
+        "roots": [
+          "{{work}}"
+        ]
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        }
+      ]
+    },
+    "run": {
+      "args": {
+        "image": "web:dev",
+        "name": "web",
+        "publish": [
+          "8080:80"
+        ],
+        "interactive": false,
+        "bin": "docker",
+        "cwd": "{{work}}/repo"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        }
+      ]
+    }
+  },
+  "linux": {
+    "nodes": {
+      "build": {
+        "checks": [],
+        "expect": "E_UNSUPPORTED",
+        "explanation_matches": "did not confirm",
+        "gap": "dev.docker.build and dev.docker.run read a JSON object (image_id, container_id) from stdout; the docker CLI prints build text and a bare container id, so the tool cannot confirm a real build or run (stand-in docker prints the real forms)"
+      },
+      "run": {
+        "checks": [],
+        "expect": "not_run"
+      }
+    },
+    "note": "docker is a stand-in script in the test image: the container has no Docker daemon"
+  },
+  "win32": {
+    "status": "pending_live_run",
+    "note": "known tool gap, not Windows specific: dev.docker.build and dev.docker.run read a JSON object (image_id, container_id) from stdout; the docker CLI prints build text and a bare container id, so the tool cannot confirm a real build or run (stand-in docker prints the real forms)"
+  }
+}

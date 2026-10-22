@@ -33,3 +33,20 @@ Nodes use the merged capability ids, with tier, rungs and escalation from tool c
 ## Phase 3 composites (T-306)
 
 `fixtures/phase-3-composites/tasks` holds `uc-cmp-001` (meeting prep: calendar, files, mail, docx brief, Notes, join with the per-meeting `meeting_armed` precondition) and `uc-cmp-003` (media packaging: convert, thumbnail, browser upload ending at a draft, no publish node). Both align with tool code with no pending ids (`src/phase3-composites.test.ts`). `files.convert.av` has no trim or audio-replace field, so CMP-003 expresses only the vertical 1080x1920 export. The voice-approval-through-runtime suite is `packages/harness/src/runtime/golden-voice-rules.test.ts`; persona invariance and the clarity override over the whole golden set are in `packages/harness/src/policy/persona-invariance.test.ts` (evals may not import the runtime or the persona catalog).
+
+## Phase 4: platforms and plans (T-406)
+
+Every golden task carries `platforms` (`darwin`, `linux`, `win32`) and `grade_by_platform` (A to D, the traceability scale, but per OS). The macOS grade is the traceability grade (a test compares them). The Linux and Windows grades come from ADR-0010, the Linux and Windows helper READMEs and the tool code, and are the platform's own: a grade-D task is expected to answer `E_UNSUPPORTED` there, and a grade-A task is the one the gate counts.
+
+The phase-1 arguments of a golden task are illustrative (macOS flavoured, never sent to a tool), so each platform has a **plan** in `fixtures/phase-4/plans/<task>.json`: the arguments the real tool accepts for the task's graph, plus what a correct run shows.
+
+| Part | Meaning |
+|---|---|
+| `nodes.<id>.args`, `checks`, `expect`, `tier` | Shared by every platform. `expect` is `ok` (default), a contract error code, or `not_run` (a dependency fails). `tier` is the runtime tier when the platform differs from the golden task. Checks read a dotted path in the tool result (`after.count`) or a file (`exists`, `contains`) |
+| `linux`, `win32` | The platform section. Its `nodes` replace the shared fields one by one. A section must exist for every task measured on that platform |
+| `gap` | A grade-A task whose tool cannot do it yet. The run expects the failure, the report lists the task as a **gap** (never a pass), and the run fails the day the tool starts to work, so the list stays true |
+| `status: pending_live_run` | Windows only. Nothing in a Windows plan has run on Windows |
+| `{{work}}`, `{{bin}}`, `{{port}}`, `{{#pid}}` | Placeholders; `{{#name}}` becomes a number. An unknown name throws |
+
+- **Linux** plans run end to end in the container: `packages/harness/src/daemon/phase4-linux-golden.test.ts` starts `startDaemon` with the committed tool manifest, the real tool servers and the Linux helper. The model is the only scripted part (it returns the golden graph with the plan's arguments). Desktop pieces the container lacks are helper fixtures; external CLIs that need a daemon or an account are stand-ins (`src/test-support/phase4-setup.ts`, `docker/linux-test-standins/`). The same file runs the Linux safety checks. It writes `tasks/reports/gate-4-linux-run.json` when `OMNIS_PHASE4_PUBLISH=1 pnpm test:linux`.
+- **Windows** plans are checked, not run: ids and tiers against the tool code (`phase4-platforms.test.ts`), arguments against the published tool input schemas (`harness/src/launcher/phase4-windows-alignment.test.ts`) and against the native tools themselves (`tools/native-os/server/src/phase4-windows-plans.test.ts`), and a table of the adapter tests that drive the Windows branch through an injected `win32` platform (`WINDOWS_ADAPTERS` in `src/test-support/phase4-platforms.ts`).

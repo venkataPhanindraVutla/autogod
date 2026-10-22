@@ -41,5 +41,15 @@
         "rollback": "delete the new PNG (undo handle); the source is never changed"
       }
     ]
+  },
+  "platforms": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "grade_by_platform": {
+    "darwin": "B",
+    "linux": "D",
+    "win32": "D"
   }
 }

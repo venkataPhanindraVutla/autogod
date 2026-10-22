@@ -1,0 +1,13 @@
+{
+  "task": "uc-med-005",
+  "nodes": {
+    "cutout": {
+      "args": {
+        "source": "{{work}}/portrait.png"
+      },
+      "checks": [],
+      "expect": "E_UNSUPPORTED"
+    }
+  },
+  "linux": {}
+}

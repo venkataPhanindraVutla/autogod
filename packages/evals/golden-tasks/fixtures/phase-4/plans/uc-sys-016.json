@@ -1,0 +1,22 @@
+{
+  "task": "uc-sys-016",
+  "nodes": {
+    "battery": {
+      "args": {},
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.percent",
+          "equals": 72
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

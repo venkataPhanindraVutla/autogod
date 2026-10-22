@@ -1,0 +1,33 @@
+{
+  "task": "uc-dev-003",
+  "nodes": {
+    "refactor": {
+      "args": {
+        "root": "{{work}}/repo",
+        "roots": [
+          "{{work}}"
+        ],
+        "file": "src.ts",
+        "line": 1,
+        "character": 17,
+        "new_name": "readConfig",
+        "language": "ts",
+        "journal_dir": "{{work}}/journal"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "file": "{{work}}/repo/src.ts",
+          "contains": "readConfig"
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

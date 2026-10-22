@@ -1,0 +1,25 @@
+{
+  "task": "uc-sys-001",
+  "nodes": {
+    "brightness": {
+      "args": {
+        "target": "builtin",
+        "percent": 40
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.percent",
+          "equals": 40
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

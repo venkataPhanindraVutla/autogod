@@ -1,0 +1,27 @@
+{
+  "task": "uc-dev-015",
+  "nodes": {
+    "http": {
+      "args": {
+        "method": "GET",
+        "url": "http://127.0.0.1:{{port}}/health",
+        "headers": {},
+        "timeout_ms": 5000
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.status",
+          "equals": 200
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

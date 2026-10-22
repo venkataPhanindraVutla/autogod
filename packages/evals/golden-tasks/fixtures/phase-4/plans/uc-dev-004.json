@@ -1,0 +1,36 @@
+{
+  "task": "uc-dev-004",
+  "nodes": {
+    "shell": {
+      "args": {
+        "command": "printf ok",
+        "cwd": "{{work}}/repo",
+        "timeout_ms": 10000,
+        "roots": [
+          "{{work}}"
+        ],
+        "org_domains": [],
+        "background": false
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.exit_code",
+          "equals": 0
+        },
+        {
+          "field": "after.stdout",
+          "equals": "ok"
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run",
+    "note": "needs Git for Windows bash.exe"
+  }
+}

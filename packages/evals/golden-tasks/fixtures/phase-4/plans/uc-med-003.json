@@ -1,0 +1,43 @@
+{
+  "task": "uc-med-003",
+  "nodes": {
+    "edit": {
+      "args": {
+        "source": "{{work}}/photo.png",
+        "operations": [
+          {
+            "op": "crop",
+            "width": 80,
+            "height": 60
+          },
+          {
+            "op": "rotate",
+            "degrees": 90
+          }
+        ]
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "file": "{{work}}/photo-edited.png",
+          "exists": true
+        },
+        {
+          "field": "after.width",
+          "equals": 60
+        },
+        {
+          "field": "after.height",
+          "equals": 80
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

@@ -33,5 +33,15 @@
         "rollback": "restore the previous input gain"
       }
     ]
+  },
+  "platforms": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "grade_by_platform": {
+    "darwin": "B",
+    "linux": "A",
+    "win32": "A"
   }
 }

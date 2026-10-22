@@ -1,0 +1,21 @@
+{
+  "task": "uc-sys-002",
+  "nodes": {
+    "night-shift": {
+      "args": {
+        "enabled": true
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.enabled",
+          "equals": true
+        }
+      ]
+    }
+  },
+  "linux": {}
+}

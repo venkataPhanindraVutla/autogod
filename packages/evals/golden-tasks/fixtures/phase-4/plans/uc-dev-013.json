@@ -1,0 +1,34 @@
+{
+  "task": "uc-dev-013",
+  "nodes": {
+    "test": {
+      "args": {
+        "runner": "pytest",
+        "cwd": "{{work}}/repo",
+        "path": "{{work}}/repo/report.xml",
+        "roots": [
+          "{{work}}"
+        ],
+        "timeout_ms": 60000
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.passed",
+          "equals": 1
+        },
+        {
+          "field": "after.failed",
+          "equals": 0
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

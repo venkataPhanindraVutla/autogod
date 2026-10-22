@@ -1,0 +1,18 @@
+{
+  "task": "uc-sys-009",
+  "nodes": {
+    "bluetooth": {
+      "args": {
+        "action": "set_power",
+        "enabled": true
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        }
+      ]
+    }
+  },
+  "linux": {}
+}

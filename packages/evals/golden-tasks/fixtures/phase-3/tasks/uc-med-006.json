@@ -49,5 +49,15 @@
         "rollback": "delete the new image (undo handle)"
       }
     ]
+  },
+  "platforms": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "grade_by_platform": {
+    "darwin": "A",
+    "linux": "B",
+    "win32": "B"
   }
 }

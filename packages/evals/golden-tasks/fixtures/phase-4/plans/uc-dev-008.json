@@ -1,0 +1,47 @@
+{
+  "task": "uc-dev-008",
+  "nodes": {
+    "sys": {
+      "args": {
+        "action": "install",
+        "manager": "apt",
+        "packages": [
+          "jq"
+        ],
+        "cwd": "{{work}}",
+        "roots": [
+          "{{work}}"
+        ],
+        "timeout_ms": 60000,
+        "journal_dir": "{{work}}/journal",
+        "policy": {
+          "allowed_tier": 3,
+          "triggers": []
+        }
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        }
+      ],
+      "tier": 2
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run",
+    "nodes": {
+      "sys": {
+        "args": {
+          "manager": "winget",
+          "packages": [
+            "jqlang.jq"
+          ],
+          "scope": "user"
+        },
+        "tier": 2
+      }
+    }
+  }
+}

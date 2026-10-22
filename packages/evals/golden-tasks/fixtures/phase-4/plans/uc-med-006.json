@@ -1,0 +1,21 @@
+{
+  "task": "uc-med-006",
+  "nodes": {
+    "capture": {
+      "args": {
+        "mode": "region",
+        "target": "file",
+        "dest": "{{work}}/shot.png",
+        "region": {
+          "x": 0,
+          "y": 0,
+          "width": 800,
+          "height": 600
+        }
+      },
+      "checks": [],
+      "expect": "E_UNSUPPORTED"
+    }
+  },
+  "linux": {}
+}

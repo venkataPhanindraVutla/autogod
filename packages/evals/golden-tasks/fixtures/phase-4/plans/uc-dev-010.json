@@ -1,0 +1,29 @@
+{
+  "task": "uc-dev-010",
+  "nodes": {
+    "commit": {
+      "args": {
+        "action": "commit",
+        "repo": "{{work}}/repo",
+        "roots": [
+          "{{work}}"
+        ],
+        "message": "Record the fixture"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.committed",
+          "equals": true
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}
