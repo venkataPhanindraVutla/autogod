@@ -1,0 +1,35 @@
+{
+  "_note": "Integrator pins revision and every sha256 (they are \"PIN\" until then). The sidecar refuses to install an entry that still holds \"PIN\". Repos are unverified placeholders for the integrator to confirm.",
+  "models": {
+    "qwen3-tts-voicedesign-1.7b": {
+      "repo": "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16",
+      "revision": "PIN",
+      "license": "Apache-2.0",
+      "files": { "config.json": "PIN", "model.safetensors": "PIN" }
+    },
+    "qwen3-tts-base-0.6b": {
+      "repo": "mlx-community/Qwen3-TTS-12Hz-0.6B-Base-bf16",
+      "revision": "PIN",
+      "license": "Apache-2.0",
+      "files": { "config.json": "PIN", "model.safetensors": "PIN" }
+    },
+    "qwen3-tts-customvoice-1.7b": {
+      "repo": "mlx-community/Qwen3-TTS-12Hz-1.7B-CustomVoice-bf16",
+      "revision": "PIN",
+      "license": "Apache-2.0",
+      "files": { "config.json": "PIN", "model.safetensors": "PIN" }
+    },
+    "kokoro-82m": {
+      "repo": "mlx-community/Kokoro-82M-bf16",
+      "revision": "PIN",
+      "license": "Apache-2.0",
+      "files": { "config.json": "PIN", "kokoro-v1_0.safetensors": "PIN" }
+    },
+    "parakeet-tdt-0.6b-v3": {
+      "repo": "mlx-community/parakeet-tdt-0.6b-v3",
+      "revision": "PIN",
+      "license": "CC-BY-4.0",
+      "files": { "config.json": "PIN", "model.safetensors": "PIN" }
+    }
+  }
+}
