@@ -8,6 +8,7 @@
 |---|---|
 | `omnis-helper-proto` | Wire format, dispatcher, fixtures, command runner. No Unix-only code: `cargo check --target x86_64-pc-windows-msvc` passes. |
 | `omnis-helper-linux` | The Linux helper: one module per group, D-Bus through `zbus`, CLI tools through the command runner. |
+| `omnis-helper-windows` | The Windows helper (T-400): one module per group over a backend trait, live Win32 and WinRT code in `src/sys` (Windows only, compile-checked here). Methods table and manual check in its README. The binary is built with `--features bin` so it never overwrites the Linux binary in the shared target directory. |
 
 ## Wire format (`omnis-helper-proto`)
 
@@ -90,6 +91,8 @@ docker/linux-helper-test.sh            # from the repo root; OMNIS_LINUX_LIVE=0 
 
 `docker/linux-helper-test.sh` builds `docker/linux-helper-test.Dockerfile` (rust, PulseAudio, dbus, gnome-keyring, Xvfb, openbox, xclip, wmctrl), mounts only this workspace and `docker/` read-only, and runs the live suite as an unprivileged user inside `dbus-run-session`: a PulseAudio null sink and source, an unlocked keyring, Xvfb with openbox, `/proc`. The live suite (`tests/live.rs`, gated by `OMNIS_LINUX_LIVE=1`) drives the real binary against those. A container has no systemd, NetworkManager, battery or notification daemon, so the live suite asserts those paths report `E_UNSUPPORTED` instead of faking a result.
 
-## Adding the Windows helper (T-400)
+## The Windows helper (T-400)
+
+Done: see `omnis-helper-windows/README.md`. Check it with `cargo check -p omnis-helper-windows --target x86_64-pc-windows-msvc --all-targets --features bin`. What follows is the pattern it follows.
 
 Add `omnis-helper-windows` to the workspace members, depend on `omnis-helper-proto`, build the dispatcher with `Dispatcher::register`, and call `omnis_helper_proto::serve`. Group modules in the Linux crate (a backend trait, a fixture backend, a live backend, the shared read-write-read-back flow in `common::change`) are the pattern to follow.

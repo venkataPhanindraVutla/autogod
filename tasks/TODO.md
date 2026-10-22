@@ -68,6 +68,7 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 
 **Windows (needs a Windows 11 PC or VM; nothing Windows-specific has run yet)**
 - [ ] Build the shell, watchdog and `omnis-native-helper.exe` on Windows. Run the full suite there.
+- [ ] T-400 helper: build with `cargo build --release -p omnis-helper-windows --features bin` and run the 11-step manual check in `packages/tools/native-os/helpers/rust/omnis-helper-windows/README.md` (audio and `IPolicyConfig` route switch, WMI and DDC brightness, mode and arrangement, Wi-Fi temporary profile, USB eject with a blocker, power transitions last, Store-app launch, toast, Credential Manager, microphone consent, `proc.kill_tree`, ConPTY pid line).
 - [ ] Walk through the T-400/T-401/T-402 READMEs' manual checks: volume, per-app volume, Wi-Fi, windows, Credential Manager, the ConPTY shell via Git Bash, winget, the browser bridge registry, meetings openers, LibreOffice.
 - [ ] Kill switch on Windows: the hotkey halts tasks and tool processes, and the daemon survives.
 - [ ] Windows resource embedding (icon and version info) in a real `tauri build`. T-404's cross-check stubbed the resource compiler.
