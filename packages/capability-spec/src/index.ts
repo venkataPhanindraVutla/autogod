@@ -14,6 +14,11 @@ export {
   ESCALATION_TRIGGERS,
   EscalationTriggerSchema,
   TierEscalationSchema,
+  TierEscalationWhenSchema,
+  GRANT_METHODS,
+  GrantMethodSchema,
+  GrantSchema,
+  RESERVED_ARG_KEYS,
   CapabilitySchema,
   defineCapability,
 } from './contract.js'
@@ -25,6 +30,10 @@ export type {
   ToolResult,
   EscalationTrigger,
   TierEscalation,
+  TierEscalationWhen,
+  Grant,
+  GrantMethod,
+  ReservedArgKey,
   Capability,
   DefinedCapability,
 } from './contract.js'

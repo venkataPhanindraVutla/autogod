@@ -69,6 +69,49 @@ async function initialize(client: ReturnType<typeof session>): Promise<void> {
   client.notify('notifications/initialized')
 }
 
+const GRANT = {
+  tier: 1,
+  triggers: [],
+  method: 'auto',
+  roots: ['/work'],
+  org_domains: [],
+  task_id: 'task-1',
+  node_id: 'node-1',
+}
+
+/** A mutation that counts applies, fails on demand, and reports the grant it saw. */
+function counter(options: { failFirst?: boolean } = {}) {
+  const seen: { applies: number; grants: unknown[] } = { applies: 0, grants: [] }
+  const tool = defineTool({
+    id: 'example.apply',
+    description: 'Fixture mutation.',
+    tier: 1,
+    rungs: ['T0'],
+    dry_run: true,
+    idempotency_key: 'example.apply:declared',
+    args: {
+      parse(input: unknown) {
+        const name = (input as { name?: unknown } | null)?.name
+        if (typeof name !== 'string') throw new Error('name required')
+        return { name }
+      },
+      toJSONSchema: () => ({ type: 'object', properties: { name: { type: 'string' } } }),
+    },
+    async run(args, ctx) {
+      seen.grants.push(ctx.grant)
+      if (ctx.dryRun) {
+        return { ok: true, dry_run: true, before: args, after: null, undo_handle: null, undo_unavailable_reason: 'dry run applies nothing' }
+      }
+      seen.applies += 1
+      if (options.failFirst && seen.applies === 1) {
+        return { ok: false, dry_run: false, before: null, after: null, undo_handle: null, undo_unavailable_reason: 'timed out', error: { code: 'E_TIMEOUT', explanation: 'too slow' } }
+      }
+      return { ok: true, dry_run: false, before: args, after: args, undo_handle: 'undo:1' }
+    },
+  })
+  return { tool, seen }
+}
+
 describe('T-002 tool-server kit', () => {
   it('contract helper fails when tier, dry_run or idempotency is missing', () => {
     expect(() => assertCapabilityContract({ dry_run: false, idempotency_key: 'k' })).toThrow(/tier is missing/)
@@ -187,11 +230,13 @@ describe('T-002 tool-server kit', () => {
       name: 'example.remove',
       arguments: { path: 'a' },
       idempotency_key: 'same',
+      grant: GRANT,
     })
     const second = await client.request('tools/call', {
       name: 'example.remove',
       arguments: { path: 'a' },
       idempotency_key: 'same',
+      grant: GRANT,
     })
     expect(first.result?.structuredContent?.undo_handle).toBe('trash:fixture')
     expect(second.result?.structuredContent?.undo_handle).toBe('trash:fixture')
@@ -200,6 +245,7 @@ describe('T-002 tool-server kit', () => {
       name: 'example.remove',
       arguments: { path: 'b' },
       idempotency_key: 'same',
+      grant: GRANT,
     })
     expect(conflict.result?.structuredContent?.error?.code).toBe('E_DENIED')
     expect(applies).toBe(1)
@@ -252,5 +298,72 @@ describe('T-002 tool-server kit', () => {
       expect(error).toBeInstanceOf(OmnisError)
       expect((error as OmnisError).code).toBe('E_UNSUPPORTED')
     }
+  })
+
+  describe('ADR-0011 grant and per-call idempotency', () => {
+    it('refuses a mutating call that carries no grant, and runs a dry run without one', async () => {
+      const { tool, seen } = counter()
+      const client = session([tool])
+      await initialize(client)
+      const live = await client.request('tools/call', { name: 'example.apply', arguments: { name: 'a' }, idempotency_key: 'k1' })
+      expect(live.result?.isError).toBe(true)
+      expect(live.result?.structuredContent?.error?.explanation).toMatch(/grant/)
+      expect(seen.applies).toBe(0)
+      const dry = await client.request('tools/call', { name: 'example.apply', arguments: { name: 'a' }, dry_run: true })
+      expect(dry.result?.structuredContent?.ok).toBe(true)
+      expect(seen.grants).toEqual([undefined])
+      client.server.close()
+    })
+
+    it('refuses a malformed grant, an unknown grant key and a grant in the arguments is not a grant', async () => {
+      const { tool, seen } = counter()
+      const client = session([tool])
+      await initialize(client)
+      for (const grant of [{ ...GRANT, tier: 7 }, { ...GRANT, extra: true }, { ...GRANT, method: 'telepathy' }, { ...GRANT, node_id: '' }, 'yes']) {
+        const called = await client.request('tools/call', { name: 'example.apply', arguments: { name: 'a' }, idempotency_key: 'k', grant })
+        expect(called.result?.isError).toBe(true)
+      }
+      const inArgs = await client.request('tools/call', { name: 'example.apply', arguments: { name: 'a', grant: GRANT }, idempotency_key: 'k' })
+      expect(inArgs.result?.isError).toBe(true)
+      expect(seen.applies).toBe(0)
+      client.server.close()
+    })
+
+    it('passes the validated grant to the tool context', async () => {
+      const { tool, seen } = counter()
+      const client = session([tool])
+      await initialize(client)
+      const called = await client.request('tools/call', { name: 'example.apply', arguments: { name: 'a' }, idempotency_key: 'k', grant: GRANT })
+      expect(called.result?.structuredContent?.ok).toBe(true)
+      expect(seen.grants).toEqual([GRANT])
+      client.server.close()
+    })
+
+    it('does not cache a failure: the same key runs again after a timeout', async () => {
+      const { tool, seen } = counter({ failFirst: true })
+      const client = session([tool])
+      await initialize(client)
+      const first = await client.request('tools/call', { name: 'example.apply', arguments: { name: 'a' }, idempotency_key: 'k', grant: GRANT })
+      expect(first.result?.structuredContent?.error?.code).toBe('E_TIMEOUT')
+      const second = await client.request('tools/call', { name: 'example.apply', arguments: { name: 'a' }, idempotency_key: 'k', grant: GRANT })
+      expect(second.result?.structuredContent?.ok).toBe(true)
+      expect(seen.applies).toBe(2)
+      const third = await client.request('tools/call', { name: 'example.apply', arguments: { name: 'a' }, idempotency_key: 'k', grant: GRANT })
+      expect(third.result?.structuredContent?.ok).toBe(true)
+      expect(seen.applies, 'an ok result is replayed, not applied twice').toBe(2)
+      client.server.close()
+    })
+
+    it('different per-call keys apply twice, even with different arguments', async () => {
+      const { tool, seen } = counter()
+      const client = session([tool])
+      await initialize(client)
+      for (const [name, key] of [['a', 'k1'], ['b', 'k2']] as const) {
+        const called = await client.request('tools/call', { name: 'example.apply', arguments: { name }, idempotency_key: key, grant: GRANT })
+        expect(called.result?.structuredContent?.ok).toBe(true)
+      }
+      expect(seen.applies).toBe(2)
+      client.server.close()
+    })
   })
 })

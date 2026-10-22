@@ -210,7 +210,8 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
       tier: decision.tier,
       escalations: decision.escalations,
     })
-    if (store && call.idempotencyKey) {
+    // ADR-0011: only a success is replayed. A denial or a timeout must be able to run again under a later grant.
+    if (store && parsed.ok && call.idempotencyKey) {
       cache.set(`${call.dryRun ? 'dry' : 'live'}:${call.idempotencyKey}`, {
         argsJson: canonical(args),
         result: parsed,

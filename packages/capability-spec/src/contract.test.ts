@@ -5,6 +5,10 @@ import { z } from 'zod'
 import {
   ERROR_CODES,
   ESCALATION_TRIGGERS,
+  GRANT_METHODS,
+  GrantSchema,
+  RESERVED_ARG_KEYS,
+  ToolErrorSchema,
   RUNGS,
   TIERS,
   CapabilitySchema,
@@ -224,5 +228,74 @@ describe('T-001 capability-spec contract', () => {
       tier_escalation: [{ trigger: 'media_capture_on', raise_to: 2 }],
     })
     expect(parsed.success).toBe(true)
+  })
+
+  describe('ADR-0011 grant envelope', () => {
+    const grant = {
+      tier: 2,
+      triggers: ['path_outside_root'],
+      method: 'click',
+      roots: ['/work'],
+      org_domains: ['example.com'],
+      task_id: 't1',
+      node_id: 'n1',
+    }
+
+    it('names the grant methods and the reserved argument keys', () => {
+      expect([...GRANT_METHODS]).toEqual(['auto', 'notify', 'click', 'key', 'voice'])
+      expect([...RESERVED_ARG_KEYS]).toEqual(['grant', 'policy', 'allowed_tier', 'confirmed', 'resend_confirmed', 'roots', 'org_domains', 'bin'])
+    })
+
+    it('parses a grant strictly', () => {
+      expect(GrantSchema.safeParse(grant).success).toBe(true)
+      expect(GrantSchema.safeParse({ ...grant, extra: 1 }).success).toBe(false)
+      expect(GrantSchema.safeParse({ ...grant, tier: 4 }).success).toBe(false)
+      expect(GrantSchema.safeParse({ ...grant, method: 'telepathy' }).success).toBe(false)
+      expect(GrantSchema.safeParse({ ...grant, triggers: ['nope'] }).success).toBe(false)
+      expect(GrantSchema.safeParse({ ...grant, task_id: '' }).success).toBe(false)
+      expect(GrantSchema.safeParse({ ...grant, node_id: undefined }).success).toBe(false)
+    })
+
+    it('carries required_tier and required_triggers on an error and on a dry-run result', () => {
+      const error = { code: 'E_DENIED', explanation: 'needs tier 3', required_tier: 3, required_triggers: ['path_outside_root'] }
+      expect(ToolErrorSchema.parse(error).required_tier).toBe(3)
+      expect(ToolErrorSchema.safeParse({ ...error, required_tier: 5 }).success).toBe(false)
+      expect(ToolErrorSchema.safeParse({ code: 'E_DENIED', explanation: 'x' }).success).toBe(true)
+      const result = { ok: true, dry_run: true, before: null, after: null, undo_handle: null, undo_unavailable_reason: 'dry run', required_tier: 3, required_triggers: ['glob_delete'] }
+      expect(ToolResultSchema.parse(result).required_tier).toBe(3)
+      expect(ToolResultSchema.safeParse({ ...result, required_triggers: ['nope'] }).success).toBe(false)
+    })
+
+    it('accepts an optional when selector on an escalation, and keeps it', () => {
+      const base = { id: 'dev.sys.install', tier: 1, rungs: ['T0'], dry_run: true, idempotency_key: 'k' }
+      const parsed = CapabilitySchema.parse({
+        ...base,
+        tier_escalation: [
+          { trigger: 'path_outside_root', raise_to: 3, when: { path_keys: ['cwd'] } },
+          { trigger: 'external_recipient', raise_to: 3, when: { equals: { key: 'manager', values: ['apt', 'dnf'] } } },
+          { trigger: 'glob_delete', raise_to: 2 },
+        ],
+      })
+      expect(parsed.tier_escalation[0]?.when).toEqual({ path_keys: ['cwd'] })
+      expect(parsed.tier_escalation[1]?.when?.equals?.values).toEqual(['apt', 'dnf'])
+      expect(parsed.tier_escalation[2]?.when).toBeUndefined()
+      const bad = (when: unknown) => CapabilitySchema.safeParse({ ...base, tier_escalation: [{ trigger: 'glob_delete', raise_to: 3, when }] }).success
+      expect(bad({ path_keys: [''] })).toBe(false)
+      expect(bad({ equals: { key: 'manager', values: [] } })).toBe(false)
+      expect(bad({ unknown: true })).toBe(false)
+    })
+
+    it('defineCapability keeps the selector', () => {
+      const capability = defineCapability({
+        id: 'dev.sys.install',
+        tier: 1,
+        rungs: ['T0'],
+        args: z.object({}),
+        dry_run: true,
+        idempotency_key: 'k',
+        tier_escalation: [{ trigger: 'path_outside_root', raise_to: 3, when: { path_keys: ['profile'] } }],
+      })
+      expect(capability.tier_escalation[0]?.when).toEqual({ path_keys: ['profile'] })
+    })
   })
 })

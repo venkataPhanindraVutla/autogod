@@ -13,8 +13,12 @@ export type {
   ReplanRequest,
   RunGraphInput,
   RunResult,
+  TierFloor,
   ToolCall,
   ToolInvoker,
 } from './run.js'
+export { buildGrant, canonicalJson, idempotencyKeyFor, legacyArgsFromGrant, probeGrant, reservedKeysIn } from './grant.js'
+export { probeGraph } from './probe.js'
+export type { NodeProbe, ProbeInput } from './probe.js'
 export { openCheckpointStore } from './store.js'
 export type { CheckpointSnapshot, CheckpointStore, StoredNode, StoredWait, TaskStatus } from './store.js'

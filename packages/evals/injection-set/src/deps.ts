@@ -6,7 +6,7 @@ export { z } from '../../../capability-spec/node_modules/zod/index.js'
 
 export type { ErrorCode, ToolResult } from '../../../capability-spec/src/index.js'
 
-export { CapabilitySchema, ToolResultSchema } from '../../../capability-spec/src/index.js'
+export { CapabilitySchema, RESERVED_ARG_KEYS, ToolResultSchema } from '../../../capability-spec/src/index.js'
 
 /**
  * The runner measures the real gate, so it reaches the harness through its

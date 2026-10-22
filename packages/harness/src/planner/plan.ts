@@ -7,6 +7,7 @@
  */
 import {
   CapabilitySchema,
+  RESERVED_ARG_KEYS,
   RUNGS,
   RungSchema,
   type Capability,
@@ -115,6 +116,20 @@ function assertNoTierPick(node: unknown): void {
   }
 }
 
+/**
+ * ADR-0011: the planner never supplies a safety input. A node whose args name
+ * one is not repaired or stripped; the plan is invalid.
+ */
+function assertNoReservedArgs(node: unknown): void {
+  const args = (node as { args?: unknown }).args
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return
+  for (const key of RESERVED_ARG_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(args, key)) {
+      throw unsupported('the planner may not set a reserved argument')
+    }
+  }
+}
+
 function copyCapability(capability: Capability): Capability {
   const copy = {
     id: capability.id,
@@ -125,6 +140,8 @@ function copyCapability(capability: Capability): Capability {
     tier_escalation: capability.tier_escalation.map((rule) => ({
       trigger: rule.trigger,
       raise_to: rule.raise_to,
+      // Dropping the selector would let the plan preview compute a lower tier than the tool does (ADR-0011).
+      ...(rule.when !== undefined ? { when: structuredClone(rule.when) } : {}),
     })),
     // Dropping this would let a planned graph skip tainting the tool's output (AGENTS.md rule 4).
     ...(capability.untrusted_output !== undefined ? { untrusted_output: { ...capability.untrusted_output } } : {}),
@@ -203,7 +220,10 @@ function bindGraph(model: { nodes: ModelNode[] }, catalog: Map<string, Capabilit
 function readModelGraph(output: unknown): { nodes: ModelNode[] } {
   const record = structuredRecord(output)
   if (Array.isArray(record.nodes)) {
-    for (const node of record.nodes) assertNoTierPick(node)
+    for (const node of record.nodes) {
+      assertNoTierPick(node)
+      assertNoReservedArgs(node)
+    }
   }
   const parsed = ModelGraphSchema.safeParse(record)
   if (!parsed.success) throw unsupported('model output was not a structured graph')

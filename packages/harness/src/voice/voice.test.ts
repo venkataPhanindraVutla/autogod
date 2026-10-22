@@ -102,7 +102,8 @@ async function boot(script: { fast: unknown[]; reason: unknown[] }, options: { g
   const invoked: ToolCall[] = []
   const invoker: ToolInvoker = {
     invoke(call) {
-      invoked.push(call)
+      // Live calls only: the ADR-0011 tier probe dry-runs a mutating node before its first confirmation, and applies nothing.
+      if (!call.dryRun) invoked.push(call)
       return Promise.resolve(ToolResultSchema.parse({ ok: true, dry_run: call.dryRun, before: null, after: { done: true }, undo_handle: 'u1' }) as ToolResult)
     },
   }

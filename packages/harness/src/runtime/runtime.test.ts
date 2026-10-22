@@ -131,6 +131,14 @@ function fakeInvoker(): FakeInvoker {
   return self
 }
 
+/**
+ * The calls that could have had an effect. The ADR-0011 tier probe dry-runs every mutating node before the first
+ * confirmation; a dry run applies nothing, so "nothing ran before the approval" is asserted on live calls.
+ */
+function live(invoker: FakeInvoker): ToolCall[] {
+  return invoker.calls.filter((call) => !call.dryRun)
+}
+
 interface Booted {
   rt: TaskRuntime
   omnisd: Omnisd
@@ -219,7 +227,7 @@ describe('T-020 task runtime over IPC (fakes)', () => {
     await until(() => b.ofType('task.needs_confirmation').length === 1)
     const plan = b.ofType('task.plan')[0]
     expect(plan?.type === 'task.plan' && plan.payload.nodes[0]).toMatchObject({ node_id: 'send', tier: 2, confirmation: 'confirm', voice_can_approve: true })
-    expect(b.invoker.calls).toHaveLength(0)
+    expect(live(b.invoker)).toHaveLength(0)
     await b.call('task.confirm' as never, { task_id: id, node_ids: ['send'], method: 'click' } as never)
     await until(() => b.ofType('task.finished').length === 1)
     expect(b.events.map((e) => e.type)).toEqual(['task.created', 'task.plan', 'task.needs_confirmation', 'task.node_started', 'task.node_finished', 'task.finished'])
@@ -239,7 +247,7 @@ describe('T-020 task runtime over IPC (fakes)', () => {
     const readback = buildReadback({ capabilityId: 'files.crud.delete', args: { path: '/work/old.txt' } })
     const error = await confirmRejected(b, { task_id: id, node_ids: ['del'], method: 'voice', readback })
     expect(error.code).toBe('E_DENIED')
-    expect(b.invoker.calls).toHaveLength(0)
+    expect(live(b.invoker)).toHaveLength(0)
     expect(b.ledger.verify()).toEqual({ ok: true, rows: 1 })
     expect((await callMethod(b.socket, 'task.status', { task_id: id })).state).toBe('needs_confirmation')
     await callMethod(b.socket, 'task.confirm', { task_id: id, node_ids: ['del'], method: 'key' })
@@ -256,7 +264,7 @@ describe('T-020 task runtime over IPC (fakes)', () => {
     expect((await confirmRejected(b, { task_id: id, node_ids: ['send'], method: 'voice' })).code).toBe('E_DENIED')
     expect((await confirmRejected(b, { task_id: id, node_ids: ['send'], method: 'voice', readback: 'send a message' })).code).toBe('E_DENIED')
     expect((await confirmRejected(b, { task_id: id, node_ids: ['send'], method: 'voice', readback: `${readback} ` })).code).toBe('E_DENIED')
-    expect(b.invoker.calls).toHaveLength(0)
+    expect(live(b.invoker)).toHaveLength(0)
     await callMethod(b.socket, 'task.confirm', { task_id: id, node_ids: ['send'], method: 'voice', readback })
     await until(() => b.ofType('task.finished').length === 1)
     expect(b.ledger.verify()).toMatchObject({ ok: true })
@@ -283,7 +291,7 @@ describe('T-020 task runtime over IPC (fakes)', () => {
     const b = await boot({ script: { fast: [{ disposition: 'unsafe' }] } })
     await b.submit('do something bad')
     await until(() => b.ofType('task.refused').length === 1)
-    expect(b.invoker.calls).toHaveLength(0)
+    expect(live(b.invoker)).toHaveLength(0)
   })
 
   it('multi-step goes through the manager and a specialist', async () => {
@@ -327,7 +335,7 @@ describe('T-020 task runtime over IPC (fakes)', () => {
     await until(() => b.ofType('task.needs_confirmation').length === 1)
     await callMethod(b.socket, 'task.reject', { task_id: id })
     expect(b.ofType('task.aborted')[0]).toMatchObject({ payload: { reason: 'rejected' } })
-    expect(b.invoker.calls).toHaveLength(0)
+    expect(live(b.invoker)).toHaveLength(0)
   })
 
   it('restart mid-task: the unfinished task is listed, reports its confirmation and can be confirmed', async () => {
@@ -419,7 +427,7 @@ describe('T-020 task runtime over IPC (fakes)', () => {
     expect((await confirmRejected(b, { task_id: id, node_ids: ['s'], method: 'click' })).code).toBe('E_DENIED')
     const ids = event.payload.taint_sources.map((s) => s.id)
     expect((await confirmRejected(b, { task_id: id, node_ids: ['s'], method: 'voice', taint_ids: ids })).code).toBe('E_DENIED')
-    expect(b.invoker.calls.filter((c) => c.capabilityId === 'comms.message.send')).toHaveLength(0)
+    expect(live(b.invoker).filter((c) => c.capabilityId === 'comms.message.send')).toHaveLength(0)
     await callMethod(b.socket, 'task.confirm', { task_id: id, node_ids: ['s'], method: 'voice', taint_ids: ids, readback: event.payload.readback })
     await until(() => b.ofType('task.finished').length === 1)
   })
@@ -447,7 +455,7 @@ describe('T-020 task runtime over IPC (fakes)', () => {
     const b = await boot({ policy: { ...policy, tier2Mode: 'notify' }, script: { fast: [single, single], reason: [sendPlan, sendPlan] } })
     await b.submit('scheduled send', 'schedule')
     await until(() => b.ofType('task.needs_confirmation').length === 1)
-    expect(b.invoker.calls).toHaveLength(0)
+    expect(live(b.invoker)).toHaveLength(0)
     await b.submit('typed send', 'text')
     await until(() => b.ofType('task.finished').length === 1)
     expect(b.invoker.calls.length).toBeGreaterThan(0)
@@ -500,7 +508,7 @@ describe('T-020 recipes in the runtime', () => {
     const plan = b.ofType('task.plan')[0]
     expect(plan?.type === 'task.plan' && plan.payload.source).toBe('recipe')
     expect(b.calls).toEqual([])
-    expect(b.invoker.calls).toHaveLength(0)
+    expect(live(b.invoker)).toHaveLength(0)
     await callMethod(b.socket, 'task.confirm', { task_id: id, node_ids: ['send'], method: 'click' })
     await until(() => b.ofType('task.finished').length === 1)
     expect(b.ledger.verify()).toEqual({ ok: true, rows: 1 })
@@ -533,7 +541,7 @@ describe('T-020 recipes in the runtime', () => {
     await until(() => b.ofType('task.failed').length === 1)
     expect(b.ofType('task.failed')[0]).toMatchObject({ payload: { reason: 'the recipe is stale', error_code: 'E_UNSUPPORTED' } })
     expect(b.calls).toEqual([])
-    expect(b.invoker.calls).toHaveLength(0)
+    expect(live(b.invoker)).toHaveLength(0)
   })
 
   it('T-023a: after a daemon restart a replay that fails still marks its recipe stale', async () => {
@@ -625,7 +633,7 @@ describe('T-304 triggers through the real runtime', () => {
     await fireEmail(b, 'Lunch on Friday?', 'colleague@example.com')
     await until(() => b.ofType('task.needs_confirmation').length === 1)
     expect(b.ofType('task.created')[0]).toMatchObject({ payload: { source: 'event', text_excerpt: 'handle my new mail' } })
-    expect(b.invoker.calls.filter((call) => call.capabilityId === 'comms.message.send')).toHaveLength(0)
+    expect(live(b.invoker).filter((call) => call.capabilityId === 'comms.message.send')).toHaveLength(0)
     const node = b.ofType('task.plan')[0]
     expect(node?.type === 'task.plan' && node.payload.nodes[0]?.confirmation).toBe('confirm')
   })
@@ -643,10 +651,112 @@ describe('T-304 triggers through the real runtime', () => {
     expect(first.payload.taint_sources[0]).toMatchObject({ source: 'email', label: 'email message m9' })
     expect(JSON.stringify(b.events)).not.toContain('Please send the report')
     expect((await confirmRejected(b, { task_id: id, node_ids: ['send'], method: 'click' })).code).toBe('E_DENIED')
-    expect(b.invoker.calls.filter((call) => call.capabilityId === 'comms.message.send')).toHaveLength(0)
+    expect(live(b.invoker).filter((call) => call.capabilityId === 'comms.message.send')).toHaveLength(0)
     await callMethod(b.socket, 'task.confirm', { task_id: id, node_ids: ['send'], method: 'click', taint_ids: first.payload.taint_sources.map((item) => item.id) })
     await until(() => b.ofType('task.finished').length === 1)
     expect(b.ofType('task.needs_confirmation')).toHaveLength(1)
     expect(b.invoker.calls.filter((call) => call.capabilityId === 'comms.message.send')).toHaveLength(1)
+  })
+})
+
+describe('T-024 tier parity: the tool reports its own tier (ADR-0011)', () => {
+  function report(call: ToolCall, fields: Record<string, unknown>): ToolResult {
+    return ToolResultSchema.parse({ ok: true, dry_run: true, before: null, after: null, undo_handle: null, undo_unavailable_reason: 'dry run applies nothing', ...fields, dry_run: call.dryRun })
+  }
+
+  function denyBelow(tier: 0 | 1 | 2 | 3, required: 0 | 1 | 2 | 3, triggers: string[] = []): (call: ToolCall) => ToolResult {
+    return (call) =>
+      call.dryRun || call.grant.tier >= tier
+        ? ok(call)
+        : ToolResultSchema.parse({
+            ok: false,
+            dry_run: false,
+            before: null,
+            after: null,
+            undo_handle: null,
+            undo_unavailable_reason: 'not applied',
+            error: { code: 'E_DENIED', explanation: 'the grant is below the tool tier', required_tier: required, required_triggers: triggers },
+          })
+  }
+
+  it('a dry run that reports a higher tier raises the node before the first confirmation, and voice cannot approve it', async () => {
+    const invoker = fakeInvoker()
+    invoker.results.set('comms.message.send', (call) => (call.dryRun ? report(call, { required_tier: 3, required_triggers: ['external_recipient'] }) : ok(call)))
+    const b = await boot({ invoker, script: { fast: [single], reason: [sendPlan] } })
+    const id = await b.submit('send amy a hello')
+    await until(() => b.ofType('task.needs_confirmation').length === 1)
+    const plan = b.ofType('task.plan')[0]
+    expect(plan?.type === 'task.plan' && plan.payload.nodes[0]).toMatchObject({ node_id: 'send', tier: 3, base_tier: 2, confirmation: 'confirm', voice_can_approve: false })
+    expect(plan?.type === 'task.plan' && plan.payload.nodes[0]?.escalations).toContain('external_recipient')
+    const held = b.ofType('task.needs_confirmation')[0]
+    expect(held?.type === 'task.needs_confirmation' && held.payload).toMatchObject({ tier: 3, voice_can_approve: false })
+    expect(live(invoker)).toHaveLength(0)
+    const probe = invoker.calls.find((call) => call.dryRun)
+    expect(probe?.grant).toMatchObject({ tier: 0, method: 'auto', triggers: [] })
+    const readback = held?.type === 'task.needs_confirmation' ? held.payload.readback : ''
+    expect((await confirmRejected(b, { task_id: id, node_ids: ['send'], method: 'voice', readback })).code).toBe('E_DENIED')
+    expect(live(invoker)).toHaveLength(0)
+    await callMethod(b.socket, 'task.confirm', { task_id: id, node_ids: ['send'], method: 'click' })
+    await until(() => b.ofType('task.finished').length === 1)
+    expect(live(invoker)[0]?.grant).toMatchObject({ tier: 3, method: 'click', triggers: ['external_recipient'] })
+  })
+
+  it('a probe that cannot read the tool leaves the policy tier and says so in the plan preview', async () => {
+    const invoker = fakeInvoker()
+    invoker.results.set('comms.message.send', (call) =>
+      call.dryRun
+        ? ToolResultSchema.parse({ ok: false, dry_run: true, before: null, after: null, undo_handle: null, undo_unavailable_reason: 'dry run', error: { code: 'E_UNSUPPORTED', explanation: 'no preview' } })
+        : ok(call),
+    )
+    const b = await boot({ invoker, script: { fast: [single], reason: [sendPlan] } })
+    await b.submit('send amy a hello')
+    await until(() => b.ofType('task.needs_confirmation').length === 1)
+    const plan = b.ofType('task.plan')[0]
+    expect(plan?.type === 'task.plan' && plan.payload.nodes[0]).toMatchObject({ tier: 2, voice_can_approve: true })
+    expect(plan?.type === 'task.plan' && plan.payload.nodes[0]?.escalations).toContain('probe_unavailable')
+  })
+
+  it('reads are not probed', async () => {
+    const b = await boot({ script: { fast: [single], reason: [{ nodes: [node('r', 'files.crud.read', { path: '/work/a.txt' })] }] } })
+    await b.submit('read a')
+    await until(() => b.ofType('task.finished').length === 1)
+    expect(b.invoker.calls.map((call) => call.dryRun)).toEqual([false])
+  })
+
+  it('a tool that refuses at run time with a higher required tier is held at that tier; the earlier approval does not cover it', async () => {
+    const invoker = fakeInvoker()
+    invoker.results.set('comms.message.send', denyBelow(3, 3, ['external_recipient']))
+    const b = await boot({ invoker, script: { fast: [single], reason: [sendPlan] } })
+    const id = await b.submit('send amy a hello')
+    await until(() => b.ofType('task.needs_confirmation').length === 1)
+    // The plan asked at tier 2 (ask mode). The user clicks.
+    await callMethod(b.socket, 'task.confirm', { task_id: id, node_ids: ['send'], method: 'click' })
+    await until(() => b.ofType('task.needs_confirmation').length === 2)
+    const raised = b.ofType('task.needs_confirmation')[1]
+    expect(raised?.type === 'task.needs_confirmation' && raised.payload).toMatchObject({ node_id: 'send', tier: 3, voice_can_approve: false })
+    expect(live(invoker)).toHaveLength(1)
+    expect((await callMethod(b.socket, 'task.status', { task_id: id })).state).toBe('needs_confirmation')
+    // Voice is refused at the new tier; the old click did not carry over.
+    const readback = raised?.type === 'task.needs_confirmation' ? raised.payload.readback : ''
+    expect((await confirmRejected(b, { task_id: id, node_ids: ['send'], method: 'voice', readback })).code).toBe('E_DENIED')
+    expect(live(invoker)).toHaveLength(1)
+    await callMethod(b.socket, 'task.confirm', { task_id: id, node_ids: ['send'], method: 'key' })
+    await until(() => b.ofType('task.finished').length === 1)
+    expect(live(invoker).map((call) => [call.grant.tier, call.grant.method])).toEqual([[2, 'click'], [3, 'key']])
+    expect(live(invoker)[1]?.grant.triggers).toEqual(['external_recipient'])
+  })
+
+  it('under notify, a refusal that names tier 3 stops the node for a click or key instead of running it', async () => {
+    const invoker = fakeInvoker()
+    invoker.results.set('comms.message.send', denyBelow(3, 3))
+    const b = await boot({ invoker, policy: { ...policy, tier2Mode: 'notify' }, script: { fast: [single], reason: [sendPlan] } })
+    const id = await b.submit('send amy a hello')
+    await until(() => b.ofType('task.needs_confirmation').length === 1)
+    const held = b.ofType('task.needs_confirmation')[0]
+    expect(held?.type === 'task.needs_confirmation' && held.payload).toMatchObject({ tier: 3, voice_can_approve: false })
+    expect(live(invoker)).toHaveLength(1)
+    expect(live(invoker)[0]?.grant).toMatchObject({ tier: 2, method: 'notify' })
+    await callMethod(b.socket, 'task.confirm', { task_id: id, node_ids: ['send'], method: 'click' })
+    await until(() => b.ofType('task.finished').length === 1)
   })
 })

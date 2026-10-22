@@ -1,6 +1,7 @@
 import { Readable, Writable } from 'node:stream'
 import { assertToolResult } from './contract.js'
-import type { ToolDefinition, ToolResultBody } from './types.js'
+import { parseGrant } from './grant.js'
+import type { Grant, ToolDefinition, ToolResultBody } from './types.js'
 
 /** Key of the capability metadata block in each tools/list entry's `_meta`. */
 export const CAPABILITY_META_KEY = 'omnis/capability'
@@ -191,6 +192,7 @@ export function attachToolServer(options: {
       arguments?: unknown
       dry_run?: unknown
       idempotency_key?: unknown
+      grant?: unknown
     }
     if (typeof body.name !== 'string') return toolError('tools/call is missing a tool name')
     const tool = byId.get(body.name)
@@ -202,6 +204,16 @@ export function attachToolServer(options: {
     const idempotencyKey = typeof body.idempotency_key === 'string' ? body.idempotency_key : undefined
     if (tool.tier >= 1 && !dryRun && !idempotencyKey) {
       return toolError('a mutation requires an idempotency key on the call')
+    }
+    // ADR-0011: the grant is a sibling of the arguments, written by the harness. A malformed one is refused
+    // whatever the call; a mutation without one never reaches the tool.
+    let grant: Grant | undefined
+    if (body.grant !== undefined) {
+      grant = parseGrant(body.grant)
+      if (!grant) return toolError('the call grant is not valid')
+    }
+    if (tool.tier >= 1 && !dryRun && !grant) {
+      return toolError('a mutation requires a grant on the call')
     }
     let parsed: unknown
     try {
@@ -231,7 +243,7 @@ export function attachToolServer(options: {
       }
     }
     const result = assertToolResult(
-      await tool.run(parsed, { dryRun, idempotencyKey, signal: undefined }),
+      await tool.run(parsed, { dryRun, idempotencyKey, grant, signal: undefined }),
     )
     if (dryRun && result.dry_run !== true) {
       return {
@@ -247,7 +259,8 @@ export function attachToolServer(options: {
         },
       }
     }
-    if (idempotencyKey) {
+    // Only a success is replayed: a failure (a timeout, a denial that a later grant would pass) must be able to run again.
+    if (idempotencyKey && result.ok) {
       cache.set(cacheKey(tool.id, dryRun, idempotencyKey), { argsJson, result })
     }
     return result

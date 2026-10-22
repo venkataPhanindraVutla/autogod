@@ -11,6 +11,8 @@ import { nodeFs, type StubFs } from './fs-io.js'
 import { createFsReadTool, fsReadTool } from './fs-read.js'
 import { attachEchoServer, attachFsServer } from './servers.js'
 
+/** ADR-0011: a live call carries the harness grant; the stub tools ignore it, the kit insists on it. */
+const GRANT = { tier: 3, triggers: [], method: 'click', roots: [], org_domains: [], task_id: 'task-1', node_id: 'node-1' }
 const SECRET = 'sk-live-secretvalue'
 const BODY = 'fixture-body-9f3a'
 
@@ -254,6 +256,7 @@ describe('T-013 stub tools', () => {
       arguments: granted(dir, file),
       dry_run: false,
       idempotency_key: 'live-once',
+      grant: GRANT,
     })
     expect(live.result?.structuredContent?.ok).toBe(true)
     expect(live.result?.structuredContent?.dry_run).toBe(true)
@@ -269,6 +272,7 @@ describe('T-013 stub tools', () => {
       arguments: granted(dir, file),
       dry_run: false,
       idempotency_key: 'live-once',
+      grant: GRANT,
     })
     expect(replay.result?.structuredContent?.dry_run).toBe(true)
     expect(readFileSync(file, 'utf8')).toBe(`${SECRET}\n${BODY}`)
@@ -286,6 +290,7 @@ describe('T-013 stub tools', () => {
       arguments: { path: `sk-live-secretvalue/${BODY}`, roots: [dir] },
       dry_run: false,
       idempotency_key: 'relative',
+      grant: GRANT,
     })
     expect(called.result?.structuredContent?.ok).toBe(false)
     expect(called.result?.structuredContent?.dry_run).toBe(true)
@@ -329,6 +334,7 @@ describe('T-013 stub tools', () => {
       arguments: granted(dir, file),
       dry_run: false,
       idempotency_key: 'log-check',
+      grant: GRANT,
     })
     expect(binaryRead.result?.structuredContent?.error?.code).toBe('E_UNSUPPORTED')
     expect(directoryRead.result?.structuredContent?.error?.code).toBe('E_UNSUPPORTED')
@@ -364,6 +370,7 @@ describe('T-013 stub tools', () => {
       arguments: granted(root, escaped),
       dry_run: false,
       idempotency_key: 'outside',
+      grant: GRANT,
     })
     expect(read.result?.structuredContent?.ok).toBe(false)
     expect(read.result?.structuredContent?.error?.code).toBe('E_DENIED')

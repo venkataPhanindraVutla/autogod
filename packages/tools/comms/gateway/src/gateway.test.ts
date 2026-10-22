@@ -295,6 +295,22 @@ describe('T-211 send journal and attachments', () => {
     real.close()
   })
 
+  it('two sends with different per-call keys and bodies both go out, journalled under their own keys (ADR-0011)', async () => {
+    await connect()
+    const real = openSendJournal({ dir })
+    const g = createGateway({ connectors: createConnectorRegistry([connector]), tokens, recipientContext: () => recipientContext, journal: real })
+    const send = g.tools.find((t) => t.id === 'comms.message.send')!
+    const first = await send.run({ ...base, recipients: ['a@corp.test'], body: 'one' }, live('key-one'))
+    const second = await send.run({ ...base, recipients: ['a@corp.test'], body: 'two' }, live('key-two'))
+    expect(first.ok).toBe(true)
+    expect(second.ok).toBe(true)
+    expect(connector.sendCalls()).toBe(2)
+    // The same call replays from the journal and sends nothing more.
+    expect(await send.run({ ...base, recipients: ['a@corp.test'], body: 'two' }, live('key-two'))).toEqual(second)
+    expect(connector.sendCalls()).toBe(2)
+    real.close()
+  })
+
   it('refuses a retry when the connector cannot reconcile a pending send (failure path)', async () => {
     await connect()
     delete (connector as { findByClientId?: unknown }).findByClientId

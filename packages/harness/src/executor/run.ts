@@ -8,6 +8,9 @@ import {
   RUNGS,
   ToolResultSchema,
   type ErrorCode,
+  type EscalationTrigger,
+  type Grant,
+  type GrantMethod,
   type Rung,
   type Tier,
   type ToolResult,
@@ -16,6 +19,7 @@ import { createLogger, type Logger } from '@omnis/shared'
 import { evaluateGraph, PolicyContextSchema, type PolicyContext } from '../policy/index.js'
 import { createTaintTracker, type TaintTracker, type UntrustedSource } from '../taint/index.js'
 import { ExecutorError } from './errors.js'
+import { buildGrant, idempotencyKeyFor, legacyArgsFromGrant, reservedKeysIn } from './grant.js'
 import { ApprovalSchema, parseGraph, type Check, type TaskGraph, type TaskNode } from './graph.js'
 import type { CheckpointStore, NeedsHuman } from './store.js'
 
@@ -37,14 +41,29 @@ export interface ToolCall {
   nodeId: string
   capabilityId: string
   rung: Rung
+  /** What goes to the tool: the plan's arguments, plus (until T-025) the legacy fields the harness writes from the grant. */
   args: Record<string, unknown>
   dryRun: boolean
+  /** Per call (ADR-0011): sha256 of task, node, arguments and granted tier. Null when the capability declares no replay. */
   idempotencyKey: string | null
+  /** ADR-0011. Written by the executor only. */
+  grant: Grant
   signal: AbortSignal
 }
 
 export interface ToolInvoker {
   invoke(call: ToolCall): Promise<ToolResult>
+  /**
+   * The argument names the tool's schema declares, when known. The legacy bridge
+   * (`legacyArgsFromGrant`) writes only these, because a strict schema refuses the rest.
+   */
+  argKeys?(capabilityId: string): ReadonlySet<string> | undefined
+}
+
+/** A tier and triggers a node is held to beyond the policy pass: a probe or a tool's refusal. Never lowers anything. */
+export interface TierFloor {
+  tier: Tier
+  triggers: readonly EscalationTrigger[]
 }
 
 export interface ReplanRequest {
@@ -70,6 +89,11 @@ export interface PendingConfirmation {
   tier: Tier
   targets: readonly string[]
   voiceCanApprove: boolean
+  /**
+   * Present when a tool refused with E_DENIED and a higher `required_tier` (ADR-0011). The old approval
+   * does not cover the raise: the caller must drop it and ask again at this tier.
+   */
+  raised?: TierFloor
   /** Present only when the hold is a taint hold. The approval must echo these ids as `taintIds`. */
   sources?: readonly ConfirmationSource[]
 }
@@ -123,6 +147,8 @@ export interface RunGraphInput {
   onNeedsHuman?: (event: HumanWaitEvent) => void
   /** Delay before a same-rung retry. Default 0; the caller supplies the backoff. */
   backoffMs?: number
+  /** Tier probe results and run-time raises, by node id (ADR-0011). Applied as a floor under the policy tier. */
+  floors?: ReadonlyMap<string, TierFloor>
   /** One replacement graph. A failure of that graph does not call the hook again. */
   maxReplans?: number
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
@@ -132,6 +158,7 @@ export interface RunGraphInput {
 interface NodePlan {
   node: TaskNode
   tier: Tier
+  triggers: readonly EscalationTrigger[]
   confirmation: 'auto' | 'notify' | 'confirm'
   targets: readonly string[]
 }
@@ -141,7 +168,7 @@ type ApprovalMethod = 'click' | 'key' | 'voice'
 type NodeFinish =
   | { kind: 'succeeded' }
   | { kind: 'aborted' }
-  | { kind: 'needs_confirmation'; tier: Tier; sources?: readonly ConfirmationSource[] }
+  | { kind: 'needs_confirmation'; tier: Tier; sources?: readonly ConfirmationSource[]; raised?: TierFloor }
   | { kind: 'waiting_human'; needsHuman: NeedsHuman; rung: Rung; tier: Tier }
   | { kind: 'replan'; reason: ReplanReason; errorCode: ErrorCode | null; rung: Rung | null; tier: Tier }
 
@@ -421,6 +448,7 @@ export async function runGraph(input: RunGraphInput): Promise<RunResult> {
       gui,
       taint,
       context: PolicyContextSchema.parse(input.policy ?? {}),
+      floors: input.floors ?? new Map(),
     })
     if (step.kind === 'done') return finish(step.result)
     if (replanCount >= maxReplans || !input.replan) {
@@ -485,6 +513,7 @@ interface OnceArgs {
   gui: Mutex
   taint: TaintTracker
   context: PolicyContext
+  floors: ReadonlyMap<string, TierFloor>
 }
 
 type OnceStep =
@@ -517,13 +546,41 @@ async function runOnce(args: OnceArgs): Promise<OnceStep> {
   for (const node of args.graph.nodes) {
     const decision = decisionById.get(node.id)
     if (!decision) throw new ExecutorError('policy pass dropped a node')
-    const tier = raised(decision.tier, node.risk_tier)
+    const floor = args.floors.get(node.id)
+    const hinted = raised(decision.tier, node.risk_tier)
+    const tier: Tier = floor && floor.tier > hinted ? floor.tier : hinted
     plans.set(node.id, {
       node,
       tier,
+      triggers: [...new Set([...decision.escalations, ...(floor?.triggers ?? [])])],
       confirmation: confirmationFor(tier, context.tier2Mode),
       targets: decision.targets,
     })
+  }
+
+  // Defence in depth (ADR-0011): the planner rejects reserved keys, and so does this, before anything is held or run.
+  const succeededIds = new Set(saved.nodes.filter((item) => item.status === 'succeeded').map((item) => item.nodeId))
+  for (const node of args.graph.nodes) {
+    if (succeededIds.has(node.id)) continue
+    if (reservedKeysIn(node.args).length === 0) continue
+    args.log.error('executor.node.reserved_args', { nodeId: node.id })
+    return {
+      kind: 'replan',
+      failedNodeId: node.id,
+      reason: 'denied',
+      errorCode: 'E_DENIED',
+      rung: null,
+      tier: plans.get(node.id)?.tier ?? node.capability.tier,
+      notifications: [],
+      request: {
+        taskId: args.taskId,
+        failedNodeId: node.id,
+        reason: 'denied',
+        errorCode: 'E_DENIED',
+        completedNodeIds: [...succeededIds],
+        remainingNodeIds: args.graph.nodes.filter((item) => !succeededIds.has(item.id)).map((item) => item.id),
+      },
+    }
   }
 
   // A node paused for the user stays paused until the user answers. No tool runs meanwhile.
@@ -623,6 +680,7 @@ async function runOnce(args: OnceArgs): Promise<OnceStep> {
         runNode(
           node,
           plans.get(node.id)?.tier ?? node.capability.tier,
+          plans.get(node.id)?.triggers ?? [],
           approvals,
           approvalTaint,
           args,
@@ -690,6 +748,7 @@ async function runOnce(args: OnceArgs): Promise<OnceStep> {
               tier: confirmation.tier,
               targets: plans.get(node.id)?.targets ?? [],
               voiceCanApprove: confirmation.tier < 3,
+              ...(confirmation.raised ? { raised: confirmation.raised } : {}),
               ...(confirmation.sources && confirmation.sources.length > 0
                 ? { sources: confirmation.sources }
                 : {}),
@@ -820,9 +879,40 @@ function outcomesOf(
   })
 }
 
+/** The grant the tool is called with: the node's final decision, the daemon's roots, the ids. */
+function grantFor(
+  node: TaskNode,
+  tier: Tier,
+  triggers: readonly EscalationTrigger[],
+  confirmation: NodePlan['confirmation'],
+  approved: ApprovalMethod | undefined,
+  args: OnceArgs,
+): Grant {
+  let method: GrantMethod = 'auto'
+  if (tier >= 2) method = approved ?? (confirmation === 'notify' ? 'notify' : 'auto')
+  return buildGrant({
+    tier,
+    triggers,
+    method,
+    roots: args.context.roots,
+    orgDomains: args.context.orgDomains,
+    taskId: args.taskId,
+    nodeId: node.id,
+  })
+}
+
+/** A tool's refusal that names a higher tier or new triggers. Null when it adds nothing, so a refusal cannot loop. */
+function raiseFor(result: ToolResult, tier: Tier, triggers: readonly EscalationTrigger[]): TierFloor | null {
+  const required = result.error?.required_tier
+  const added = (result.error?.required_triggers ?? []).filter((item) => !triggers.includes(item))
+  if ((required === undefined || required <= tier) && added.length === 0) return null
+  return { tier: required !== undefined && required > tier ? required : tier, triggers: [...triggers, ...added] }
+}
+
 async function runNode(
   node: TaskNode,
   baseTier: Tier,
+  baseTriggers: readonly EscalationTrigger[],
   approvals: Map<string, ApprovalMethod>,
   approvalTaint: Map<string, Set<string>>,
   args: OnceArgs,
@@ -836,23 +926,27 @@ async function runNode(
   let preconditionRetries = 0
   let actionRetries = 0
   let preconditionPassed = node.precondition === undefined
+  // A tool's own refusal (E_DENIED with required_tier) raises the node for the rest of this run.
+  let floorTier: Tier = baseTier
+  let triggers: readonly EscalationTrigger[] = baseTriggers
 
   for (;;) {
     if (args.signal.aborted) return { kind: 'aborted' }
-    // The T5 raise applies to this call only. Earlier rungs keep baseTier.
-    const tier = tierForRung(baseTier, rung)
+    // The T5 raise applies to this call only. Earlier rungs keep the node's tier.
+    const tier = tierForRung(floorTier, rung)
     const confirmation = confirmationFor(tier, tier2Mode)
     const method = approvals.get(node.id)
     if (confirmation === 'confirm' && !approvalCovers(tier, method)) {
       const sources = taintSourcesOf(node, tier, args)
       return { kind: 'needs_confirmation', tier, ...(sources ? { sources } : {}) }
     }
+    const grant = grantFor(node, tier, triggers, confirmation, method, args)
     const held = taintHold(node, tier, method, approvalTaint.get(node.id), args)
     if (held) return { kind: 'needs_confirmation', tier, sources: held }
     if (confirmation === 'notify') rememberNotification(notifications, node.id, tier)
 
     if (!preconditionPassed && node.precondition) {
-      const observed = await callTool(node, rung, true, tier, args)
+      const observed = await callTool(node, rung, true, tier, grant, args)
       if (observed.kind !== 'result') return observed.finish
       if (!observed.result.ok) {
         const code = observed.result.error?.code
@@ -891,11 +985,27 @@ async function runNode(
       preconditionPassed = true
     }
 
-    const acted = await callTool(node, rung, false, tier, args)
+    const acted = await callTool(node, rung, false, tier, grant, args)
     if (acted.kind !== 'result') return acted.finish
     const result = acted.result
     if (!result.ok) {
       const code = result.error?.code
+      const raise = code === 'E_DENIED' ? raiseFor(result, tier, triggers) : null
+      if (raise) {
+        // Same path as the T5 raise: the tier goes up, and a tier that asks is asked again. The old approval
+        // covered the old tier, so nothing here approves the raise.
+        floorTier = raise.tier
+        triggers = raise.triggers
+        const raisedTier = tierForRung(floorTier, rung)
+        const raisedConfirmation = confirmationFor(raisedTier, tier2Mode)
+        args.log.info('executor.node.raised', { nodeId: node.id, from: tier, to: raisedTier })
+        if (raisedConfirmation === 'confirm') {
+          const sources = taintSourcesOf(node, raisedTier, args)
+          return { kind: 'needs_confirmation', tier: raisedTier, raised: raise, ...(sources ? { sources } : {}) }
+        }
+        if (raisedConfirmation === 'notify') rememberNotification(notifications, node.id, raisedTier)
+        continue
+      }
       if (!code) return replanFinish('invoke_failed', null, rung, tier)
       const decision = decideRetry(kindOf(code), rung, rungs, actionRetries)
       const applied = await applyDecision(decision, reasonOf(code), code, rung, tier, node, args, () => {
@@ -1004,17 +1114,28 @@ async function callTool(
   rung: Rung,
   dryRun: boolean,
   tier: Tier,
+  grant: Grant,
   args: OnceArgs,
 ): Promise<ToolHit> {
   if (!RUNGS.includes(rung)) throw new ExecutorError('rung is not in the contract')
+  // Checked again before every call: nothing the planner put in a reserved key reaches a tool.
+  if (reservedKeysIn(node.args).length > 0) {
+    args.log.error('executor.node.reserved_args', { nodeId: node.id })
+    return { kind: 'stopped', finish: replanFinish('denied', 'E_DENIED', rung, tier) }
+  }
   const invoke = (): Promise<ToolResult> =>
     args.invoke.invoke({
       nodeId: node.id,
       capabilityId: node.capability.id,
       rung,
-      args: node.args,
+      args: legacyArgsFromGrant(node.args, grant, args.invoke.argKeys?.(node.capability.id), node.capability.tier),
       dryRun,
-      idempotencyKey: node.capability.idempotency_key ?? null,
+      // The metadata key only declares replay support. The call key is per task, node, arguments and tier.
+      idempotencyKey:
+        node.capability.idempotency_key !== undefined
+          ? idempotencyKeyFor({ taskId: args.taskId, nodeId: node.id, args: node.args, tier: grant.tier })
+          : null,
+      grant,
       signal: args.signal,
     })
   try {
