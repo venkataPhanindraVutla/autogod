@@ -13,7 +13,7 @@ import { ToolResultSchema, type Capability, type Rung, type Tier, type ToolResul
 import { createId, createLogger, redact, type Logger } from '@omnis/shared'
 import { BudgetExceededError, GatewayError, type ModelGateway } from '../gateway/index.js'
 import { createManager, createSpecialist, SPECIALIST_IDS, specialistOwns, AgentError, type Manager, type Specialist, type SpecialistId } from '../agents/index.js'
-import { ExecutorError, parseGraph, runGraph, type ReplanHook, type Approval, type CheckpointStore, type PendingConfirmation, type RunResult, type StoredNode, type TaskGraph, type ToolCall, type ToolInvoker } from '../executor/index.js'
+import { ExecutorError, parseGraph, probeGraph, runGraph, type NodeProbe, type ReplanHook, type TierFloor, type Approval, type CheckpointStore, type PendingConfirmation, type RunResult, type StoredNode, type TaskGraph, type ToolCall, type ToolInvoker } from '../executor/index.js'
 import { RpcFailure, TaskEventSchema, TERMINAL_TASK_STATES, CAPS, type TaskAck, type TaskConfirmParams, type TaskEvent, type TaskState, type TaskStatusResult, type TaskSubmitParams, type TaskSummary, type PendingConfirmationView } from '../ipc/index.js'
 import { ledgerNode, type Ledger } from '../ledger/index.js'
 import { PlannerError, RouterError, planGraph } from '../planner/index.js'
@@ -82,6 +82,10 @@ interface NodeView {
   decision: NodeDecision
   tier: Tier
   confirmation: 'auto' | 'notify' | 'confirm'
+  /** The tool's dry-run answer or a run-time raise raised this node above the policy tier (ADR-0011). */
+  floor?: TierFloor
+  /** Set when the probe could not read the tool's tier, so the policy tier stands. */
+  note?: string
 }
 
 const KNOWN_ERRORS = [RecipeError, PlannerError, RouterError, AgentError, GatewayError, BudgetExceededError, RetrieverError, ExecutorError, PolicyError]
@@ -122,6 +126,9 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
   const recipes = options.recipes
   const cancelGraceMs = options.cancelGraceMs ?? 2000
   const lives = new Map<string, Live>()
+  // Run-time raises (a tool refused with a higher required_tier), by task then node. Kept for the life of the
+  // process: after a restart the tool refuses again and the raise is rediscovered, never skipped.
+  const raises = new Map<string, Map<string, TierFloor>>()
   let stopping = false
 
   const specialists: Specialist[] = options.agents
@@ -165,14 +172,41 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
     return rec.source === 'schedule' || rec.source === 'event' ? { ...base, tier2Mode: 'ask' } : base
   }
 
-  function viewsOf(graph: TaskGraph, pass: GraphPass, context: PolicyContext): Map<string, NodeView> {
+  function viewsOf(graph: TaskGraph, pass: GraphPass, context: PolicyContext, probes: ReadonlyMap<string, NodeProbe> = new Map(), taskId?: string): Map<string, NodeView> {
     const out = new Map<string, NodeView>()
     for (const decision of pass.decisions) {
       const node = graph.nodes.find((item) => item.id === decision.nodeId)
-      // Same rule as the executor: a planner hint may raise the tier, never lower it.
-      const tier: Tier = node?.risk_tier !== undefined && node.risk_tier > decision.tier ? node.risk_tier : decision.tier
+      // Same rule as the executor: a planner hint may raise the tier, never lower it. So may a tool's answer.
+      const hinted: Tier = node?.risk_tier !== undefined && node.risk_tier > decision.tier ? node.risk_tier : decision.tier
+      const floor = floorOf(probes.get(decision.nodeId)?.floor, taskId ? raises.get(taskId)?.get(decision.nodeId) : undefined)
+      const tier: Tier = floor && floor.tier > hinted ? floor.tier : hinted
       const confirmation = tier >= 3 ? 'confirm' : tier === 2 ? (context.tier2Mode === 'ask' ? 'confirm' : 'notify') : 'auto'
-      out.set(decision.nodeId, { decision, tier, confirmation })
+      const note = probes.get(decision.nodeId)?.note
+      out.set(decision.nodeId, { decision, tier, confirmation, ...(floor ? { floor } : {}), ...(note ? { note } : {}) })
+    }
+    return out
+  }
+
+  function floorOf(...floors: Array<TierFloor | undefined>): TierFloor | undefined {
+    const present = floors.filter((item): item is TierFloor => item !== undefined)
+    if (present.length === 0) return undefined
+    return {
+      tier: Math.max(...present.map((item) => item.tier)) as Tier,
+      triggers: [...new Set(present.flatMap((item) => [...item.triggers]))],
+    }
+  }
+
+  /** ADR-0011: dry-run every node that can mutate, so the first confirmation already shows the tool's real tier. */
+  async function probe(taskId: string, graph: TaskGraph, context: PolicyContext, signal: AbortSignal): Promise<Map<string, NodeProbe>> {
+    return probeGraph({ taskId, graph, context, invoke: invoker, store: checkpoints, signal, log })
+  }
+
+  function floorsFor(taskId: string, probes: ReadonlyMap<string, NodeProbe>): Map<string, TierFloor> {
+    const out = new Map<string, TierFloor>()
+    const ids = new Set([...probes.keys(), ...(raises.get(taskId)?.keys() ?? [])])
+    for (const id of ids) {
+      const floor = floorOf(probes.get(id)?.floor, raises.get(taskId)?.get(id))
+      if (floor) out.set(id, floor)
     }
     return out
   }
@@ -306,9 +340,9 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
     return { kind: 'graph', graph: mergeGraphs(parts), path: 'specialists' }
   }
 
-  function announcePlan(taskId: string, graph: TaskGraph, path: 'recipe' | 'direct' | 'specialists', context: PolicyContext): void {
+  function announcePlan(taskId: string, graph: TaskGraph, path: 'recipe' | 'direct' | 'specialists', context: PolicyContext, probes: ReadonlyMap<string, NodeProbe> = new Map()): void {
     const pass = passFor(graph, context)
-    const views = viewsOf(graph, pass, context)
+    const views = viewsOf(graph, pass, context, probes, taskId)
     emit(
       'task.plan',
       {
@@ -323,7 +357,7 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
             tier: view.tier,
             base_tier: view.decision.baseTier,
             depends_on: node.depends_on,
-            escalations: view.decision.escalations.map(String),
+            escalations: [...new Set([...view.decision.escalations, ...(view.floor?.triggers ?? [])])].map(String).concat(view.note ? ['probe_unavailable'] : []),
             targets: capTargets(view.decision.targets),
             confirmation: view.confirmation,
             voice_can_approve: view.tier < 3 && view.confirmation === 'confirm',
@@ -365,8 +399,10 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
     const context = policyFor(rec)
     passFor(graph, context)
     patch(taskId, { graph, planPath: path, state: 'running', question: null })
-    announcePlan(taskId, graph, path, context)
-    await execute(taskId, live)
+    const probes = await probe(taskId, graph, context, signal)
+    if (signal.aborted) return
+    announcePlan(taskId, graph, path, context, probes)
+    await execute(taskId, live, probes)
   }
 
   // --- execution --------------------------------------------------------------
@@ -388,12 +424,15 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
     rung: Rung
   }
 
-  async function execute(taskId: string, live: Live): Promise<void> {
+  async function execute(taskId: string, live: Live, probed?: ReadonlyMap<string, NodeProbe>): Promise<void> {
     const rec = mustGet(taskId)
     if (!rec.graph) throw new ExecutorError('task has no plan')
     let graph: TaskGraph = rec.graph
     const context = policyFor(rec)
-    let views = viewsOf(graph, passFor(graph, context), context)
+    // Probed once per plan; a confirmation, a resume or a recovery probes again, so the answer is never stale.
+    let probes = probed ?? (await probe(taskId, graph, context, live.abort.signal))
+    if (live.abort.signal.aborted) return
+    let views = viewsOf(graph, passFor(graph, context), context, probes, taskId)
     const methods = new Map(rec.approvals.map((item) => [item.nodeId, item.method]))
     const started = new Set<string>()
     const actions = new Map<string, Action>()
@@ -409,10 +448,12 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
         const raw = await invoker.invoke(call)
         if (!call.dryRun) {
           const parsed = ToolResultSchema.safeParse(raw)
-          actions.set(call.nodeId, { args: call.args, result: parsed.success ? parsed.data : null, rung: call.rung })
+          // The ledger records what the plan asked, not the harness's own grant fields added to the call.
+          actions.set(call.nodeId, { args: node?.args ?? call.args, result: parsed.success ? parsed.data : null, rung: call.rung })
         }
         return raw
       },
+      ...(invoker.argKeys ? { argKeys: (capabilityId: string) => invoker.argKeys?.(capabilityId) } : {}),
     }
 
     // The executor checkpoints a node exactly when it is settled, so that is where the ledger row
@@ -445,9 +486,11 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
       if (fresh.kind !== 'graph') return null
       passFor(fresh.graph, context)
       graph = fresh.graph
-      views = viewsOf(graph, passFor(graph, context), context)
+      raises.delete(taskId)
+      probes = await probe(taskId, graph, context, live.abort.signal)
+      views = viewsOf(graph, passFor(graph, context), context, probes, taskId)
       patch(taskId, { graph, planPath: fresh.path, replans: mustGet(taskId).replans + 1 })
-      announcePlan(taskId, graph, fresh.path, context)
+      announcePlan(taskId, graph, fresh.path, context, probes)
       return fresh.graph
     }
 
@@ -459,6 +502,10 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
       invoke: observedInvoker,
       policy: context,
       approvals: rec.approvals,
+      // Read through a getter: a re-plan replaces the probes, and a raise adds to the task's floors.
+      get floors() {
+        return floorsFor(taskId, probes)
+      },
       signal: live.abort.signal,
       humanSignals: rec.resumed.map((nodeId) => ({ nodeId, action: 'resume' as const })),
       backoffMs: options.backoffMs ?? 0,
@@ -523,6 +570,7 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
     const resumed = cur.resumed.filter((id) => waitingIds.has(id))
     const nodes = result.outcomes.map((outcome) => ({ node_id: outcome.nodeId, status: outcome.status, undo_handle: outcome.undoHandle === null ? null : cap(outcome.undoHandle, 500) }))
 
+    if (result.status === 'succeeded' || result.status === 'failed' || result.status === 'aborted') raises.delete(taskId)
     if (result.status === 'succeeded') {
       patch(taskId, { state: 'succeeded', pending: [], resumed: [], reason: null })
       emit('task.finished', { nodes }, taskId)
@@ -534,8 +582,23 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
     } else if (result.status === 'aborted') {
       finalizeAborted(taskId, live.reason ?? 'cancelled')
     } else if (result.status === 'needs_confirmation') {
+      // A tool's refusal raised these nodes. The approval they held covered the lower tier, so it is dropped and
+      // the raise is remembered: the next run holds the node at the new tier until the user answers again.
+      const raisedIds = new Set<string>()
+      for (const hold of result.confirmations) {
+        if (!hold.raised) continue
+        raisedIds.add(hold.nodeId)
+        const forTask = raises.get(taskId) ?? new Map<string, TierFloor>()
+        forTask.set(hold.nodeId, floorOf(forTask.get(hold.nodeId), hold.raised) ?? hold.raised)
+        raises.set(taskId, forTask)
+      }
       const pending = pendingViews(graph, views, result.confirmations)
-      patch(taskId, { state: 'needs_confirmation', pending, resumed })
+      patch(taskId, {
+        state: 'needs_confirmation',
+        pending,
+        resumed,
+        ...(raisedIds.size > 0 ? { approvals: cur.approvals.filter((item) => !raisedIds.has(item.nodeId)) } : {}),
+      })
       for (const hold of result.confirmations) recordHold(taskId, graph, hold)
       for (const item of pending) {
         emit('task.needs_confirmation', { ...item, preview: { targets: [...item.targets], escalations: (views.get(item.node_id)?.decision.escalations ?? []).map(String) } }, taskId)

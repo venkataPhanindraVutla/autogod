@@ -46,6 +46,16 @@ Future option: explicit per-argument provenance references in the graph. Text in
 
 Failure-path tests: `E_DENIED does not retry and calls the re-plan hook`, `E_PARTIAL calls the re-plan hook without a second apply`, `E_TIMEOUT retries then calls the re-plan hook`, `E_UNSUPPORTED escalates the rung and does not retry the same rung`, `E_UNSUPPORTED with no higher rung calls the re-plan hook once`, `a thrown tool error calls the re-plan hook without echoing the message`, `failed precondition does not act`.
 
+## Grant, reserved keys and idempotency (T-024, ADR-0011)
+
+The harness owns every safety input a tool sees. `runGraph` writes one `Grant` per call (`grant.ts`): the node's final tier, the triggers that raised it, how it was approved (`auto`, `notify`, `click`, `key`, `voice`), the daemon's roots and org domains, and the task and node ids. Tier 3 is only ever granted for a click or a key; voice never produces a tier-3 grant.
+
+- **Reserved keys.** A node whose args carry any of `RESERVED_ARG_KEYS` is failed with `E_DENIED` before anything is held or run (the planner already rejects such a plan; this is the second check). Nothing is stripped.
+- **Per-call key.** `idempotencyKeyFor` is `sha256(task, node, args, granted tier)`: the same across retry and resume, different across nodes and tasks. The capability's metadata `idempotency_key` only declares that replay is supported.
+- **Probe** (`probe.ts`). The runtime dry-runs every mutating node with a tier-0 `auto` grant before the first confirmation. A tool reports its tier in `result.required_tier` and `result.required_triggers`; the node is held to the higher of that and the policy tier (`floors`). A failed probe keeps the policy tier and is noted in the plan preview (`probe_unavailable` in `escalations`).
+- **Run-time raise.** An `E_DENIED` that carries a higher `required_tier` (or new triggers) raises the node. Under `notify` a tier-2 raise continues; a tier that asks (tier 3, or tier 2 under `ask`) returns a confirmation with `raised`, and the approval that covered the lower tier does not carry over.
+- **Legacy bridge.** `legacyArgsFromGrant` writes `policy`, `roots`, `org_domains` and (tier 3, click or key only) `confirmed` into the arguments of tools whose schema still declares them. It never writes `resend_confirmed` or `bin`. T-025 deletes it.
+
 ## Questions
 
 The audit ledger is not appended. The brief's acceptance checks do not name a ledger call, and this task does not modify `packages/harness/src/ledger`. Architecture §4 step 6 seals the ledger at report time.

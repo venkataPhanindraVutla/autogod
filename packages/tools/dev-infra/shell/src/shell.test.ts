@@ -410,6 +410,25 @@ describe.skipIf(!PTY_TESTS)('T-120 dev shell', () => {
     expect(readFileSync(canary, 'utf8')).toBe('x')
   })
 
+  it('does not cache a failure: a denied call with a key can run under a later, wider policy (ADR-0011)', async () => {
+    const dir = scratch()
+    const canary = path.join(dir, 'canary')
+    const key = createId('shell')
+    const command = `printf x >> ${JSON.stringify(canary)}`
+    const policy = { allowed_tier: 1 as const, triggers: [] }
+    const refused = await executeShell(args(dir, command, { policy }), call({ idempotencyKey: key }))
+    expect(refused.ok).toBe(false)
+    expect(existsSync(canary)).toBe(false)
+    // Same key, same command, now allowed: the refusal was not replayed.
+    const allowed = await executeShell(args(dir, command, { policy: { allowed_tier: 2, triggers: [] } }), call({ idempotencyKey: key }))
+    expect(allowed.ok).toBe(true)
+    expect(readFileSync(canary, 'utf8')).toBe('x')
+    // A success is still replayed once, not applied twice.
+    const replay = await executeShell(args(dir, command, { policy: { allowed_tier: 2, triggers: [] } }), call({ idempotencyKey: key }))
+    expect(replay).toEqual(allowed)
+    expect(readFileSync(canary, 'utf8')).toBe('x')
+  })
+
   it('parses quotes, pipelines and substitutions before spawn', () => {
     expect(parseBash("rm -rf '/usr'").some((command) => command.argv[0] === 'rm')).toBe(true)
     expect(parseBash('printf a | printf b').map((command) => command.argv[0])).toEqual(['printf', 'printf'])

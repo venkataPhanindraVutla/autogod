@@ -28,9 +28,34 @@ export const ERROR_CODES = ['E_UNSUPPORTED', 'E_DENIED', 'E_TIMEOUT', 'E_PARTIAL
 export const ErrorCodeSchema = z.enum(ERROR_CODES)
 export type ErrorCode = z.infer<typeof ErrorCodeSchema>
 
+/**
+ * Argument patterns from ARCHITECTURE §6. Matching them is the policy
+ * engine's job (T-005). This list is only the ids a capability may name.
+ */
+export const ESCALATION_TRIGGERS = [
+  'glob_delete',
+  'path_outside_root',
+  'git_force_push',
+  'external_recipient',
+  'docker_prune',
+  'prod_cloud_profile',
+  'payment_or_purchase',
+  'publish_or_post',
+  'media_capture_on',
+] as const
+export const EscalationTriggerSchema = z.enum(ESCALATION_TRIGGERS)
+export type EscalationTrigger = z.infer<typeof EscalationTriggerSchema>
+
 export const ToolErrorSchema = z.object({
   code: ErrorCodeSchema,
   explanation: z.string().min(1),
+  /**
+   * ADR-0011. Set on an E_DENIED that refused because the call's grant is
+   * below what the tool computed. The executor raises the node to this tier
+   * and asks for confirmation again; it never approves the raise itself.
+   */
+  required_tier: TierSchema.optional(),
+  required_triggers: z.array(EscalationTriggerSchema).optional(),
 })
 export type ToolError = z.infer<typeof ToolErrorSchema>
 
@@ -67,6 +92,13 @@ export const ToolResultSchema = z
     untrusted: UntrustedOutputSchema.optional(),
     /** The tool needs the user to act before it can continue. */
     needs_human: NeedsHumanSchema.optional(),
+    /**
+     * ADR-0011. What a dry run reports as the tier and triggers the tool
+     * computes for these arguments. The runtime reads them before it asks
+     * for confirmation. Absent means the tool reports nothing.
+     */
+    required_tier: TierSchema.optional(),
+    required_triggers: z.array(EscalationTriggerSchema).optional(),
   })
   .superRefine((result, ctx) => {
     if (result.ok && result.error) {
@@ -98,28 +130,63 @@ export const ToolResultSchema = z
 export type ToolResult = z.infer<typeof ToolResultSchema>
 
 /**
- * Argument patterns from ARCHITECTURE §6. Matching them is the policy
- * engine's job (T-005). This list is only the ids a capability may name.
+ * ADR-0011. Declares, statically, which arguments a rule looks at, so the plan
+ * preview and the policy engine compute the same raise the tool does.
+ * `path_keys` names argument keys holding paths checked against the roots;
+ * `equals` raises when the argument `key` is one of `values`.
  */
-export const ESCALATION_TRIGGERS = [
-  'glob_delete',
-  'path_outside_root',
-  'git_force_push',
-  'external_recipient',
-  'docker_prune',
-  'prod_cloud_profile',
-  'payment_or_purchase',
-  'publish_or_post',
-  'media_capture_on',
-] as const
-export const EscalationTriggerSchema = z.enum(ESCALATION_TRIGGERS)
-export type EscalationTrigger = z.infer<typeof EscalationTriggerSchema>
+export const TierEscalationWhenSchema = z.strictObject({
+  path_keys: z.array(z.string().min(1)).optional(),
+  equals: z.strictObject({ key: z.string().min(1), values: z.array(z.string()).min(1) }).optional(),
+})
+export type TierEscalationWhen = z.infer<typeof TierEscalationWhenSchema>
 
 export const TierEscalationSchema = z.object({
   trigger: EscalationTriggerSchema,
   raise_to: TierSchema,
+  when: TierEscalationWhenSchema.optional(),
 })
 export type TierEscalation = z.infer<typeof TierEscalationSchema>
+
+/**
+ * ADR-0011. How the user (or the mode) approved a node. Tier 3 is only ever
+ * covered by `click` or `key`: voice cannot approve a tier-3 effect.
+ */
+export const GRANT_METHODS = ['auto', 'notify', 'click', 'key', 'voice'] as const
+export const GrantMethodSchema = z.enum(GRANT_METHODS)
+export type GrantMethod = z.infer<typeof GrantMethodSchema>
+
+/**
+ * ADR-0011. The harness-owned call grant: a sibling of `dry_run` and
+ * `idempotency_key` on `tools/call`. Only the executor writes it; a tool reads
+ * it from its context and never from its arguments.
+ */
+export const GrantSchema = z.strictObject({
+  tier: TierSchema,
+  triggers: z.array(EscalationTriggerSchema),
+  method: GrantMethodSchema,
+  roots: z.array(z.string()),
+  org_domains: z.array(z.string()),
+  task_id: z.string().min(1),
+  node_id: z.string().min(1),
+})
+export type Grant = z.infer<typeof GrantSchema>
+
+/**
+ * ADR-0011. Argument keys that carry safety inputs. A plan node whose args
+ * contain one is invalid; nothing strips them silently.
+ */
+export const RESERVED_ARG_KEYS = [
+  'grant',
+  'policy',
+  'allowed_tier',
+  'confirmed',
+  'resend_confirmed',
+  'roots',
+  'org_domains',
+  'bin',
+] as const
+export type ReservedArgKey = (typeof RESERVED_ARG_KEYS)[number]
 
 /** ADR-0005 amendment 1: domain.area.verb, underscores only inside a segment. */
 export const CAPABILITY_ID_PATTERN = /^[a-z][a-z0-9]*\.[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/
@@ -131,6 +198,7 @@ export const CapabilitySchema = z
     tier: TierSchema,
     rungs: z.array(RungSchema).min(1),
     dry_run: z.boolean(),
+    /** A declaration only (ADR-0011): the capability supports idempotent replay. The call key is per call. */
     idempotency_key: z.string().min(1).optional(),
     tier_escalation: z.array(TierEscalationSchema),
     /** Declares that every result of this capability is untrusted content. */

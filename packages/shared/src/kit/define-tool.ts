@@ -1,6 +1,6 @@
 import { ContractError } from '../errors.js'
 import { assertCapabilityContract } from './contract.js'
-import type { ArgsSchema, ToolContext, ToolDefinition, ToolResultBody } from './types.js'
+import type { ArgsSchema, TierEscalationBody, ToolContext, ToolDefinition, ToolResultBody } from './types.js'
 
 const ID = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9_]*)+$/
 const RUNGS = ['T0', 'T1', 'T2', 'T3', 'T4', 'T5'] as const
@@ -12,7 +12,7 @@ export interface DefineToolInput {
   rungs: readonly string[]
   dry_run: boolean
   idempotency_key: string
-  tier_escalation?: readonly { trigger: string; raise_to: number }[]
+  tier_escalation?: readonly TierEscalationBody[]
   args: ArgsSchema
   run: (args: unknown, ctx: ToolContext) => Promise<ToolResultBody>
 }

@@ -228,9 +228,12 @@ describe('T-007 task graph and durable executor', () => {
     expect(invokesAtHook).toBe(2)
     expect(calls.filter((call) => call.nodeId === 'read')).toHaveLength(1)
     expect(calls.filter((call) => call.nodeId === 'set').map((call) => call.rung)).toEqual(['T0', 'T0'])
-    expect(calls.filter((call) => call.nodeId === 'set').every((call) => call.key === 'native.display.set_brightness:once')).toBe(
-      true,
-    )
+    // ADR-0011: the key is per call (task, node, arguments, tier), not the capability's static metadata key,
+    // and the retry of the same node sends the same one.
+    const setKeys = calls.filter((call) => call.nodeId === 'set').map((call) => call.key)
+    expect(setKeys.every((key) => key !== null && /^[0-9a-f]{64}$/.test(key))).toBe(true)
+    expect(new Set(setKeys).size).toBe(1)
+    expect(setKeys[0]).not.toBe('native.display.set_brightness:once')
     expect(sleeps).toEqual([0])
   })
 

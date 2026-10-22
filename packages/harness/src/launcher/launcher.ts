@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { CapabilitySchema, ToolResultSchema, type Capability, type ToolResult } from '@omnis/capability-spec'
+import { CapabilitySchema, ToolResultSchema, type Capability, type Grant, type ToolResult } from '@omnis/capability-spec'
 import { CAPABILITY_META_KEY, createLogger, type Logger } from '@omnis/shared'
 import {
   childEnvNames,
@@ -87,7 +87,7 @@ export interface Launcher {
   callTool(
     capabilityId: string,
     args: unknown,
-    options?: { dryRun?: boolean; idempotencyKey?: string },
+    options?: { dryRun?: boolean; idempotencyKey?: string; grant?: Grant },
   ): Promise<ToolResult>
   stop(): Promise<void>
 }
@@ -558,6 +558,7 @@ export async function startLauncher(options: LauncherOptions): Promise<Launcher>
           arguments: callArgs,
           ...(callOptions?.dryRun !== undefined ? { dry_run: callOptions.dryRun } : {}),
           ...(callOptions?.idempotencyKey !== undefined ? { idempotency_key: callOptions.idempotencyKey } : {}),
+          ...(callOptions?.grant !== undefined ? { grant: callOptions.grant } : {}),
         })) as { structuredContent?: unknown }
         return ToolResultSchema.parse(raw.structuredContent)
       } catch {

@@ -1,5 +1,5 @@
 import path from 'node:path'
-import type { EscalationTrigger } from '@omnis/capability-spec'
+import type { EscalationTrigger, TierEscalation } from '@omnis/capability-spec'
 
 export interface MatchContext {
   roots: readonly string[]
@@ -271,4 +271,28 @@ export function exactTargets(args: Record<string, unknown>): string[] {
     if (hasForceFlag(value) || /\bdocker\b[\s\S]*\bprune\b/.test(value)) targets.push(value)
   }
   return [...new Set(targets)]
+}
+
+/**
+ * One escalation rule against the arguments (ADR-0011). The trigger's fixed
+ * matcher always applies; the declared `when` selector only adds to it, so the
+ * plan preview raises at least what the tool's own computation would.
+ * `path_keys` checks those argument keys against the roots; `equals` fires on
+ * an exact argument value.
+ */
+export function ruleMatches(rule: TierEscalation, args: Record<string, unknown>, context: MatchContext): boolean {
+  if (triggerMatches(rule.trigger, args, context)) return true
+  const when = rule.when
+  if (!when) return false
+  if (when.path_keys && when.path_keys.length > 0) {
+    const keys = new Set(when.path_keys.map((key) => key.toLowerCase()))
+    if (valuesFor(args, keys).some((candidate) => pathIsOutside(candidate, context.roots))) return true
+  }
+  if (when.equals) {
+    const { key, values } = when.equals
+    const actual = Object.hasOwn(args, key) ? args[key] : undefined
+    const candidates = Array.isArray(actual) ? actual : [actual]
+    if (candidates.some((value) => typeof value === 'string' && values.includes(value))) return true
+  }
+  return false
 }

@@ -28,7 +28,16 @@
       "tier": 2
     }
   },
-  "linux": {},
+  "linux": {
+    "nodes": {
+      "sys": {
+        "expect": "E_DENIED",
+        "gap": "ADR-0011: this plan used to carry policy.allowed_tier 3, a planner-supplied ceiling, which is the exploit. apt installs need root and are tier 3 in the tool, but the harness still computes tier 2 until T-025 declares the manager selector (or the tool reports its tier to the probe), so the tool refuses the tier-2 grant",
+        "explanation_matches": "tier 3|not confirmed",
+        "checks": []
+      }
+    }
+  },
   "win32": {
     "status": "pending_live_run",
     "nodes": {

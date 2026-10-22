@@ -19,7 +19,7 @@ import { realpathSync, watch as fsWatch } from 'node:fs'
 import path from 'node:path'
 import type { ToolResult } from '@omnis/capability-spec'
 import { createId, createLogger, type Logger } from '@omnis/shared'
-import type { ToolInvoker } from '../executor/index.js'
+import { buildGrant, type ToolInvoker } from '../executor/index.js'
 import {
   RpcFailure,
   type TaskSubmitParams,
@@ -237,6 +237,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         args: { action: 'post', title: cap(`Omnis: ${fire.trigger.name}`, 100), body: `Starting in ${seconds} s. Cancel it in Omnis to stop it.` },
         dryRun: false,
         idempotencyKey: `trigger-fire:${fire.fireId}`,
+        // The scheduler's own notification: a fixed text the harness wrote, tier 1, nothing the user must approve.
+        grant: buildGrant({ tier: 1, triggers: [], method: 'auto', roots: [], orgDomains: [], taskId: `trigger-fire:${fire.fireId}`, nodeId: `trigger-${fire.fireId}` }),
         signal: abort.signal,
       })
       return result.ok
@@ -296,6 +298,8 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         args,
         dryRun: false,
         idempotencyKey: null,
+        // A poll is a read (tier 0). A tool that mutates would refuse it for lack of a tier.
+        grant: buildGrant({ tier: 0, triggers: [], method: 'auto', roots: [], orgDomains: [], taskId: `trigger-poll:${record.id}`, nodeId: `trigger-${record.id}` }),
         signal: abort.signal,
       })
       return result.ok ? result.after : null

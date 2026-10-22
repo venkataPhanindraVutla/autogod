@@ -158,7 +158,9 @@ describe('T-013 stub tools and end-to-end demo', () => {
       expect(clickInvoke.calls.length).toBeGreaterThan(0)
       expect(clickInvoke.calls.every((call) => call.capabilityId === 'stub.fs.delete')).toBe(true)
       expect(clickInvoke.calls.every((call) => call.dryRun === false)).toBe(true)
-      expect(clickInvoke.calls.every((call) => call.idempotencyKey === 'stub.fs.delete:dry-run')).toBe(true)
+      // ADR-0011: one per-call key (not the capability's static key), the same on every attempt of the node.
+      expect(new Set(clickInvoke.calls.map((call) => call.idempotencyKey)).size).toBe(1)
+      expect(clickInvoke.calls.every((call) => /^[0-9a-f]{64}$/.test(call.idempotencyKey ?? ''))).toBe(true)
       expect(clickInvoke.results.every((result) => result.dry_run === true && result.ok === true)).toBe(true)
       expect(clickStore.load('delete-click').nodes.map((node) => node.status)).toEqual(['failed'])
       const exportPath = path.join(clickDir, 'ledger.json')

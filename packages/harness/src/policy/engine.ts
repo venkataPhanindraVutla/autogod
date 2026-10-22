@@ -6,7 +6,7 @@ import {
 } from '@omnis/capability-spec'
 import { z } from 'zod'
 import { PolicyError } from './errors.js'
-import { exactTargets, triggerMatches } from './match.js'
+import { exactTargets, ruleMatches } from './match.js'
 
 export const PolicyNodeSchema = z.object({
   id: z.string().min(1),
@@ -58,7 +58,7 @@ function classify(capability: Capability, args: Record<string, unknown>, context
   let tier: Tier = capability.tier
   const escalations: EscalationTrigger[] = []
   for (const rule of capability.tier_escalation) {
-    if (!triggerMatches(rule.trigger, args, context)) continue
+    if (!ruleMatches(rule, args, context)) continue
     escalations.push(rule.trigger)
     if (rule.raise_to > tier) tier = rule.raise_to
   }

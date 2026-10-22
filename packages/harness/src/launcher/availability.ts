@@ -51,7 +51,15 @@ export function createLauncherInvoker(launcher: Launcher & Availability, inner?:
       return launcher.callTool(call.capabilityId, call.args, {
         dryRun: call.dryRun,
         ...(call.idempotencyKey !== null ? { idempotencyKey: call.idempotencyKey } : {}),
+        grant: call.grant,
       })
+    },
+    argKeys(capabilityId) {
+      // The legacy bridge writes only what the tool's schema declares; a strict schema refuses the rest.
+      const listed = launcher.contracts().find((item) => item.capability.id === capabilityId)
+      const properties = (listed?.inputSchema as { properties?: unknown } | undefined)?.properties
+      if (typeof properties !== 'object' || properties === null) return listed ? new Set<string>() : undefined
+      return new Set(Object.keys(properties))
     },
   }
 }
