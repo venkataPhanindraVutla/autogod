@@ -1,0 +1,11 @@
+{
+  "id": "soft",
+  "label": "Soft",
+  "base_voice": "ballad",
+  "style_instructions": "Speak gently, calmly and quietly, in a reassuring tone.",
+  "pace": "slow",
+  "energy": "low",
+  "text_style": { "tone": "gentle and reassuring", "brevity": "brief", "emoji": "none" },
+  "contexts": ["night"],
+  "neutral_for_confirmations": true
+}

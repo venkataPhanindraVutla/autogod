@@ -1,0 +1,11 @@
+{
+  "id": "custom",
+  "label": "Custom",
+  "base_voice": "alloy",
+  "style_instructions": "Speak in a clear, neutral voice.",
+  "pace": "medium",
+  "energy": "medium",
+  "text_style": { "tone": "as described by the user", "brevity": "normal", "emoji": "none" },
+  "contexts": ["casual"],
+  "neutral_for_confirmations": true
+}
