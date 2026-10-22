@@ -4,7 +4,7 @@ import path from 'node:path'
 import { CapabilitySchema, ToolResultSchema, type Capability, type ToolResult } from '@omnis/capability-spec'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openCheckpointStore, type TaskGraph, type ToolCall, type ToolInvoker } from '../executor/index.js'
-import type { ModelGateway } from '../gateway/index.js'
+import { TransportError, type ModelGateway } from '../gateway/index.js'
 import { callMethod, RpcError, rpcCall, startOmnisd, subscribeTasks, type Omnisd, type TaskEvent } from '../ipc/index.js'
 import { openLedger, type Ledger } from '../ledger/index.js'
 import { RecipeError, type Recipes, type RecipeReplay } from '../recipes/index.js'
@@ -84,7 +84,9 @@ function gatewayFor(script: Script, calls: string[]): ModelGateway {
       calls.push(alias)
       const queue = alias === 'fast' ? script.fast : script.reason
       if (queue.length === 0) throw new Error(`no scripted ${alias} output`)
-      return { alias: alias as 'fast', model: alias, output: queue.shift(), usage: { inputTokens: 0, outputTokens: 0 }, store: false }
+      const next = queue.shift()
+      if (next instanceof Error) throw next
+      return { alias: alias as 'fast', model: alias, output: next, usage: { inputTokens: 0, outputTokens: 0 }, store: false }
     },
   }
 }
@@ -535,6 +537,13 @@ describe('T-020 recipes in the runtime', () => {
     } finally {
       rec.close()
     }
+  })
+
+  it('T-027: a transport failure surfaces its fixed message, not the generic one', async () => {
+    const b = await boot({ script: { fast: [new TransportError('model transport status 400', false)] } })
+    await b.submit('hi')
+    await until(() => b.ofType('task.failed').length === 1)
+    expect(b.ofType('task.failed')[0]).toMatchObject({ payload: { reason: 'model transport status 400' } })
   })
 
   it('T-023a: a recipe id that cannot run fails the task visibly instead of planning from the request text', async () => {

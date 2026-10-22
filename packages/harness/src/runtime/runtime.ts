@@ -11,7 +11,7 @@
  */
 import { ToolResultSchema, type Capability, type Rung, type Tier, type ToolResult } from '@omnis/capability-spec'
 import { createId, createLogger, redact, type Logger } from '@omnis/shared'
-import { BudgetExceededError, GatewayError, type ModelGateway } from '../gateway/index.js'
+import { BudgetExceededError, GatewayError, TransportError, type ModelGateway } from '../gateway/index.js'
 import { createManager, createSpecialist, SPECIALIST_IDS, specialistOwns, AgentError, type Manager, type Specialist, type SpecialistId } from '../agents/index.js'
 import { ExecutorError, parseGraph, probeGraph, runGraph, type NodeProbe, type ReplanHook, type TierFloor, type Approval, type CheckpointStore, type PendingConfirmation, type RunResult, type StoredNode, type TaskGraph, type ToolCall, type ToolInvoker } from '../executor/index.js'
 import { RpcFailure, TaskEventSchema, TERMINAL_TASK_STATES, CAPS, type TaskAck, type TaskConfirmParams, type TaskEvent, type TaskState, type TaskStatusResult, type TaskSubmitParams, type TaskSummary, type PendingConfirmationView } from '../ipc/index.js'
@@ -88,7 +88,7 @@ interface NodeView {
   note?: string
 }
 
-const KNOWN_ERRORS = [RecipeError, PlannerError, RouterError, AgentError, GatewayError, BudgetExceededError, RetrieverError, ExecutorError, PolicyError]
+const KNOWN_ERRORS = [RecipeError, PlannerError, RouterError, AgentError, GatewayError, TransportError, BudgetExceededError, RetrieverError, ExecutorError, PolicyError]
 
 /**
  * A specialist fails hard on a tool outside its domain (no silent drop), so the

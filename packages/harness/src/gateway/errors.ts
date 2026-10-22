@@ -12,11 +12,12 @@ export class BudgetExceededError extends Error {
  * E_UNSUPPORTED: the alias is not one of the six config aliases, or the
  * provider response omitted usage. No model name is substituted.
  * E_TIMEOUT: the caller aborted the call.
+ * E_DENIED: the model refused the request.
  */
 export class GatewayError extends Error {
-  readonly code: 'E_UNSUPPORTED' | 'E_TIMEOUT'
+  readonly code: 'E_UNSUPPORTED' | 'E_TIMEOUT' | 'E_DENIED'
 
-  constructor(code: 'E_UNSUPPORTED' | 'E_TIMEOUT', explanation: string) {
+  constructor(code: 'E_UNSUPPORTED' | 'E_TIMEOUT' | 'E_DENIED',explanation: string) {
     super(explanation)
     this.name = 'GatewayError'
     this.code = code
