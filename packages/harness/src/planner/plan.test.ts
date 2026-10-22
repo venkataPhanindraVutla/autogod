@@ -223,6 +223,16 @@ describe('T-008 intent router and planner', () => {
     expect(JSON.stringify(fake.calls[0]?.input)).toContain('Postconditions are only for state-changing steps')
   })
 
+  it('an empty rollback string is read as no rollback (seen live)', async () => {
+    const read = cap({ id: 'native.power.battery', tier: 0 })
+    const fake = gatewayOf(() => ({
+      nodes: [{ id: 'read_battery', capability_id: 'native.power.battery', args: {}, depends_on: [], rung_preference: 'T0', rollback: '' }],
+    }))
+    const graph = await planGraph({ intent: 'what is my battery level', capabilities: [read] }, fake.gateway)
+    expect(graph.nodes[0]?.capability.id).toBe('native.power.battery')
+    expect(graph.nodes[0]).not.toHaveProperty('rollback')
+  })
+
   it('invalid graph rejected by schema', async () => {
     const files = cap({ id: 'files.search.query', tier: 0 })
     const empty = gatewayOf(() => ({ nodes: [] }))

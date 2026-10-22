@@ -79,7 +79,8 @@ const ModelNodeSchema = z.object({
   rung_preference: RungSchema.optional(),
   precondition: CheckSchema.optional(),
   postcondition: CheckSchema.optional(),
-  rollback: z.string().min(1).optional(),
+  // Models without strict schemas send "" for "no rollback"; that means absent, not an invalid plan.
+  rollback: z.preprocess((value) => (value === '' ? undefined : value), z.string().min(1).optional()),
 })
 type ModelNode = z.infer<typeof ModelNodeSchema>
 
