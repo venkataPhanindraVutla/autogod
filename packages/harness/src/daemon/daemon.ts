@@ -2,6 +2,7 @@ import { createLogger, type Logger } from '@omnis/shared'
 import type { ToolInvoker } from '../executor/index.js'
 import { startOmnisd, type Omnisd } from '../ipc/index.js'
 import type { ModelGateway } from '../gateway/index.js'
+import { createVoiceService, type VoiceService, type VoiceServiceOptions } from '../voice/index.js'
 import type { Ledger } from '../ledger/index.js'
 import type { CheckpointStore } from '../executor/index.js'
 import { createRecipes } from '../recipes/index.js'
@@ -38,6 +39,8 @@ export interface DaemonOptions {
     now?: TaskRuntimeOptions['now']
     backoffMs?: number
     cancelGraceMs?: number
+    /** T-301. Present means `voice.session` and `voice.tool_call` are served and task events are narrated. */
+    voice?: Pick<VoiceServiceOptions, 'glossary' | 'availableVoices' | 'catalog'>
   }
   log?: Logger
 }
@@ -73,6 +76,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   const invoker = createLauncherInvoker(launcher, options.runtime?.invoker)
   const retriever = withAvailability(options.retriever, launcher)
   let omnisd: Omnisd | undefined
+  let voice: VoiceService | undefined
   const rt = options.runtime
   const ownRecipes = rt && !rt.recipes && rt.recipesDir ? createRecipes({ dir: rt.recipesDir, gateway: rt.gateway, listCapabilities: () => launcher.contracts(), log }) : undefined
   const runtime = rt
@@ -90,11 +94,17 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
         backoffMs: rt.backoffMs,
         cancelGraceMs: rt.cancelGraceMs,
         log,
-        emit: (event) => omnisd?.emit(event),
+        emit: (event) => {
+          omnisd?.emit(event)
+          voice?.handleEvent(event)
+        },
       })
     : undefined
+  if (rt?.voice && runtime) {
+    voice = createVoiceService({ ...rt.voice, gateway: rt.gateway, runtime, emit: (event) => omnisd?.emit(event) })
+  }
   try {
-    omnisd = await startOmnisd({ socketPath: options.socketPath, methods: runtime ? createTaskHandlers(runtime) : undefined })
+    omnisd = await startOmnisd({ socketPath: options.socketPath, methods: runtime ? { ...createTaskHandlers(runtime), ...voice?.handlers } : undefined })
   } catch (error) {
     await launcher.stop()
     throw error

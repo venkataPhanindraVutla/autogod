@@ -7,24 +7,21 @@
  * is an invalid-params error instead of an ignored one (AGENTS.md rule 7).
  */
 import { z } from 'zod'
+import {
+  VoiceSessionParamsSchema,
+  VoiceSessionResultSchema,
+  VoiceToolCallParamsSchema,
+  VoiceToolCallResultSchema,
+} from './voice.js'
+import { TASK_STATES, TaskIdSchema, TaskStateSchema } from './task-base.js'
+import type { TaskState } from './task-base.js'
+
+export { TASK_STATES, TaskIdSchema, TaskStateSchema }
+export type { TaskState }
 
 export const TASK_SOURCES = ['text', 'voice', 'schedule', 'event'] as const
 export const TaskSourceSchema = z.enum(TASK_SOURCES)
 export type TaskSource = z.infer<typeof TaskSourceSchema>
-
-export const TASK_STATES = [
-  'planning',
-  'needs_input',
-  'needs_confirmation',
-  'running',
-  'waiting_human',
-  'succeeded',
-  'failed',
-  'aborted',
-  'refused',
-] as const
-export const TaskStateSchema = z.enum(TASK_STATES)
-export type TaskState = z.infer<typeof TaskStateSchema>
 
 export const TERMINAL_TASK_STATES: readonly TaskState[] = ['succeeded', 'failed', 'aborted', 'refused']
 
@@ -41,7 +38,6 @@ export const CAPS = {
   nodes: 200,
 } as const
 
-export const TaskIdSchema = z.string().min(1).max(100)
 export const NodeIdSchema = z.string().min(1).max(200)
 
 const ContextSchema = z
@@ -167,6 +163,8 @@ export const IPC_METHODS = {
   'task.save_recipe': { params: TaskSaveRecipeParamsSchema, result: TaskSaveRecipeResultSchema },
   'task.status': { params: TaskStatusParamsSchema, result: TaskStatusResultSchema },
   'task.list': { params: TaskListParamsSchema, result: TaskListResultSchema },
+  'voice.session': { params: VoiceSessionParamsSchema, result: VoiceSessionResultSchema },
+  'voice.tool_call': { params: VoiceToolCallParamsSchema, result: VoiceToolCallResultSchema },
 } as const
 
 export type IpcMethodName = keyof typeof IPC_METHODS

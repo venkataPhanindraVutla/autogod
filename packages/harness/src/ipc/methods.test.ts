@@ -3,7 +3,7 @@ import { IPC_METHODS, TaskConfirmParamsSchema, TaskEventSchema, TaskSubmitParams
 
 describe('T-020 ipc schemas', () => {
   it('every task method has a strict params schema', () => {
-    expect(Object.keys(IPC_METHODS).sort()).toEqual(['task.answer', 'task.cancel', 'task.confirm', 'task.list', 'task.reject', 'task.resume_human', 'task.save_recipe', 'task.status', 'task.submit'])
+    expect(Object.keys(IPC_METHODS).sort()).toEqual(['task.answer', 'task.cancel', 'task.confirm', 'task.list', 'task.reject', 'task.resume_human', 'task.save_recipe', 'task.status', 'task.submit', 'voice.session', 'voice.tool_call'])
     expect(TaskSubmitParamsSchema.safeParse({ text: 'x', source: 'text', persona: 'p' }).success).toBe(false)
     expect(TaskSubmitParamsSchema.safeParse({ text: 'x', source: 'carrier-pigeon' }).success).toBe(false)
     expect(TaskConfirmParamsSchema.safeParse({ task_id: 't', node_ids: ['a', 'a'], method: 'click' }).success).toBe(false)
