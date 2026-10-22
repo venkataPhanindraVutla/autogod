@@ -1,4 +1,5 @@
 export { tapLogs } from './log.js'
+export { executePermissions } from './permissions.js'
 export {
   crudTools,
   filesCrud,

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { chmod, copyFile, cp, lstat, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { createId } from '@omnis/shared'
-import { currentPlatform } from '@omnis/shared/platform'
+import { currentPlatform, type PlatformOs } from '@omnis/shared/platform'
 
 const UF_HIDDEN = 0x8000
 
@@ -38,18 +38,41 @@ export function parseMode(text: string): number {
 
 function exec(command: string, args: readonly string[], signal: AbortSignal | undefined): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(command, args, { signal, timeout: 5_000, encoding: 'utf8' }, (error, stdout) => {
+    execFile(command, args, { signal, timeout: 5_000, encoding: 'utf8', windowsHide: true }, (error, stdout) => {
       if (error) reject(error)
       else resolve(stdout)
     })
   })
 }
 
-export async function readHidden(file: string, signal: AbortSignal | undefined): Promise<boolean | null> {
-  const os = currentPlatform().os
+/** Test seams for the hidden flag: the OS to behave as and the command runner. */
+export interface HiddenDeps {
+  os?: PlatformOs
+  exec?: (command: string, args: readonly string[], signal: AbortSignal | undefined) => Promise<string>
+}
+
+/**
+ * `attrib <file>` prints the attribute letters (A, S, H, R, I...) in a column before the path.
+ * Everything from the first drive or UNC path onwards is the path, so a name containing " H " cannot read as a flag.
+ */
+export function parseAttribHidden(output: string): boolean | null {
+  const line = output.split(/\r?\n/).find((entry) => entry.trim() !== '')
+  if (line === undefined) return null
+  const start = line.search(/[A-Za-z]:[\\/]|\\\\/)
+  if (start < 0) return null
+  const letters = line.slice(0, start).trim().split(/\s+/).filter((token) => token !== '')
+  // Adjacent attributes share a column group (`SH`), so a token can hold several letters.
+  if (letters.some((token) => !/^[A-Z]+$/.test(token))) return null
+  return letters.some((token) => token.includes('H'))
+}
+
+export async function readHidden(file: string, signal: AbortSignal | undefined, deps: HiddenDeps = {}): Promise<boolean | null> {
+  const os = deps.os ?? currentPlatform().os
+  const run = deps.exec ?? exec
+  if (os === 'win32') return parseAttribHidden(await run('attrib', [file], signal))
   if (os === 'linux') return path.basename(file).startsWith('.')
   if (os !== 'darwin') return null
-  const stdout = await exec('stat', ['-f', '%f', file], signal)
+  const stdout = await run('stat', ['-f', '%f', file], signal)
   const flags = Number.parseInt(stdout.trim(), 10)
   if (!Number.isFinite(flags)) return null
   return (flags & UF_HIDDEN) !== 0
@@ -60,8 +83,14 @@ export async function readHidden(file: string, signal: AbortSignal | undefined):
  * place. Linux has no flag: hidden means a leading dot, so the file is renamed, and refuses to
  * replace a file that already has the target name.
  */
-export async function writeHidden(file: string, hidden: boolean, signal: AbortSignal | undefined): Promise<string> {
-  const os = currentPlatform().os
+export async function writeHidden(file: string, hidden: boolean, signal: AbortSignal | undefined, deps: HiddenDeps = {}): Promise<string> {
+  const os = deps.os ?? currentPlatform().os
+  const run = deps.exec ?? exec
+  // Windows keeps a hidden flag in the file attributes: `attrib` flips it in place, like chflags on macOS.
+  if (os === 'win32') {
+    await run('attrib', [hidden ? '+h' : '-h', file], signal)
+    return file
+  }
   if (os === 'linux') {
     const base = path.basename(file)
     if (base.startsWith('.') === hidden) return file
@@ -87,7 +116,7 @@ export async function writeHidden(file: string, hidden: boolean, signal: AbortSi
     ;(error as { code?: string }).code = 'ENOTSUP'
     throw error
   }
-  await exec('chflags', [hidden ? 'hidden' : 'nohidden', file], signal)
+  await run('chflags', [hidden ? 'hidden' : 'nohidden', file], signal)
   return file
 }
 

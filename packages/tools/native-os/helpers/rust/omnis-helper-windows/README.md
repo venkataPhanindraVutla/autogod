@@ -10,6 +10,7 @@
 - `src/netlogic.rs`: the temporary WLAN profile and the Native Wifi to wire-vocabulary mappings.
 - `src/sys/*.rs`: the live Windows code, `#[cfg(windows)]` only, deliberately thin.
 - `src/unavailable.rs`: the backends of a host that is not Windows (every live read answers `E_UNSUPPORTED`). This is what lets fixtures and the wire loop be tested on macOS and Linux.
+- `src/search.rs`, `src/envuser.rs`, `src/screen.rs`, `src/media.rs` (T-401): one group each, with its own backend trait, validation, read-back and shapes; the live code is `src/sys/{search,envuser,screen,media}.rs`. `src/extras.rs` holds these backends (and the "not Windows" ones) apart from `Host`, and `build_dispatcher_with` takes them, so a group is added without changing `Host`.
 - `src/pty.rs`: `--pty` argument parsing and the first-line framing everywhere; the ConPTY bridge on Windows.
 
 ## Build
@@ -58,12 +59,16 @@ Grade: **A** a documented API, **B** works on common setups or depends on hardwa
 | utilities | `utilities.calendar.*` | none: `E_UNSUPPORTED` | n/a |
 | keychain | `keychain.get\|set\|delete\|exists` | Credential Manager (`CredReadW`, `CredWriteW`, `CredDeleteW`), generic credentials, target `<service>:<account>`, persisted locally. The `omnis.` namespace guard runs before any call. A secret over 2560 bytes (Windows' limit) is refused. | A, compile-checked |
 | permissions | `permissions.probe\|require` | accessibility, screen recording, automation: `not_applicable`. Microphone: the `CapabilityAccessManager` consent store (`Deny` in either hive is denied, `Allow` in the user hive is granted, else not determined). | A, compile-checked |
-| process | `proc.list` | Toolhelp snapshot plus per-process times, memory, image path and ownership; `uid` is null, `state` is `R`, `cmdline` is the image path, `cpu_ticks` is in 1/100 s | A, compile-checked |
+| process | `proc.list` | Toolhelp snapshot plus per-process times, memory, image path and ownership; `uid` is null, `state` is `R`, `cmdline` is the image path, `cpu_ticks` is in 1/100 s, and `owned` says whether the process runs under this user's account (the ownership test the dev tools use in place of a uid) | A, compile-checked |
 | process | `proc.listeners` | `GetExtendedTcpTable` (IPv4 and IPv6 listeners) with the owner's image name | A, compile-checked |
 | process | `proc.kill_tree` | children first through `TerminateProcess`; refuses pids 0 to 4, the helper and its parents, and a tree with any process not owned by this user. `TERM` and `KILL` both end the process; `INT` and `HUP` are `E_UNSUPPORTED`. | A, compile-checked |
+| search | `search.query` (T-401) | `Windows.Storage.Search` deep file query over the indexer (`OnlyUseIndexer`), filtered by AQS for extension and size. Replies `files` (paths only) and `truncated`; the caller stats and filters. A folder outside the index answers empty. | B, compile-checked |
+| env | `env.user.read\|write` (T-401) | `HKCU\Environment`, `REG_SZ` and `REG_EXPAND_SZ` only (other types are `other`, never overwritten). A write reads back (`E_PARTIAL` on mismatch), then broadcasts `WM_SETTINGCHANGE`. The reply never echoes a written value. No backup here: `dev.env.set` journals the previous value. | A, compile-checked |
+| screen | `screen.capture` (T-401) | GDI `BitBlt` (`CAPTUREBLT`) for the desktop or a region, `PrintWindow(PW_RENDERFULLCONTENT)` for a window handle from `windows.list`, WinRT `BitmapEncoder` for the PNG, `CF_DIB` for the clipboard. Per-monitor DPI aware. Not Windows.Graphics.Capture: no capture border and no D3D device, but DRM video is black. A minimised window is refused. | B, compile-checked |
+| media | `smtc.state\|smtc.control` (T-401) | System Media Transport Controls sessions (`GlobalSystemMediaTransportControlsSessionManager`): play, pause, next, previous, seek; state, position (extrapolated while playing), title, artist. An app is named by a substring of its AppUserModelID. No volume (SMTC has none). | B, compile-checked |
 | pty | `--pty -- <program> <args...>` | `portable-pty` (ConPTY). stdout line 1 is `{"pty_pid":N}`, then the terminal output (stderr is merged by ConPTY); exit code is the child's, 126 when set-up fails, 127 when the program is not found. | A, compile-checked |
 
-Not implemented, so not advertised: `gui.ax.*`, `gui.vision.*`, `vision.*` (T-401 adapters).
+Not implemented, so not advertised: `gui.ax.*`, `gui.vision.*`, `vision.*` (no Windows adapter in T-401: UI automation and background removal stay `E_UNSUPPORTED`).
 
 ## Fixtures
 
@@ -92,3 +97,7 @@ Run on a Windows 11 machine with a laptop panel, Wi-Fi, Bluetooth, a USB stick, 
 9. permissions: toggle the microphone switch in Settings and confirm the probe follows.
 10. process: `proc.list`, `proc.listeners` with a dev server running, `proc.kill_tree` on that server (and a refusal on `svchost.exe`).
 11. pty: `omnis-native-helper.exe --pty -- bash.exe -c "echo hi"` prints `{"pty_pid":N}` first, then `hi`, and exits 0; a missing program exits 127.
+12. search (T-401): `search.query` with `root` your Documents folder and `extension` `md` returns indexed files and `truncated: false`; a folder outside the index (a fresh `C:\\scratch`) returns `[]`; stop the `WSearch` service and expect `E_UNSUPPORTED` naming Windows Search.
+13. env (T-401): `env.user.write` `FOO=bar`, open a new terminal and see `FOO`; `env.user.read` `Path` shows the expandable value; delete `FOO`; confirm a `dword` value you add by hand is `other` and a write over it is `E_UNSUPPORTED`.
+14. screen (T-401): `screen.capture` full to a `.png` in a temp folder (open it: all monitors), a region, a window handle from `windows.list` (also while another window covers it), a minimised window (`E_UNSUPPORTED`), the clipboard (paste into Paint); on a 150 percent display scaling the pixels are not blurred or cut.
+15. media (T-401): with Spotify (or Media Player) playing, `smtc.state` shows title and a moving position; `pause`, `play`, `seek` 30, `next` each take effect; with no player running the reply says no media session is running.

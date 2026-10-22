@@ -45,6 +45,8 @@ Escalation uses the copied contract rules. With no `policy` argument the approve
 
 Logs go through `createLogger` and carry the error code, tier, and trigger names. The command text, stdout, and stderr are not logged.
 
+**Windows (T-401).** The shell is Git for Windows' `bash.exe` (`%ProgramFiles%\Git\bin\bash.exe`, also `ProgramW6432`, `ProgramFiles(x86)` and `%LOCALAPPDATA%\Programs\Git`, else a `bash.exe` on PATH that is not the WSL launcher in System32 or WindowsApps), started as `bash.exe --noprofile --norc -c <command>` through the helper's ConPTY `--pty`, so the parsed bash policy is what runs. The first stdout line of the helper is `{"pty_pid":N}` (there is no fd 3); the rest is terminal output, which is reduced to plain text (control sequences stripped, CRLF to LF), and ConPTY merges stderr into stdout. A timeout ends the helper's tree with `taskkill /T /F`. No Git Bash: `E_UNSUPPORTED` with the install hint (`winget install --id Git.Git -e`). No helper: `E_UNSUPPORTED` naming `OMNIS_NATIVE_HELPER` (there is no python fallback). PowerShell is not run: no policy parser exists for it.
+
 ## Safety checklist
 
 - [x] `dev.shell.run` declares tier 2, `dry_run`, idempotency key `dev.shell.run`, and `undo_handle: null` because a finished shell command has no general undo. Background jobs return `pgid:<pid>`.

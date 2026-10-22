@@ -662,6 +662,9 @@ fn proc_list_filters_and_reports_the_windows_shape() {
     assert_eq!(node.after["processes"][0]["pid"], json!(300));
     assert_eq!(node.after["processes"][0]["uid"], Value::Null);
     assert_eq!(node.after["processes"][0]["state"], json!("R"));
+    assert_eq!(node.after["processes"][0]["owned"], json!(true), "the ownership flag stands in for a uid");
+    let svc = proc_call(&t, "proc.list", &[("name", "svchost")], false);
+    assert_eq!(svc.after["processes"][0]["owned"], json!(false));
     let kids = proc_call(&t, "proc.list", &[("ppid", "300")], false);
     assert_eq!(kids.after["processes"].as_array().unwrap().len(), 1);
     assert_eq!(explanation(&proc_call(&t, "proc.list", &[("pid", "0")], false)), "arguments do not match the schema");

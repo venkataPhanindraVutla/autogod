@@ -3,9 +3,10 @@ import { existsSync, statSync } from 'node:fs'
 import type { Readable } from 'node:stream'
 import { ToolResultSchema, type ToolResult } from '@omnis/capability-spec'
 import { createLogger, defineTool, type Logger } from '@omnis/shared'
-import { currentPlatform, helperBinary, killTree, type PlatformOs } from '@omnis/shared/platform'
+import { currentPlatform, helperBinary, killTree, type PlatformInfo, type PlatformOs } from '@omnis/shared/platform'
 import { ShellArgsSchema, shellCapability, type ShellArgs } from './capability.js'
 import { assessCommand } from './decide.js'
+import { findGitBash, GIT_BASH_HINT, parsePtyPidLine, plainTerminalText, windowsShellArgv, WINDOWS_HELPER_HINT } from './windows.js'
 
 const PYTHON = '/usr/bin/python3'
 const ZSH = '/bin/zsh'
@@ -97,15 +98,24 @@ export interface ShellCall {
   python?: string
   /** Test seam: the OS to behave as. Defaults to the running one. */
   os?: PlatformOs
-  /** Test seam: the shell binary. Defaults to /bin/zsh on macOS and bash on Linux. */
+  /** Test seam: the shell binary. Defaults to /bin/zsh on macOS, bash on Linux and Git Bash on Windows. */
   shell?: string
+  /** Test seam: where Windows looks for Git Bash (env, PATH). Defaults to the running machine. */
+  platform?: PlatformInfo
+  /** Test seam: file existence for the Git Bash search. */
+  exists?: (file: string) => boolean
 }
 
 /**
  * The shell and its flags per OS. macOS runs `zsh -f` (no rc files). Linux runs bash with no
- * profile and no rc, so the parsed bash policy is what executes (ADR-0010 §6). Windows waits for T-401.
+ * profile and no rc, so the parsed bash policy is what executes (ADR-0010 §6). Windows runs Git for
+ * Windows' bash.exe the same way; it is null when Git Bash is not installed.
  */
-function shellFor(os: PlatformOs, override: string | undefined): { path: string; argv(command: string): string[] } | null {
+function shellFor(os: PlatformOs, override: string | undefined, call: ShellCall): { path: string; argv(command: string): string[] } | null {
+  if (os === 'win32') {
+    const found = override ?? findGitBash(call.platform ?? currentPlatform(), call.exists)
+    return found ? { path: found, argv: windowsShellArgv } : null
+  }
   if (os === 'darwin') return { path: override ?? ZSH, argv: (command) => ['-f', '-c', command] }
   if (os === 'linux') {
     const found = override ?? ['/bin/bash', '/usr/bin/bash'].find((candidate) => existsSync(candidate)) ?? '/bin/bash'
@@ -260,12 +270,9 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
   }
 
   const os = call.os ?? currentPlatform().os
-  const shell = shellFor(os, call.shell)
+  const shell = shellFor(os, call.shell, call)
   if (!shell) {
-    return finish(
-      rejected('the dev shell is not available on Windows in this build: it needs Git Bash through ConPTY', false, before, 'E_UNSUPPORTED'),
-      true,
-    )
+    return finish(rejected(os === 'win32' ? GIT_BASH_HINT : 'the dev shell is not available on this system', false, before, 'E_UNSUPPORTED'), true)
   }
   if (!existsSync(shell.path)) {
     return finish(rejected(`${shell.path} is not available`, false, before, 'E_UNSUPPORTED'), true)
@@ -277,7 +284,11 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
   if (!useHelper && (os !== 'darwin' || !existsSync(pythonPath))) {
     return finish(
       rejected(
-        os === 'linux'
+        os === 'win32'
+          ? helperPath
+            ? `the PTY helper ${helperPath} does not exist: reinstall Omnis`
+            : WINDOWS_HELPER_HINT
+          : os === 'linux'
           ? helperPath
             ? `the PTY helper ${helperPath} does not exist: reinstall Omnis`
             : 'no PTY bridge is available: set OMNIS_NATIVE_HELPER to the Omnis native helper binary'
@@ -301,13 +312,16 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
     return finish(rejected('cwd is not a directory', false, before, 'E_UNSUPPORTED'), true)
   }
 
+  const windows = os === 'win32'
   const [bridge, bridgeArgs] = useHelper
     ? [helperPath as string, ['--pty', '--', shell.path, ...shell.argv(args.command)]]
     : [pythonPath, ['-c', PTY_BRIDGE, args.command]]
   const child = spawn(bridge, bridgeArgs, {
     cwd: args.cwd,
-    detached: true,
-    stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
+    // Windows has no process groups and no fd 3: the helper prints the shell pid on stdout and the tree is ended with taskkill.
+    detached: !windows,
+    windowsHide: true,
+    stdio: windows ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe', 'pipe'],
     env: process.env,
   })
   const pythonPid = child.pid ?? 0
@@ -331,8 +345,29 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
   }
   call.signal?.addEventListener('abort', onAbort, { once: true })
 
+  // On Windows the first stdout line is the pid report, not output.
+  let pidLineSeen = !windows
+  let prelude = ''
+  let deliverPid: (line: string) => void = () => undefined
+  let failPid: () => void = () => undefined
+  const windowsPid = new Promise<string>((resolve, reject) => {
+    deliverPid = resolve
+    failPid = () => reject(new Error('pty pid closed'))
+  })
+  windowsPid.catch(() => undefined)
   child.stdout?.on('data', (chunk: Buffer) => {
-    const text = chunk.toString('utf8')
+    let text = chunk.toString('utf8')
+    if (!pidLineSeen) {
+      prelude += text
+      const newline = prelude.indexOf('\n')
+      if (newline < 0) return
+      pidLineSeen = true
+      text = prelude.slice(newline + 1)
+      deliverPid(prelude.slice(0, newline))
+      prelude = ''
+      if (text === '') return
+    }
+    if (windows) text = plainTerminalText(text)
     stdout += text
     call.onStream?.({ stream: 'stdout', chunk: text })
   })
@@ -384,11 +419,13 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
       })
     }
     child.on('error', () => {
+      failPid()
       clearTimeout(timer)
       call.signal?.removeEventListener('abort', onAbort)
       resolve(rejected('the PTY bridge could not be started', false, before, 'E_UNSUPPORTED'))
     })
     child.on('exit', (code) => {
+      failPid()
       clearTimeout(timer)
       call.signal?.removeEventListener('abort', onAbort)
       let graceTimer: NodeJS.Timeout | undefined
@@ -406,11 +443,15 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
 
   let pidText = ''
   try {
-    if (!pidStream || typeof (pidStream as Readable).on !== 'function') {
-      stop()
-      return finish(rejected('the PTY bridge could not be started', false, before, 'E_UNSUPPORTED'), true)
+    if (windows) {
+      pidText = String(parsePtyPidLine(await windowsPid) ?? '')
+    } else {
+      if (!pidStream || typeof (pidStream as Readable).on !== 'function') {
+        stop()
+        return finish(rejected('the PTY bridge could not be started', false, before, 'E_UNSUPPORTED'), true)
+      }
+      pidText = await readLine(pidStream as Readable)
     }
-    pidText = await readLine(pidStream as Readable)
   } catch {
     stop()
     const result = await reap

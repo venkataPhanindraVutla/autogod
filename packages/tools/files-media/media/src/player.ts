@@ -6,6 +6,8 @@ import { createSpawnExecutor } from './executor.js'
 import type { CommandExecutor } from './executor.js'
 import { currentPlatform } from '../../../../shared/src/platform/index.js'
 import type { PlatformOs } from '../../../../shared/src/platform/index.js'
+import type { HelperClient } from './helper-client.js'
+import { createHelperClientFromEnv } from './helper-client.js'
 import { PlayerControlArgsSchema, PlayerStateArgsSchema } from './schema.js'
 import type { Player, PlayerControlArgs } from './schema.js'
 
@@ -81,6 +83,14 @@ export interface PlayerDeps {
   /** Pause between read-back attempts; tests pass a no-op. */
   sleep?: (ms: number) => Promise<void>
   readBackAttempts?: number
+  /** Windows reads and drives SMTC through the native helper. Default: the helper named by OMNIS_NATIVE_HELPER. */
+  helper?: HelperClient
+}
+
+/** The helper client is only built when Windows needs it, so macOS and Linux never read the helper env here. */
+function lazyHelper(deps: PlayerDeps): () => HelperClient {
+  let client: HelperClient | undefined = deps.helper
+  return () => (client ??= createHelperClientFromEnv())
 }
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
@@ -90,14 +100,48 @@ type Drive = (player: Player, verb: string, amount: string, ctx: ToolContext) =>
 /**
  * macOS drives Music and Spotify through AppleScript. Linux speaks MPRIS through `playerctl`:
  * `spotify` addresses that player by name, `music` means whichever MPRIS player is active (there is
- * no Apple Music). Windows has no backend yet (T-401).
+ * no Apple Music). Windows reads SMTC sessions through the native helper (T-401).
  */
-function driverFor(executor: CommandExecutor, os: PlatformOs): Drive {
+function driverFor(executor: CommandExecutor, os: PlatformOs, helper: () => HelperClient): Drive {
   if (os === 'darwin') return (player, verb, amount, ctx) => driveAppleScript(executor, player, verb, amount, ctx)
   if (os === 'linux') return (player, verb, amount, ctx) => driveMpris(executor, player, verb, amount, ctx)
-  return async () => {
-    throw new OmnisError('E_UNSUPPORTED', 'media player control is not available on Windows yet')
+  return (player, verb, amount, ctx) => driveSmtc(helper(), player, verb, amount, ctx)
+}
+
+/**
+ * Windows drives whichever app owns a System Media Transport Controls session, through the native
+ * helper's `smtc.*`. `spotify` picks the session whose app id names Spotify; `music` is the
+ * current session. SMTC has no volume, so a volume change is E_UNSUPPORTED (the audio tools set it).
+ */
+async function driveSmtc(helper: HelperClient, player: Player, verb: string, amount: string, ctx: ToolContext): Promise<PlayerState> {
+  const params: Record<string, unknown> = player === 'spotify' ? { app: 'spotify' } : {}
+  if (verb === 'volume') {
+    throw new OmnisError('E_UNSUPPORTED', 'Windows media sessions have no volume control: set the app volume with the audio tools')
   }
+  if (verb !== 'state') {
+    const control = await helper.call('smtc.control', { ...params, action: verb, ...(verb === 'seek' ? { position_seconds: amount } : {}) }, { dryRun: false, signal: ctx.signal })
+    if (!control.ok) throw smtcFailure(player, control)
+  }
+  const reply = await helper.call('smtc.state', params, { dryRun: false, signal: ctx.signal })
+  if (!reply.ok) throw smtcFailure(player, reply)
+  const after = (reply.after ?? {}) as { state?: unknown; position_seconds?: unknown; title?: unknown; artist?: unknown; duration_seconds?: unknown }
+  const state = after.state === 'playing' || after.state === 'paused' || after.state === 'stopped' ? after.state : null
+  if (state === null) throw new OmnisError('E_UNSUPPORTED', 'the media session returned a state that was not understood')
+  const seconds = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : null)
+  const title = typeof after.title === 'string' ? after.title : ''
+  return {
+    player,
+    state,
+    position_seconds: seconds(after.position_seconds),
+    volume: null,
+    track: title === '' ? null : { name: title, artist: typeof after.artist === 'string' ? after.artist : '', duration_seconds: seconds(after.duration_seconds) },
+  }
+}
+
+function smtcFailure(player: Player, reply: { error?: { code: string; explanation: string } }): OmnisError {
+  const code = reply.error?.code
+  const known = code === 'E_DENIED' || code === 'E_TIMEOUT' || code === 'E_PARTIAL' ? code : 'E_UNSUPPORTED'
+  return new OmnisError(known, reply.error?.explanation ?? `${player === 'spotify' ? 'Spotify' : 'no media player'} did not accept the command`)
 }
 
 const FIELD = '\u001f'
@@ -186,10 +230,10 @@ function parseState(player: Player, output: string): PlayerState {
 
 export function createPlayerStateTool(deps: PlayerDeps = {}) {
   const executor = deps.executor ?? createSpawnExecutor()
-  const drive = driverFor(executor, deps.os ?? currentPlatform().os)
+  const drive = driverFor(executor, deps.os ?? currentPlatform().os, lazyHelper(deps))
   return defineMediaTool({
     id: 'media.player.state',
-    description: 'Read the transport state of Music or Spotify (macOS) or an MPRIS player through playerctl (Linux): playing, position, volume and current track. A player that is not running is E_UNSUPPORTED.',
+    description: 'Read the transport state of Music or Spotify (macOS), an MPRIS player through playerctl (Linux) or a System Media Transport Controls session (Windows): playing, position, volume and current track. A player that is not running is E_UNSUPPORTED.',
     tier: 0,
     rungs: ['T2'],
     mutating: false,
@@ -208,7 +252,7 @@ export function createPlayerStateTool(deps: PlayerDeps = {}) {
 export function createPlayerControlTool(deps: PlayerDeps = {}) {
   const executor = deps.executor ?? createSpawnExecutor()
   const sleep = deps.sleep ?? wait
-  const drive = driverFor(executor, deps.os ?? currentPlatform().os)
+  const drive = driverFor(executor, deps.os ?? currentPlatform().os, lazyHelper(deps))
   const attempts = deps.readBackAttempts ?? 4
   return defineMediaTool({
     id: 'media.player.control',

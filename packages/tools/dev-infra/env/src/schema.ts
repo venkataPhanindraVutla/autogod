@@ -62,6 +62,8 @@ export const SysArgsSchema = z.strictObject({
   manager: z.enum(['homebrew', 'apt', 'dnf', 'winget', 'choco', 'script']),
   packages: z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9@+._-]{0,127}$/)).max(32).optional(),
   script_url: z.string().max(2048).optional(),
+  /** winget only: `user` (default, tier 2) installs for this account; `machine` needs elevation (tier 3). */
+  scope: z.enum(['user', 'machine']).optional(),
   cwd: z.string().min(1),
   roots,
   journal_dir: z.string().min(1).optional(),

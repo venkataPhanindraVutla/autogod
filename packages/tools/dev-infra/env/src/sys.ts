@@ -21,7 +21,8 @@ function unsupportedManager(manager: Manager, os: PlatformOs): string | null {
     if (manager === 'apt' || manager === 'dnf') return null
     return `${manager === 'homebrew' ? 'Homebrew' : manager} is not a system package manager used on Linux: use apt or dnf`
   }
-  return `system package installs are not implemented for ${OS_NAME[os]} yet`
+  if (manager === 'winget') return null
+  return `${manager === 'homebrew' ? 'Homebrew' : manager} is not the Windows system package manager: use winget`
 }
 
 const URL = /^https:\/\/[A-Za-z0-9._~:/#%+=@-]+$/
@@ -37,6 +38,7 @@ export async function executeSys(
   const unsupported = unsupportedManager(args.manager, os)
   if (unsupported) return failed(ctx.dryRun, 'E_UNSUPPORTED', unsupported)
   if (args.manager === 'apt' || args.manager === 'dnf') return privileged(args, args.manager, ctx, runner)
+  if (args.manager === 'winget') return winget(args, ctx, runner)
   if (args.action === 'undo') return undo(args, ctx, runner)
   const packages = args.packages ?? []
   if (packages.length === 0) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'a package name is required')
@@ -135,6 +137,99 @@ async function privileged(args: SysArgs, manager: Privileged, ctx: ToolContext, 
   const opened = await openJournal(journal, 'sys')
   await saveCaptures(opened.directory, [], { manager, packages })
   return applied(summary, { ...summary, exit_code: ran.exitCode }, opened.handle)
+}
+
+/**
+ * winget (ADR-0010 §7, T-401). A user-scope install changes only this account and is tier 2; a
+ * machine-scope one raises a UAC prompt and is tier 3, so it does not run until the caller's policy
+ * allows it. Package ids are matched exactly (`-e --id`), never searched by name. The commands run
+ * through the dev shell (Git Bash), where `winget` resolves through PATH and PATHEXT.
+ */
+function wingetCommand(action: SysArgs['action'], packages: readonly string[], scope: 'user' | 'machine'): string | null {
+  const common = ['--disable-interactivity']
+  const agree = ['--accept-source-agreements']
+  const lines: (string | null)[] = packages.map((id) => {
+    if (action === 'query') return joinArgv(['winget', 'list', '--id', id, '-e', ...agree, ...common])
+    if (action === 'upgrade') return joinArgv(['winget', 'upgrade', '--id', id, '-e', '--silent', '--accept-package-agreements', ...agree, ...common])
+    if (action === 'uninstall') return joinArgv(['winget', 'uninstall', '--id', id, '-e', '--silent', '--scope', scope, ...common])
+    return joinArgv(['winget', 'install', '--id', id, '-e', '--silent', '--accept-package-agreements', ...agree, '--scope', scope, ...common])
+  })
+  return lines.some((line) => line === null) ? null : lines.join(' && ')
+}
+
+async function winget(args: SysArgs, ctx: ToolContext, runner: CommandRunner): Promise<ToolResultBody> {
+  if (args.action === 'undo') return undoWinget(args, ctx, runner)
+  const packages = args.packages ?? []
+  if (packages.length === 0) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'a package name is required')
+  const scope = args.scope ?? 'user'
+  const project = await projectDir(args.roots, args.cwd, args.journal_dir, ctx.dryRun, 2, args.policy, false)
+  if ('result' in project) return project.result
+  const reading = args.action === 'query'
+  const elevated = !reading && scope === 'machine'
+  const tier: Tier = elevated ? 3 : project.tier > 2 ? project.tier : 2
+  const summary: Record<string, unknown> = { tier, manager: 'winget', action: args.action, packages, scope: reading ? undefined : scope, elevation: elevated ? 'uac' : 'none' }
+  const denied = confirmTier(
+    ctx.dryRun,
+    2,
+    tier,
+    args.policy,
+    !elevated && tier > 2 ? ['path_outside_root'] : [],
+    summary,
+    elevated ? 'a machine-scope install needs elevation and is tier 3: it was not confirmed' : 'command policy refused path_outside_root',
+  )
+  if (denied) return denied
+  if (!ctx.dryRun && args.action === 'install' && !args.journal_dir) {
+    return failed(false, 'E_UNSUPPORTED', 'a mutation needs a journal directory')
+  }
+  const command = wingetCommand(args.action, packages, scope)
+  if (!command) return failed(ctx.dryRun, 'E_DENIED', 'the value is not a single literal')
+  const ran = await runPlanned(
+    { command, cwd: project.cwd, timeout_ms: args.timeout_ms, roots: args.roots, baseTier: 2, tier, policy: args.policy, summary },
+    ctx,
+    runner,
+  )
+  if (ran.status === 'done') return ran.result
+  if (reading) return finished(false, summary, { ...summary, found: ran.exitCode === 0 }, 'a read has nothing to undo')
+  const bad = nonZero(ran.exitCode, ran.conflict, summary)
+  if (bad) return bad
+  if (args.action !== 'install') {
+    return finished(false, summary, { ...summary, exit_code: ran.exitCode }, 'winget keeps no restore snapshot for an upgrade or a removal')
+  }
+  const journal = await resolveInside(args.roots, args.journal_dir ?? '')
+  if (!journal || !args.journal_dir) return failed(false, 'E_UNSUPPORTED', 'a mutation needs a journal directory')
+  const opened = await openJournal(journal, 'sys')
+  await saveCaptures(opened.directory, [], { manager: 'winget', packages, scope })
+  return applied(summary, { ...summary, exit_code: ran.exitCode }, opened.handle)
+}
+
+async function undoWinget(args: SysArgs, ctx: ToolContext, runner: CommandRunner): Promise<ToolResultBody> {
+  if (!args.undo_handle) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'an undo handle is required')
+  const id = handleId('sys', args.undo_handle)
+  if (!id) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'the undo handle is not from dev.sys.install')
+  const project = await projectDir(args.roots, args.cwd, args.journal_dir, ctx.dryRun, 2, args.policy, true)
+  if ('result' in project || !project.journal) {
+    return 'result' in project ? project.result : failed(ctx.dryRun, 'E_UNSUPPORTED', 'a mutation needs a journal directory')
+  }
+  const snapshot = await readSnapshot(path.join(project.journal, id))
+  if (!snapshot?.plan || snapshot.plan.manager !== 'winget' || snapshot.plan.packages.length === 0) {
+    return failed(ctx.dryRun, 'E_UNSUPPORTED', 'the undo handle does not match a journal snapshot')
+  }
+  const scope = snapshot.plan.scope === 'machine' ? 'machine' : 'user'
+  const tier: Tier = scope === 'machine' ? 3 : 2
+  const summary = { tier, manager: 'winget', action: 'uninstall', packages: snapshot.plan.packages, scope, elevation: scope === 'machine' ? 'uac' : 'none' }
+  const denied = confirmTier(ctx.dryRun, 2, tier, args.policy, [], summary, 'removing a machine-scope package needs elevation and is tier 3: it was not confirmed')
+  if (denied) return denied
+  const command = wingetCommand('uninstall', snapshot.plan.packages, scope)
+  if (!command) return failed(ctx.dryRun, 'E_DENIED', 'the value is not a single literal')
+  const ran = await runPlanned(
+    { command, cwd: project.cwd, timeout_ms: args.timeout_ms, roots: args.roots, baseTier: 2, tier, policy: args.policy, summary },
+    ctx,
+    runner,
+  )
+  if (ran.status === 'done') return ran.result
+  const bad = nonZero(ran.exitCode, ran.conflict, summary)
+  if (bad) return bad
+  return finished(false, summary, { ...summary, exit_code: ran.exitCode }, 'the system package undo already ran')
 }
 
 async function undoPrivileged(args: SysArgs, ctx: ToolContext, runner: CommandRunner): Promise<ToolResultBody> {

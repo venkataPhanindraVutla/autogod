@@ -21,9 +21,13 @@ pub mod audio;
 pub mod connectivity;
 pub mod cred;
 pub mod display;
+pub mod envuser;
+pub mod media;
 pub mod power;
 pub mod privacy;
 pub mod procs;
+pub mod screen;
+pub mod search;
 pub mod shell;
 pub mod util;
 
@@ -75,6 +79,16 @@ pub fn process_name(pid: u32) -> Option<String> {
         let mut size = path.len() as u32;
         QueryFullProcessImageNameW(process.0, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut size).ok()?;
         Some(crate::winapps::stem(&from_wide(&path)))
+    }
+}
+
+/// The live backends of the T-401 groups (search, user environment, screen capture, media sessions).
+pub fn extras() -> crate::extras::Extras {
+    crate::extras::Extras {
+        search: Arc::new(search::WindowsSearch),
+        env_user: Arc::new(envuser::UserEnvironment),
+        screen: Arc::new(screen::GdiScreen),
+        media: Arc::new(media::Smtc),
     }
 }
 

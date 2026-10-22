@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createId } from '@omnis/shared'
 import { z } from 'zod'
-import { chmod, commitRenames, removeCreated, removeEmptyDir, restoreBackup, writeHidden } from './fs-ops.js'
+import { chmod, commitRenames, removeCreated, removeEmptyDir, restoreBackup, writeHidden, type HiddenDeps } from './fs-ops.js'
 import { contained, resolveInside } from './paths.js'
 
 const HANDLE = /^undo_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
@@ -90,6 +90,7 @@ export async function restoreJournal(
   journal: Journal,
   roots: readonly string[],
   signal: AbortSignal | undefined,
+  hidden?: HiddenDeps,
 ): Promise<void> {
   if (signal?.aborted) {
     const error = new Error('aborted')
@@ -126,7 +127,7 @@ export async function restoreJournal(
     } else if (item.op === 'mode') {
       const target = await confineItemPath(roots, item.path, 'follow')
       await chmod(target, item.mode)
-      if (item.hidden !== null) await writeHidden(target, item.hidden, signal)
+      if (item.hidden !== null) await writeHidden(target, item.hidden, signal, hidden)
     }
     pending.pop()
     if (pending.length === 0) await markConsumed(journalDir, journal, roots)

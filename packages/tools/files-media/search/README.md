@@ -4,6 +4,8 @@
 
 **Linux listing (T-411):** `plocate`, then `locate`, then `fd` (`fdfind` on Debian), then `rg --files`, all NUL separated and run with an argv. An index answer that is empty or failed is checked by a walk when one is installed; a walk's answer is final. Size and dates come from `stat`. `author` is `E_UNSUPPORTED` on Linux (no author metadata). None of the four installed: `E_UNSUPPORTED` naming what to install.
 
+**Windows listing (T-401):** Everything's `es.exe` (`-n <limit> /a-d "<root>\"`), then Windows Search through the helper's `search.query`, then `rg --files`, with the same "empty or failed index is checked by a walk" rule as Linux. Paths compare case-insensitively with either separator. Size and dates come from `stat`; `author` is `E_UNSUPPORTED` on Windows. More than 50 000 files from an index is `E_PARTIAL`. None of the three available: `E_UNSUPPORTED` naming what to install.
+
 **Owning tasks:** T-110
 
 **Capability:** `files.search.query` · tier 0 · rung T0 · read-only.

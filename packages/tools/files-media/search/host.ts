@@ -7,9 +7,18 @@ import { fileExtension, type ListedFile } from './filters.js'
 import { OUTSIDE_GRANT, isInsideAny, resolveGrantedRoots } from './grants.js'
 import { parseRipgrep, ripgrepArgs, type ContentHit } from './ripgrep.js'
 import type { FilesSearchArgs } from './schema.js'
-import { currentPlatform, type PlatformOs } from '../../../shared/src/platform/index.js'
+import { currentPlatform, type HelperCall, type PlatformOs } from '../../../shared/src/platform/index.js'
 import { LINUX_LIST_ORDER, locateArgs, parseNulPaths, unsupportedLinuxFilter, walkCommand } from './locate.js'
 import { mdfindArgs, parseMdfind } from './spotlight.js'
+import {
+  everythingArgs,
+  helperSearchParams,
+  NO_WINDOWS_LIST_TOOL,
+  parseWindowsPaths,
+  unsupportedWindowsFilter,
+  WINDOWS_LIST_LIMIT,
+  WINDOWS_LIST_ORDER,
+} from './windows.js'
 import type { ErrorCode } from './deps.js'
 
 export type { ContentHit } from './ripgrep.js'
@@ -405,21 +414,70 @@ const listOnLinux: Lister = async (root, args, runner, signal) => {
   return { ok: false, error: { code: 'E_UNSUPPORTED', explanation: NO_LIST_TOOL } }
 }
 
-function listerFor(os: PlatformOs): Lister {
+/**
+ * Windows: Everything's `es.exe`, then Windows Search through the helper, then `rg --files`. An
+ * index answer that is empty or failed is checked by a walk when ripgrep is installed (an index can
+ * be stale, off, or not cover the folder); a walk's answer is final. A source that is not there is
+ * skipped; one that answers with more than the limit makes the whole call `E_PARTIAL`.
+ */
+function listOnWindows(helper: HelperCall | undefined): Lister {
+  return async (root, args, runner, signal) => {
+    const unsupported = unsupportedWindowsFilter(args)
+    if (unsupported) return { ok: false, error: { code: 'E_UNSUPPORTED', explanation: unsupported } }
+    let indexAnsweredEmpty = false
+    const named = (paths: string[]): HostValue<Candidate[]> => {
+      if (paths.length > WINDOWS_LIST_LIMIT) return { ok: false, error: { code: 'E_PARTIAL', explanation: OUTPUT_TOO_BIG } }
+      return { ok: true, value: paths.map((file) => ({ path: file, authors: [] })) }
+    }
+    for (const tool of WINDOWS_LIST_ORDER) {
+      if (tool === 'helper') {
+        if (!helper) continue
+        const reply = await helper('search.query', helperSearchParams(root, args), signal)
+        if (!reply.ok) {
+          if (reply.failure.code === 'E_TIMEOUT') return { ok: false, error: { code: 'E_TIMEOUT', explanation: TIMED_OUT } }
+          if (reply.failure.code === 'E_DENIED') return { ok: false, error: { code: 'E_DENIED', explanation: READ_DENIED } }
+          continue
+        }
+        const after = reply.after as { files?: unknown; truncated?: unknown } | null
+        const files = Array.isArray(after?.files) ? (after.files as unknown[]).filter((entry): entry is string => typeof entry === 'string') : []
+        if (after?.truncated === true) return { ok: false, error: { code: 'E_PARTIAL', explanation: OUTPUT_TOO_BIG } }
+        const paths = parseWindowsPaths(files.join('\n'), root)
+        if (paths.length > 0) return named(paths)
+        indexAnsweredEmpty = true
+        continue
+      }
+      const command = tool === 'es' ? { bin: 'es.exe', args: everythingArgs(root) } : walkCommand('rg', root)
+      const result = await runner.run(command.bin, command.args, signal)
+      if (result.timedOut) return { ok: false, error: { code: 'E_TIMEOUT', explanation: TIMED_OUT } }
+      if (result.truncated) return { ok: false, error: { code: 'E_PARTIAL', explanation: OUTPUT_TOO_BIG } }
+      if (result.missing) continue
+      if (result.denied) return { ok: false, error: { code: 'E_DENIED', explanation: READ_DENIED } }
+      const paths = result.code === 0 ? parseWindowsPaths(result.stdout, root) : []
+      if (tool === 'es') {
+        // Everything answers 0 with results; a stopped service or a missing IPC window is a non-zero exit.
+        if (paths.length > 0) return named(paths)
+        indexAnsweredEmpty ||= result.code === 0
+        continue
+      }
+      if (result.code === 0 || result.code === 1) return named(paths)
+    }
+    if (indexAnsweredEmpty) return { ok: true, value: [] }
+    return { ok: false, error: { code: 'E_UNSUPPORTED', explanation: NO_WINDOWS_LIST_TOOL } }
+  }
+}
+
+function listerFor(os: PlatformOs, helper: HelperCall | undefined): Lister {
   if (os === 'darwin') return listWithSpotlight
   if (os === 'linux') return listOnLinux
-  return async () => ({
-    ok: false,
-    error: { code: 'E_UNSUPPORTED', explanation: 'files.search.query has no file index on Windows yet' },
-  })
+  return listOnWindows(helper)
 }
 
 /**
  * Spotlight (macOS) or locate and fd (Linux) for the candidate list, then `rg` or `rga`. A missing
  * binary is `E_UNSUPPORTED`; document bytes are not parsed here.
  */
-export function createCliHost(runner: CommandRunner, os: PlatformOs = currentPlatform().os): SearchHost {
-  const lister = listerFor(os)
+export function createCliHost(runner: CommandRunner, os: PlatformOs = currentPlatform().os, helper?: HelperCall): SearchHost {
+  const lister = listerFor(os, helper)
   return {
     async listFiles(root, args, signal) {
       const granted = await resolveGrantedRoots(args.roots)
@@ -444,8 +502,8 @@ export function createCliHost(runner: CommandRunner, os: PlatformOs = currentPla
         }
         try {
           const info = await stat(resolved)
-          // locate indexes directories too; Spotlight results stay as they were.
-          if (os === 'linux' && !info.isFile()) continue
+          // locate and the Windows indexes list directories too; Spotlight results stay as they were.
+          if (os !== 'darwin' && !info.isFile()) continue
           files.push({
             path: resolved,
             bytes: info.size,

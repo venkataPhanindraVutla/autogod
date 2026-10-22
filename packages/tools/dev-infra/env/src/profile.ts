@@ -6,6 +6,7 @@ import type { EnvArgs } from './schema.js'
 import { confirmTier, place } from './gate.js'
 import { handleId, openJournal, readSnapshot, restoreSnapshot, writeSnapshot, type JournalEntry } from './journal.js'
 import { isErrno, resolveInside } from './paths.js'
+import { executeRegistryEnv, type RegistryDeps } from './registry.js'
 import { failed, finished, preview, applied } from './result.js'
 
 const BEGIN = '# >>> omnis env >>>'
@@ -168,11 +169,9 @@ async function journalFor(args: EnvArgs, dryRun: boolean): Promise<string | Tool
   return resolved
 }
 
-export async function executeEnv(args: EnvArgs, ctx: ToolContext): Promise<ToolResultBody> {
+export async function executeEnv(args: EnvArgs, ctx: ToolContext, registry?: RegistryDeps): Promise<ToolResultBody> {
   if (ctx.signal?.aborted) return failed(ctx.dryRun, 'E_DENIED', 'the call was aborted')
-  if (args.target === 'registry') {
-    return failed(ctx.dryRun, 'E_UNSUPPORTED', 'environment registries are not available in this build')
-  }
+  if (args.target === 'registry') return executeRegistryEnv(args, ctx, registry)
   if (!args.profile) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'a profile path is required')
   const placed = await place(args.roots, args.profile, ctx.dryRun, 1, args.policy)
   if ('result' in placed) return placed.result

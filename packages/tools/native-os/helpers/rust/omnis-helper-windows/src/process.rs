@@ -40,6 +40,8 @@ fn row(info: &ProcRow) -> Value {
         // Linux reports clock ticks at 100 Hz; 100 ns units divided by 100 000 are the same unit.
         "cpu_ticks": info.cpu_100ns / 100_000,
         "cmdline": info.path.chars().take(512).collect::<String>(),
+        // Windows has no uid: this flag (the process runs under this user's account) is the ownership test.
+        "owned": info.owned,
     })
 }
 

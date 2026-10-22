@@ -12,13 +12,18 @@ pub mod audio;
 pub mod common;
 pub mod connectivity;
 pub mod display;
+pub mod envuser;
+pub mod extras;
 pub mod host;
 pub mod keychain;
+pub mod media;
 pub mod netlogic;
 pub mod permissions;
 pub mod power;
 pub mod process;
 pub mod pty;
+pub mod screen;
+pub mod search;
 #[cfg(windows)]
 pub mod sys;
 pub mod testing;
@@ -41,6 +46,11 @@ where
 
 /// Every method this helper implements, registered once. `helper.capabilities` reports exactly this set.
 pub fn build_dispatcher(host: Arc<Host>) -> Dispatcher {
+    build_dispatcher_with(host, extras::system_extras())
+}
+
+/// As `build_dispatcher`, with the T-401 backends (search, user environment, screen, media sessions) given.
+pub fn build_dispatcher_with(host: Arc<Host>, extras: extras::Extras) -> Dispatcher {
     let mut d = Dispatcher::new();
     let audio = Arc::new(audio::Audio::default());
     let display = Arc::new(display::Display::default());
@@ -66,6 +76,14 @@ pub fn build_dispatcher(host: Arc<Host>) -> Dispatcher {
     add(&mut d, permissions::METHODS, move |c| permissions::handle(&h, c));
     let h = host;
     add(&mut d, process::METHODS, move |c| process::handle(&h, c));
+    let backend = extras.search;
+    add(&mut d, search::METHODS, move |c| search::handle(backend.as_ref(), c));
+    let backend = extras.env_user;
+    add(&mut d, envuser::METHODS, move |c| envuser::handle(backend.as_ref(), c));
+    let backend = extras.screen;
+    add(&mut d, screen::METHODS, move |c| screen::handle(backend.as_ref(), c));
+    let backend = extras.media;
+    add(&mut d, media::METHODS, move |c| media::handle(backend.as_ref(), c));
     d
 }
 
