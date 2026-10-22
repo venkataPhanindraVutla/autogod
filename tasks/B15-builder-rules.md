@@ -40,6 +40,9 @@ Follow `AGENTS.md`, `.cursor/rules/*.mdc`, and the B12, B13 and B14 rules; this 
 | T-403 | none (Node built-ins only) |
 | T-404 | Rust: `dirs`, `getrandom`, `windows-sys` (target-specific: Job Objects, Toolhelp, events, pipes), tokio feature additions |
 | T-410 | Rust: `serde`, `serde_json`, `zbus`, `oo7` or `secret-service`, `portable-pty`, `nix`, `thiserror` |
+| T-405 | none |
+| T-400 | Rust: `windows` (target-specific), `portable-pty` (ConPTY), `windows-sys` if lighter for a group |
+| T-411 | npm: `sharp` (image ops on all platforms, replacing `sips`). The builder runs `pnpm install` and reports the lockfile change. |
 
 ## Safety
 - No secret in argv or env for any helper method. Secrets travel on stdin or through an OS API.
