@@ -8,6 +8,8 @@ RUN apt-get update \
       dbus gnome-keyring \
       xvfb x11-xserver-utils x11-utils xclip xdotool wmctrl openbox xterm \
       libglib2.0-bin procps util-linux ca-certificates \
+      libasound2-dev libasound2-plugins pkg-config \
+      speech-dispatcher speech-dispatcher-espeak-ng espeak-ng \
  && rm -rf /var/lib/apt/lists/*
 
 # The live suite runs unprivileged: PulseAudio and the keyring both refuse to behave as root.

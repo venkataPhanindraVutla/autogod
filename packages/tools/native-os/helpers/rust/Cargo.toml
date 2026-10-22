@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["omnis-helper-proto", "omnis-helper-linux", "omnis-helper-windows"]
+members = ["omnis-helper-proto", "omnis-helper-linux", "omnis-helper-windows", "omnis-voice"]
 
 [workspace.package]
 version = "0.1.0"
