@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto'
 import { CapabilitySchema, ToolResultSchema, type ErrorCode } from '@omnis/capability-spec'
 import { createId, createLogger, defineTool, type Logger, type ToolContext, type ToolDefinition, type ToolResultBody } from '@omnis/shared'
 import { z } from 'zod'
-import { APPS, CREDENTIAL_TITLE, type AppProfile, type ToggleLabels } from './apps.js'
+import { currentPlatform, type PlatformOs } from '@omnis/shared/platform'
+import { appsFor, CREDENTIAL_TITLE, type AppProfile, type ToggleLabels } from './apps.js'
 import { parseMeetingLink, type Provider } from './links.js'
 import type {
   AxNode,
@@ -24,6 +25,8 @@ export interface MeetingsDeps {
   browser: BrowserTabPort
   store: IdempotencyStore
   logger?: Logger
+  /** Selects the app and hotkey tables. Default: this machine's OS. */
+  os?: PlatformOs
   /** Read-back polling. Tests pass `settleMs: 0`. */
   settleMs?: number
   attempts?: number
@@ -105,6 +108,7 @@ class Stop extends Error {
 
 export function createMeetings(deps: MeetingsDeps): Meetings {
   const logger = deps.logger ?? createLogger()
+  const APPS = appsFor(deps.os ?? currentPlatform().os)
   const settleMs = deps.settleMs ?? 250
   const attempts = deps.attempts ?? 4
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))

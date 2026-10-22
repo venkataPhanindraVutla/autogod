@@ -35,3 +35,7 @@ The heartbeat is epoch milliseconds written by rename, because the watchdog trea
 ## Tests
 
 Fake servers are generated Node scripts in a temp directory (`fake-server.ts`); nothing touches the real OS. `manifest-smoke.test.ts` starts every server in the committed manifest with fake helper and Chromium paths and checks listing only.
+
+## `credentialEnv`
+
+A manifest entry may map child variables to stored credentials: `"credentialEnv": { "OMNIS_BRIDGE_SECRET": "omnis-bridge" }`. When omnisd starts (and on every restart of that server) it reads each name from the credential store the daemon was given (`launcher.credentials`, the helper's Keychain, Credential Manager or Secret Service backend) and sets the variable in the child's environment only. A missing or unreadable credential leaves the variable unset, so the server reports itself unconfigured; the value is never logged. This works the same on every OS.

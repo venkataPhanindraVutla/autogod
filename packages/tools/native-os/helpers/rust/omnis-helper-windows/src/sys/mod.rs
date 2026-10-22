@@ -21,9 +21,11 @@ pub mod audio;
 pub mod connectivity;
 pub mod cred;
 pub mod display;
+pub mod openurl;
 pub mod power;
 pub mod privacy;
 pub mod procs;
+pub mod registry;
 pub mod shell;
 pub mod util;
 
@@ -94,6 +96,8 @@ pub fn system_host() -> Host {
         privacy: Arc::new(privacy::ConsentStore),
         procs,
         power: Arc::new(power::WinPower),
+        registry: Arc::new(registry::UserRegistry),
+        urls: Arc::new(openurl::ShellUrls),
         settle: Duration::from_millis(150),
         sample: Duration::from_millis(250),
         wait,

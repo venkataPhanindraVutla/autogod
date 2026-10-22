@@ -11,6 +11,8 @@ use crate::apps::AppsBackend;
 use crate::audio::AudioBackend;
 use crate::connectivity::ConnBackend;
 use crate::display::DisplayBackend;
+use crate::openurl::UrlOpener;
+use crate::registry::RegistryApi;
 use crate::utilities::UtilBackend;
 
 // ---------------------------------------------------------------- credentials
@@ -142,6 +144,8 @@ pub struct Host {
     pub privacy: Arc<dyn PrivacyApi>,
     pub procs: Arc<dyn ProcessApi>,
     pub power: Arc<dyn PowerApi>,
+    pub registry: Arc<dyn RegistryApi>,
+    pub urls: Arc<dyn UrlOpener>,
     /// How long a mutation waits before it reads the state back (audio and radios apply asynchronously).
     pub settle: Duration,
     /// Window for CPU, disk and per-process rate sampling.

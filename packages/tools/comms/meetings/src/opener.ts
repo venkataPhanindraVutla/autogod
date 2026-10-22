@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { baseEnv, currentPlatform, type PlatformOs } from '@omnis/shared/platform'
+import { baseEnv, createHelperCall, currentPlatform, helperBinary, type HelperCall, type PlatformOs } from '@omnis/shared/platform'
 import { PortUnavailableError, type OpenerPort } from './ports.js'
 
 /** Only the schemes `parseMeetingLink` can produce are handed to the OS. */
@@ -30,6 +30,19 @@ export interface XdgOpenerOptions {
   exec?: ExecFileLike
   /** Where the session variables come from. Default: the process environment. */
   env?: NodeJS.ProcessEnv
+}
+
+function refusal(url: string): PortUnavailableError | undefined {
+  let scheme: string
+  try {
+    scheme = new URL(url).protocol
+  } catch {
+    return new PortUnavailableError('opener', 'the opener refused a link that is not a URL')
+  }
+  if (!SCHEMES.has(scheme)) {
+    return new PortUnavailableError('opener', `the opener only opens zoommtg, msteams and https links, not ${scheme.replace(':', '')}`)
+  }
+  return undefined
 }
 
 /**
@@ -78,12 +91,62 @@ export function createXdgOpener(options: XdgOpenerOptions = {}): OpenerPort {
   }
 }
 
-/** The opener for this OS: xdg-open on Linux; nothing else is wired in this server yet. */
-export function openerFor(os: PlatformOs = currentPlatform().os): OpenerPort {
-  if (os === 'linux') return createXdgOpener()
+/**
+ * macOS opener: `open <url>` with an argv (no shell). The same scheme allowlist and the same rule
+ * that no error text carries the link.
+ */
+export function createMacOpener(options: { exec?: ExecFileLike } = {}): OpenerPort {
+  const exec: ExecFileLike =
+    options.exec ?? ((file, args, opts, callback) => void execFile(file, [...args], opts, (error) => callback(error)))
   return {
-    open: async () => {
-      throw new PortUnavailableError('opener')
+    open(url) {
+      const refused = refusal(url)
+      if (refused) return Promise.reject(refused)
+      return new Promise<void>((resolve, reject) => {
+        exec('open', ['--', url], { timeout: OPEN_TIMEOUT_MS, env: baseEnv() }, (error) => {
+          if (!error) return resolve()
+          reject(new PortUnavailableError('opener', 'open could not hand the link to an application: no handler is registered for this link type'))
+        })
+      })
     },
   }
+}
+
+/**
+ * Windows opener: the helper's `apps.open_url` (`ShellExecuteExW`). The helper enforces the same
+ * three schemes again; its replies never echo the link, and neither does anything here.
+ */
+export function createWindowsOpener(options: { call: HelperCall }): OpenerPort {
+  return {
+    async open(url) {
+      const refused = refusal(url)
+      if (refused) throw refused
+      const result = await options.call('apps.open_url', { url }, AbortSignal.timeout(OPEN_TIMEOUT_MS))
+      if (result.ok) return
+      throw new PortUnavailableError(
+        'opener',
+        result.failure.code === 'E_DENIED'
+          ? 'Windows refused to open the link: no handler is registered for this link type'
+          : 'the native helper could not open the link, so meeting links cannot be opened',
+      )
+    },
+  }
+}
+
+export interface OpenerEnv {
+  helper?: string | undefined
+}
+
+/** The opener for this OS: `open` on macOS, `xdg-open` on Linux, the helper on Windows. */
+export function openerFor(os: PlatformOs = currentPlatform().os, env: OpenerEnv = { helper: helperBinary() }): OpenerPort {
+  if (os === 'darwin') return createMacOpener()
+  if (os === 'linux') return createXdgOpener()
+  if (env.helper === undefined) {
+    return {
+      open: async () => {
+        throw new PortUnavailableError('opener', 'the native helper is not configured (OMNIS_NATIVE_HELPER), so meeting links cannot be opened')
+      },
+    }
+  }
+  return createWindowsOpener({ call: createHelperCall(env.helper) })
 }

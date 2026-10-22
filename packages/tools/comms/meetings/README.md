@@ -67,3 +67,7 @@ Run with `OMNIS_GUI_LIVE=1`, Accessibility granted, a test meeting you host your
 - **Meet:** open the meeting in an agent-browser-owned tab, then toggle and leave. In any other tab or browser, expect `E_UNSUPPORTED`.
 - Move the mouse during a share and confirm the run stops with `E_DENIED`.
 - AX titles are localized; only English labels are shipped.
+
+## Openers and app tables per OS
+
+`openerFor()` picks the opener: macOS `open`, Linux `xdg-open`, Windows the native helper's `apps.open_url` (`OMNIS_NATIVE_HELPER`; without it the opener says so, E_UNSUPPORTED). All three accept only zoommtg, msteams and https and never put the link in an error. `appsFor(os)` gives the Windows app image names (`Zoom.exe`, `ms-teams.exe`) and Alt/Ctrl hotkeys; the GUI ports stay unwired on Windows.

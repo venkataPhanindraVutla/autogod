@@ -14,6 +14,7 @@ import {
   type PlatformInfo,
 } from '@omnis/shared/platform'
 import { z } from 'zod'
+import type { CredentialStore } from '../credentials/keychain.js'
 import { LauncherError } from './errors.js'
 import type { ToolServerConfig, ToolServerManifest } from './manifest.js'
 import { McpChild } from './mcp-child.js'
@@ -49,6 +50,8 @@ export interface LauncherOptions {
   runtime?: RuntimeDir
   /** Environment the child env is derived from. Default: process.env. */
   env?: NodeJS.ProcessEnv
+  /** Where a manifest `credentialEnv` entry is read from (the credential broker's store). Without it those variables stay unset. */
+  credentials?: CredentialStore
   /** Never auto-restart a server more than this many times in 60 s. Default 5. */
   maxRestartsPerMinute?: number
   /** Delay before restart n is `min(maxMs, baseMs * 2^n)`. Defaults 500 ms and 30 s. */
@@ -130,6 +133,8 @@ export function buildChildEnv(
   runtime: RuntimeDir,
   base: NodeJS.ProcessEnv,
   platform: PlatformInfo = currentPlatform(),
+  /** Values of the server's `credentialEnv`, already resolved. */
+  credentialValues: Readonly<Record<string, string>> = {},
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {}
   // Allowlisted base environment (per OS): a tool server does not inherit omnisd's secrets by default.
@@ -144,6 +149,7 @@ export function buildChildEnv(
     for (const name of HELPER_ENV_NAMES) env[name] = helper
   }
   Object.assign(env, server.env)
+  Object.assign(env, credentialValues)
   env.OMNIS_SERVER_ID = server.id
   env.OMNIS_RUNTIME_DIR = runtime.dir
   env.OMNIS_INPUT_LOCK_PATH = runtime.lockPath
@@ -186,15 +192,34 @@ export async function startLauncher(options: LauncherOptions): Promise<Launcher>
     })
   }
 
+  /**
+   * `credentialEnv` values, read fresh on every start and restart. A missing or unreadable credential
+   * leaves its variable unset (the server then reports itself unconfigured); the value is never logged.
+   */
+  async function resolveCredentialEnv(config: ToolServerConfig): Promise<Record<string, string>> {
+    const values: Record<string, string> = {}
+    for (const [envName, credentialName] of Object.entries(config.credentialEnv)) {
+      if (!options.credentials) continue
+      try {
+        const value = await options.credentials.get(credentialName)
+        if (typeof value === 'string' && value !== '') values[envName] = value
+      } catch {
+        log.error('launcher.credential_unavailable', { server: config.id, credential: credentialName })
+      }
+    }
+    return values
+  }
+
   /** Spawn, handshake and list. Throws LauncherError without leaving a live child behind. */
   async function bringUp(entry: ServerEntry): Promise<Listed[]> {
     const { config } = entry
     const cwd = config.cwd ? path.resolve(options.manifestDir, config.cwd) : undefined
+    const credentialValues = await resolveCredentialEnv(config)
     const child = new McpChild({
       command: config.command,
       args: config.args,
       cwd,
-      env: buildChildEnv(config, runtime, baseEnv, platform),
+      env: buildChildEnv(config, runtime, baseEnv, platform, credentialValues),
       requestTimeoutMs,
       onExit: (info) => onChildExit(entry, child, info),
     })

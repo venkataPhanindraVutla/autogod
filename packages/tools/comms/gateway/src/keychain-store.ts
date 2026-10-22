@@ -4,7 +4,7 @@ import { GatewayError, isAbortError } from './errors.js'
 import type { SecureStore } from './secure-store.js'
 
 /**
- * SecureStore backed by the macOS helper's keychain.* methods. The helper binary is named by
+ * SecureStore backed by the native helper's keychain.* methods (macOS Keychain, Windows Credential Manager, Linux Secret Service). The helper binary is named by
  * configuration (OMNIS_NATIVE_HELPER, alias OMNIS_MACOS_HELPER) and spoken to over stdin/stdout JSON, one process per call:
  * the secret is never in argv or env, and the child's stderr is discarded. Errors carry fixed
  * text only, because the helper's output may hold a secret.

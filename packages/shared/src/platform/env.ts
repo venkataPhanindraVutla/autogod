@@ -3,6 +3,9 @@ import { currentPlatform, type PlatformInfo } from './info.js'
 /** Variables a helper child needs on Windows: without `SystemRoot` most Win32 calls fail to start. */
 const WINDOWS_HELPER_ENV = ['SystemRoot', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'PATHEXT', 'ComSpec']
 
+/** Install locations tool servers use to find Edge, Chrome and LibreOffice. Not given to the helper. */
+const WINDOWS_PROGRAM_DIRS = ['ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432']
+
 /**
  * Session variables the Linux native helper needs (D-Bus, display, desktop, XDG dirs). Without them
  * most helper groups degrade to E_UNSUPPORTED. None of them is a secret.
@@ -82,6 +85,7 @@ export function childEnvNames(info: PlatformInfo = currentPlatform()): string[] 
       return [
         'PATH', 'USERNAME', 'HOMEDRIVE', 'HOMEPATH', 'LANG',
         ...WINDOWS_HELPER_ENV,
+        ...WINDOWS_PROGRAM_DIRS,
       ]
   }
 }

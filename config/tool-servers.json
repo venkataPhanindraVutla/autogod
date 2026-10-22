@@ -90,7 +90,7 @@
         "linux",
         "win32"
       ],
-      "requiredEnv": [
+      "optionalEnv": [
         "OMNIS_CHROMIUM_PATH"
       ],
       "grantedRoots": [
@@ -116,7 +116,10 @@
       ],
       "optionalEnv": [
         "OMNIS_BRIDGE_SECRET"
-      ]
+      ],
+      "credentialEnv": {
+        "OMNIS_BRIDGE_SECRET": "omnis-bridge"
+      }
     },
     {
       "id": "comms",
@@ -156,7 +159,9 @@
         "linux",
         "win32"
       ],
-      "requiredEnv": [],
+      "optionalEnv": [
+        "OMNIS_NATIVE_HELPER"
+      ],
       "env": {}
     },
     {

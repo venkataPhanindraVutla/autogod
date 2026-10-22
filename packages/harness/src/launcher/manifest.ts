@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { currentPlatform, isAbsolutePath, isDataToken, isKnownFolderToken } from '@omnis/shared/platform'
 import { z } from 'zod'
+import { CredentialNameSchema } from '../credentials/ref.js'
 import { LauncherError } from './errors.js'
 
 const ServerId = z.string().regex(/^[a-z][a-z0-9-]*$/, 'server id is lower-case words joined by hyphens')
@@ -24,6 +25,12 @@ export const ToolServerSchema = z
     optionalEnv: z.array(EnvName).default([]),
     /** Extra fixed variables for the child. Not for secrets: use `{{cred:name}}` brokers. */
     env: z.record(EnvName, z.string()).default({}),
+    /**
+     * Child variables whose value is a stored credential: `{ "OMNIS_BRIDGE_SECRET": "omnis-bridge" }`. The harness resolves each
+     * name through the credential broker's store (never the manifest, never the model) when it starts the server. A
+     * credential that is absent or unreadable leaves the variable unset, which the server must treat as "not configured".
+     */
+    credentialEnv: z.record(EnvName, CredentialNameSchema).default({}),
     /** Absolute directories (a leading `~/` is the user's home, `known:documents|downloads|desktop` the OS folder, `data:<name>` a folder under the per-user data directory) the server may touch. */
     grantedRoots: z.array(z.string().min(1)).default([]),
     /** Operating systems this server runs on. Absent means all; the launcher skips the server elsewhere. */
@@ -31,7 +38,7 @@ export const ToolServerSchema = z
   })
   .superRefine((server, ctx) => {
     const current = currentPlatform()
-    for (const name of Object.keys(server.env)) {
+    for (const name of [...Object.keys(server.env), ...Object.keys(server.credentialEnv)]) {
       if (RESERVED_ENV.test(name)) {
         ctx.addIssue({ code: 'custom', message: `${name} is set by the launcher`, path: ['env', name] })
       }

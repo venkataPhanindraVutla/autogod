@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { access } from 'node:fs/promises'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { currentPlatform, type PlatformInfo } from '@omnis/shared/platform'
 
 export interface SofficeRequest {
   inputPath: string
@@ -35,15 +36,39 @@ export class SofficeTimeout extends Error {
 
 const MAC_BINARY = '/Applications/LibreOffice.app/Contents/MacOS/soffice'
 
-async function candidates(): Promise<string[]> {
-  const list = ['soffice', 'libreoffice']
+/**
+ * Where LibreOffice may be, in the order tried: the PATH names first, then the standard install
+ * location of the OS. On Windows that is `%ProgramFiles%\\LibreOffice\\program\\soffice.exe` (and the
+ * x86 program directory); `soffice` alone also works there when the install directory is on PATH.
+ */
+export function sofficeCandidates(
+  info: PlatformInfo = currentPlatform(),
+  exists: (file: string) => Promise<boolean> = fileExists,
+): Promise<string[]> {
+  return (async () => {
+    const list = ['soffice', 'libreoffice']
+    if (info.os === 'darwin') {
+      if (await exists(MAC_BINARY)) list.push(MAC_BINARY)
+    } else if (info.os === 'win32') {
+      for (const name of ['ProgramFiles', 'ProgramFiles(x86)']) {
+        const root = info.env[name]
+        if (root === undefined || root === '') continue
+        const file = path.win32.join(root, 'LibreOffice', 'program', 'soffice.exe')
+        if (await exists(file)) list.push(file)
+      }
+    }
+    return list
+  })()
+}
+
+async function fileExists(file: string): Promise<boolean> {
   try {
-    await access(MAC_BINARY)
-    list.push(MAC_BINARY)
+    await access(file)
+    return true
   } catch {
-    // Not installed in the standard macOS location; PATH names are still tried.
+    // Not installed in the standard location; PATH names are still tried.
+    return false
   }
-  return list
 }
 
 function execute(binary: string, args: string[], request: SofficeRequest): Promise<SofficeResult> {
@@ -65,8 +90,8 @@ function execute(binary: string, args: string[], request: SofficeRequest): Promi
 }
 
 /** `-env:UserInstallation=` takes a file URL; `pathToFileURL` builds a correct one on every OS (spaces, drive letters). */
-export function userInstallationArg(profile: string): string {
-  return `-env:UserInstallation=${pathToFileURL(profile).href}`
+export function userInstallationArg(profile: string, windows?: boolean): string {
+  return `-env:UserInstallation=${pathToFileURL(profile, windows === undefined ? {} : { windows }).href}`
 }
 
 export function createSofficeExecutor(): SofficeExecutor {
@@ -84,7 +109,7 @@ export function createSofficeExecutor(): SofficeExecutor {
         request.outDir,
         request.inputPath,
       ]
-      for (const binary of await candidates()) {
+      for (const binary of await sofficeCandidates()) {
         try {
           return await execute(binary, args, request)
         } catch (error) {

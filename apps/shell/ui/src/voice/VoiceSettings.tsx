@@ -9,6 +9,7 @@ import {
   type VoiceSettingsController,
 } from './localSettings'
 import type { LocalVoiceSettings } from './types'
+import { systemNames } from '../lib/systemNames'
 
 const selectClass = 'h-8 rounded-md border border-control bg-background px-2 text-sm'
 
@@ -69,7 +70,7 @@ export function VoiceSettingsPanel({ controller }: { controller: VoiceSettingsCo
 
       <Row label="Voice mode">
         <select aria-label="Voice mode" className={selectClass} value={settings.mode} onChange={(e) => set('mode', e.target.value as LocalVoiceSettings['mode'])}>
-          <option value="local">Local (audio stays on this Mac)</option>
+          <option value="local">Local (audio stays on {systemNames().thisDevice})</option>
           <option value="realtime">Realtime (OpenAI)</option>
         </select>
       </Row>

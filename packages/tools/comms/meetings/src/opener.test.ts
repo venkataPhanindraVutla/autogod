@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { createXdgOpener, openerFor, type ExecFileLike } from './opener.js'
+import type { HelperCall } from '@omnis/shared/platform'
+import { createMacOpener, createWindowsOpener, createXdgOpener, openerFor, type ExecFileLike } from './opener.js'
 import { parseMeetingLink } from './links.js'
 import { PortUnavailableError } from './ports.js'
 
@@ -68,9 +69,55 @@ describe('Linux opener (xdg-open)', () => {
     expect((second as Error).message).not.toContain('Secret99')
   })
 
-  it('openerFor picks xdg-open on Linux and leaves other systems unwired', async () => {
+  it('openerFor picks the platform opener and says why Windows is unwired without a helper', async () => {
     expect(openerFor('linux')).toBeDefined()
-    await expect(openerFor('darwin').open(ZOOM)).rejects.toBeInstanceOf(PortUnavailableError)
-    await expect(openerFor('win32').open(ZOOM)).rejects.toBeInstanceOf(PortUnavailableError)
+    expect(openerFor('darwin')).toBeDefined()
+    const unwired = await openerFor('win32', { helper: undefined }).open(ZOOM).catch((e: Error) => e)
+    expect(unwired).toBeInstanceOf(PortUnavailableError)
+    expect((unwired as Error).message).toContain('OMNIS_NATIVE_HELPER')
+  })
+})
+
+describe('macOS opener (open)', () => {
+  it('runs open with an argv for the three schemes and refuses the rest', async () => {
+    const { exec, calls } = recording()
+    const opener = createMacOpener({ exec })
+    for (const link of [ZOOM, TEAMS]) await opener.open(parseMeetingLink(link)!.openUrl)
+    expect(calls.map((c) => [c.file, c.args[0], new URL(c.args[1]!).protocol])).toEqual([
+      ['open', '--', 'zoommtg:'],
+      ['open', '--', 'msteams:'],
+    ])
+    await expect(opener.open('file:///etc/passwd')).rejects.toBeInstanceOf(PortUnavailableError)
+    expect(calls).toHaveLength(2)
+  })
+})
+
+describe('Windows opener (helper apps.open_url)', () => {
+  const URL_ = 'zoommtg://zoom.us/join?action=join&confno=123456789&pwd=Secret99'
+
+  it('sends the URL to apps.open_url and nothing else, and refuses other schemes before the helper', async () => {
+    const calls: Array<{ method: string; params: Record<string, string> }> = []
+    const call: HelperCall = async (method, params) => {
+      calls.push({ method, params })
+      return { ok: true, after: { opened: true } }
+    }
+    const opener = createWindowsOpener({ call })
+    await opener.open(URL_)
+    await opener.open(parseMeetingLink(TEAMS)!.openUrl)
+    expect(calls.map((c) => c.method)).toEqual(['apps.open_url', 'apps.open_url'])
+    expect(calls[0]!.params).toEqual({ url: URL_ })
+    for (const bad of ['file:///C:/Windows/calc.exe', 'ms-settings:', 'not a url']) {
+      await expect(opener.open(bad), bad).rejects.toBeInstanceOf(PortUnavailableError)
+    }
+    expect(calls).toHaveLength(2)
+  })
+
+  it('maps helper failures to reasons that never echo the link', async () => {
+    for (const code of ['E_DENIED', 'E_UNSUPPORTED', 'E_TIMEOUT'] as const) {
+      const call: HelperCall = async () => ({ ok: false, failure: { code, explanation: `failed for ${URL_}` } })
+      const error = await createWindowsOpener({ call }).open(URL_).catch((e: Error) => e)
+      expect(error).toBeInstanceOf(PortUnavailableError)
+      expect((error as Error).message).not.toContain('Secret99')
+    }
   })
 })

@@ -26,6 +26,7 @@ function build(over: { ax?: AxPort; store?: IdempotencyStore; owns?: boolean } =
     browser: { ownsMeetTab: async () => over.owns ?? true },
     store: over.store ?? createMemoryIdempotencyStore(),
     logger: createLogger((l) => lines.push(l)),
+    os: 'darwin',
     settleMs: 0,
     attempts: 2,
   })
