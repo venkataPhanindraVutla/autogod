@@ -33,7 +33,13 @@ The native-os tool server drives whichever native helper exists for this OS: the
      - the Linux helper binary inside the Linux container, using fixtures;
      - a fake helper that lists limited capabilities (on any OS).
 
-7. Remove the `--exclude packages/tools/native-os/server/**` from `docker/linux-test.sh` once the skips are in place.
+7. **From T-410** (the Linux helper README has the details):
+   - **Environment.** The helper's child env on Linux must pass through `HOME`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`, `DISPLAY`, `WAYLAND_DISPLAY`, `XDG_SESSION_TYPE`, `XDG_CURRENT_DESKTOP`, `XDG_DATA_DIRS` and `XDG_DATA_HOME`. Add these to `baseEnv()` for the helper on Linux. Without them most groups degrade to `E_UNSUPPORTED`.
+   - **Capabilities.** `helper.capabilities` replies with `after.methods`, a sorted string array.
+   - **Power profile.** `power.profile` can report `high_performance`. Widen `readingFromHelper` in `power.ts` to accept it.
+   - **Battery.** `power.battery` is `E_UNSUPPORTED` on desktops. The power read must still return the resources reading, with the battery marked absent.
+   - **Calendar.** `utilities.calendar.*` is advertised but always `E_UNSUPPORTED` on Linux. Return its reason unchanged.
+8. Remove the `--exclude packages/tools/native-os/server/**` from `docker/linux-test.sh` once the skips are in place.
 
 ## Acceptance
 - [ ] The same server tests pass against the Swift helper (macOS) and the Linux helper (container, fixtures).

@@ -11,6 +11,7 @@
 `omnis-native-helper.exe` implements the helper methods on Windows through Win32 and WinRT, behind the same wire format. It is compile-checked and unit-tested here; a real Windows run happens in the final live pass.
 
 ## Requirements
+0. **Workspace.** Add the crate to the existing workspace at `packages/tools/native-os/helpers/rust` (from T-410), and reuse `omnis-helper-proto`: dispatcher, `ToolResult`, fixtures, `CommandRunner`. The Linux helper is the reference for structure and for fake-runner tests. On Linux, `--pty` uses `nix` openpty because `portable-pty` merges stderr. On Windows, ConPTY through `portable-pty` is right, with the `{"pty_pid":N}` first line.
 1. Use the `windows` crate. Every OS call sits behind a trait per group, so the logic (read-back, clamping, error mapping, `before`/`after` shapes) is unit-tested on macOS with fakes.
 2. Methods (same names as the Swift and Linux helpers):
 
