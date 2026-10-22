@@ -19,7 +19,10 @@ Last updated: 2026-10-22, after B14 (main at `f50e831`+). All planned macOS buil
 - [ ] **Phase 4: Windows and Linux (ADR-0010, `tasks/B15-builder-rules.md`).**
   - [x] Wave A: T-403 TS platform layer and IPC token (merged `973ee80`); T-404 Rust host portability (merged `142ab73`); T-410 Rust Linux helper (merged `a5ff9a1`).
   - [x] Wave B (all merged): T-405 native-os server wiring; T-400 Windows helper; T-411 Linux tool adapters; T-401 Windows tool adapters; T-402 Windows browser, comms and docs.
-  - [ ] Wave C: T-406 phase-4 golden evals and the gate-4 report (in progress); T-420 cross-platform local voice (merged).
+  - [x] Wave C: T-406 phase-4 evals (merged; Linux 38/44 grade A end to end, 6 tool gaps; Windows 37/37 aligned) and T-420 local voice (merged).
+  - [ ] Gate 4: draft in `tasks/reports/gate-4.md`. It passes only after the live Windows and Linux desktop runs (§3).
+  - [ ] T-407 (pending security review): planner-supplied confirmation fields (`policy.allowed_tier`, `confirmed`); tool and harness tier mismatches (e.g. `dev.sys.install` apt); static per-capability idempotency key; dev-infra manifest helper env.
+  - [ ] Tool gaps from T-406: `dev.ide.open` not wired; git clone and push remote boundary; docker build and run need ids on stdout; `files.convert.doc` md to docx; Wi-Fi connect needs the credential broker in native-os.
 - [ ] **Phase 5 product items that need outside accounts:**
   - [ ] T-500: ephemeral-key backend. Needs a hosting decision; v1 stays bring-your-own-key.
   - [ ] T-502: signing, notarization and updates. Needs an Apple Developer ID.
