@@ -16,12 +16,12 @@ Gate is passed only when Claude has reviewed the demo and the eval run output. N
 - [T-410 Rust helper workspace and Linux helper](T-410-linux-helper-and-system-capabilities.md)
 
 **Wave B** (briefs updated after wave A)
-- T-405 native-os server cross-platform wiring
+- [T-405 native-os server cross-platform wiring](T-405-native-os-server-wiring.md)
 - [T-400 Windows helper](T-400-windows-helper-scaffold-and-system-capabilities.md)
 - [T-411 Linux tool adapters](T-411-linux-parity.md)
 - [T-401 Windows tool adapters](T-401-windows-files-and-dev-parity.md)
 - [T-402 Windows browser, comms and docs](T-402-windows-browser-comms-and-docs-parity.md)
 
 **Wave C**
-- T-406 phase-4 golden evals in the Linux container, and the gate-4 report
-- T-420 cross-platform local voice (ONNX speech-to-text and text-to-speech, native neutral voice)
+- [T-406 Phase-4 evals and gate-4 report](T-406-phase-4-evals-and-gate.md)
+- [T-420 Cross-platform local voice](T-420-cross-platform-local-voice.md)
