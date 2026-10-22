@@ -203,7 +203,11 @@ fn plays_in_order_persona_goes_to_the_sidecar_and_neutral_text_never_does() {
     let (mut s, log) = rig.start(&[], true);
     s.ready();
     let id = s.send(speak_cmd(
-        json!([neutral("Send two hundred dollars to account 4417?"), by_persona("Sure, give me a second."), neutral("/Users/me/secret.txt")]),
+        json!([
+            neutral("Send two hundred dollars to account 4417?"),
+            by_persona("Sure, give me a second."),
+            neutral("/Users/me/secret.txt")
+        ]),
         persona("designed", json!({"ref_voice": "/fake/ref.wav"})),
         "fake.voice.alpha",
         0.8,
@@ -212,18 +216,23 @@ fn plays_in_order_persona_goes_to_the_sidecar_and_neutral_text_never_does() {
     s.event_named("speak.done", &id);
     assert_eq!(s.of_id("speak.started", &id).len(), 1);
     let segments = s.of_id("speak.segment", &id);
-    let engines: Vec<(u64, String)> = segments.iter().map(|e| (e["index"].as_u64().unwrap(), e["engine"].as_str().unwrap().to_string())).collect();
+    let engines: Vec<(u64, String)> =
+        segments.iter().map(|e| (e["index"].as_u64().unwrap(), e["engine"].as_str().unwrap().to_string())).collect();
     assert_eq!(engines, [(0, "native".into()), (1, "designed".into()), (2, "native".into())]);
     assert!(segments.iter().all(|e| e["ttfa_ms"].is_number() && e.get("fallback_reason").is_none()));
     // Ordered playback: every block of segment N plays before any block of segment N+1.
-    let order: Vec<String> = s.of("fake.audio").iter().map(|e| e["tag"].as_str().unwrap().split(':').next().unwrap().to_string()).collect();
+    let order: Vec<String> =
+        s.of("fake.audio").iter().map(|e| e["tag"].as_str().unwrap().split(':').next().unwrap().to_string()).collect();
     let mut sorted = order.clone();
     sorted.sort();
     assert_eq!(order, sorted);
     assert_eq!(order.iter().collect::<std::collections::BTreeSet<_>>().len(), 3);
     let calls = synths(&log);
     assert_eq!(calls.iter().map(|e| e["text"].clone()).collect::<Vec<_>>(), [json!("Sure, give me a second.")]);
-    assert_eq!((calls[0]["strategy"].clone(), calls[0]["ref_voice"].clone()), (json!("designed"), json!("/fake/ref.wav")));
+    assert_eq!(
+        (calls[0]["strategy"].clone(), calls[0]["ref_voice"].clone()),
+        (json!("designed"), json!("/fake/ref.wav"))
+    );
 }
 
 #[test]
@@ -231,7 +240,12 @@ fn an_all_neutral_utterance_sends_nothing_to_the_sidecar_even_for_a_designed_per
     let mut rig = rig();
     let (mut s, log) = rig.start(&[], true);
     s.ready();
-    let id = s.send(speak_cmd(json!([neutral("Error: the file was not found.")]), persona("designed", json!({"ref_voice": "/fake/ref.wav"})), "", 1.0));
+    let id = s.send(speak_cmd(
+        json!([neutral("Error: the file was not found.")]),
+        persona("designed", json!({"ref_voice": "/fake/ref.wav"})),
+        "",
+        1.0,
+    ));
     s.event_named("speak.done", &id);
     assert!(synths(&log).is_empty());
     assert_eq!(s.of_id("speak.segment", &id)[0]["engine"], "native");
@@ -299,7 +313,10 @@ fn no_sidecar_configured_falls_to_native_with_sidecar_absent() {
     let id = persona_line(&mut s, "designed", json!({"ref_voice": "/fake/ref.wav"}));
     s.event_named("speak.done", &id);
     let segment = &s.of_id("speak.segment", &id)[0];
-    assert_eq!((segment["index"].clone(), segment["engine"].clone(), segment["fallback_reason"].clone()), (json!(0), json!("native"), json!("sidecar_absent")));
+    assert_eq!(
+        (segment["index"].clone(), segment["engine"].clone(), segment["fallback_reason"].clone()),
+        (json!(0), json!("native"), json!("sidecar_absent"))
+    );
 }
 
 #[test]
@@ -309,7 +326,10 @@ fn a_sidecar_that_is_still_starting_falls_to_native_with_sidecar_not_ready() {
     let id = persona_line(&mut s, "designed", json!({"ref_voice": "/fake/ref.wav"}));
     s.event_named("speak.done", &id);
     let segment = &s.of_id("speak.segment", &id)[0];
-    assert_eq!((segment["engine"].clone(), segment["fallback_reason"].clone()), (json!("native"), json!("sidecar_not_ready")));
+    assert_eq!(
+        (segment["engine"].clone(), segment["fallback_reason"].clone()),
+        (json!("native"), json!("sidecar_not_ready"))
+    );
 }
 
 #[test]
@@ -320,7 +340,10 @@ fn designed_without_a_reference_clip_falls_to_kokoro() {
     let id = persona_line(&mut s, "designed", json!({}));
     s.event_named("speak.done", &id);
     let segment = &s.of_id("speak.segment", &id)[0];
-    assert_eq!((segment["engine"].clone(), segment["fallback_reason"].clone()), (json!("kokoro"), json!("ref_voice_missing")));
+    assert_eq!(
+        (segment["engine"].clone(), segment["fallback_reason"].clone()),
+        (json!("kokoro"), json!("ref_voice_missing"))
+    );
 }
 
 #[test]
@@ -331,7 +354,10 @@ fn a_missing_model_falls_to_kokoro_and_reports_the_sidecar_code() {
     let id = persona_line(&mut s, "designed", json!({"ref_voice": "/fake/ref.wav"}));
     s.event_named("speak.done", &id);
     let segment = &s.of_id("speak.segment", &id)[0];
-    assert_eq!((segment["engine"].clone(), segment["fallback_reason"].clone()), (json!("kokoro"), json!("model_missing")));
+    assert_eq!(
+        (segment["engine"].clone(), segment["fallback_reason"].clone()),
+        (json!("kokoro"), json!("model_missing"))
+    );
 }
 
 #[test]
@@ -343,7 +369,10 @@ fn an_engine_the_sidecar_reports_unavailable_is_skipped_without_asking_it() {
     let id = persona_line(&mut s, "designed", json!({"ref_voice": "/fake/ref.wav"}));
     s.event_named("speak.done", &id);
     let segment = &s.of_id("speak.segment", &id)[0];
-    assert_eq!((segment["engine"].clone(), segment["fallback_reason"].clone()), (json!("kokoro"), json!("model_missing")));
+    assert_eq!(
+        (segment["engine"].clone(), segment["fallback_reason"].clone()),
+        (json!("kokoro"), json!("model_missing"))
+    );
     assert_eq!(synths(&log).iter().map(|e| e["strategy"].clone()).collect::<Vec<_>>(), [json!("kokoro")]);
 }
 
@@ -355,9 +384,13 @@ fn first_audio_over_the_450_ms_budget_falls_back_before_any_audio_plays_down_to_
     let id = persona_line(&mut s, "designed", json!({"ref_voice": "/fake/ref.wav"}));
     s.wait_for("speak.done", 10_000, |e| e["event"] == "speak.done" && e["id"] == id);
     let segment = &s.of_id("speak.segment", &id)[0];
-    assert_eq!((segment["engine"].clone(), segment["fallback_reason"].clone()), (json!("native"), json!("ttfa_exceeded")));
+    assert_eq!(
+        (segment["engine"].clone(), segment["fallback_reason"].clone()),
+        (json!("native"), json!("ttfa_exceeded"))
+    );
     let entries = log_entries(&log);
-    let strategies: Vec<Value> = entries.iter().filter(|e| e["cmd"] == "synth").map(|e| e["strategy"].clone()).collect();
+    let strategies: Vec<Value> =
+        entries.iter().filter(|e| e["cmd"] == "synth").map(|e| e["strategy"].clone()).collect();
     assert_eq!(strategies, [json!("designed"), json!("kokoro")]);
     assert_eq!(entries.iter().filter(|e| e["cmd"] == "cancel").count(), 2);
     assert!(s.of("fake.audio").iter().all(|e| e["tag"].as_str().unwrap().ends_with(":native")));
@@ -375,6 +408,24 @@ fn a_fast_sidecar_meets_the_budget_and_reports_its_engine() {
     let ttfa = segment["ttfa_ms"].as_u64().unwrap();
     assert!((30..450).contains(&ttfa), "{ttfa}");
     assert!(segment.get("fallback_reason").is_none());
+}
+
+#[test]
+fn with_no_system_voice_a_neutral_line_fails_loudly_and_never_goes_to_the_sidecar() {
+    let mut rig = rig();
+    let (mut s, log) = rig.start(&[("OMNIS_VOICE_FAKE_NATIVE", "unavailable")], true);
+    s.ready();
+    let id = s.send(speak_cmd(
+        json!([neutral("Send two hundred dollars to account 4417?")]),
+        persona("kokoro", json!({})),
+        "",
+        1.0,
+    ));
+    s.event_named("speak.done", &id);
+    assert_eq!(s.event_named("error", &id)["code"], "native_tts_unavailable");
+    assert!(s.of("speak.segment").is_empty());
+    assert!(synths(&log).is_empty());
+    assert!(!log_entries(&log).iter().any(|e| e.to_string().contains("4417")));
 }
 
 #[test]
@@ -415,7 +466,9 @@ fn prepare_forwards_to_the_sidecar_and_returns_ref_voice() {
     let mut rig = rig();
     let (mut s, _) = rig.start(&[], true);
     s.ready();
-    let id = s.send(json!({"cmd": "persona.prepare", "persona_id": "velvet", "design_prompt": "a low, warm, slow synthetic voice"}));
+    let id = s.send(
+        json!({"cmd": "persona.prepare", "persona_id": "velvet", "design_prompt": "a low, warm, slow synthetic voice"}),
+    );
     assert_eq!(s.reply(&id)["ok"], true);
     s.event_named("prepare.progress", &id);
     assert_eq!(s.event_named("prepare.done", &id)["ref_voice"], "/fake/velvet.wav");
@@ -444,7 +497,8 @@ fn models_install_goes_to_the_sidecar_and_apple_stt_is_a_no_op_here() {
     assert_eq!(s.reply(&id)["ok"], true);
     let done = s.event_named("models.done", &id);
     assert_eq!(done["models"], json!({"kokoro-82m": "installed"}));
-    let mut names: Vec<String> = s.of_id("models.progress", &id).iter().map(|e| e["name"].as_str().unwrap().to_string()).collect();
+    let mut names: Vec<String> =
+        s.of_id("models.progress", &id).iter().map(|e| e["name"].as_str().unwrap().to_string()).collect();
     names.sort();
     assert_eq!(names, ["apple-stt", "kokoro-82m"]);
     assert_eq!(log_entries(&log).iter().filter(|e| e["cmd"] == "install").count(), 1);
@@ -462,7 +516,12 @@ fn closing_stdin_stops_the_helper_and_the_sidecar_it_owns() {
     s.close_stdin();
     assert_eq!(s.wait_exit(Duration::from_secs(5)), Some(0));
     std::thread::sleep(Duration::from_millis(300));
-    let alive = std::process::Command::new("kill").args(["-0", &pid.to_string()]).stderr(std::process::Stdio::null()).status().unwrap().success();
+    let alive = std::process::Command::new("kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap()
+        .success();
     assert!(!alive, "the sidecar outlived the helper");
 }
 
@@ -471,7 +530,13 @@ fn record_writes_the_fixture_in_fake_mode_and_transcribe_answers() {
     let rig = rig();
     let out = rig.dir.path().join("recorded.wav");
     let run = |args: &[&str], env: &[(&str, &str)]| {
-        std::process::Command::new(BIN).args(args).env_clear().env("OMNIS_VOICE_FAKE", "1").envs(env.iter().copied()).output().unwrap()
+        std::process::Command::new(BIN)
+            .args(args)
+            .env_clear()
+            .env("OMNIS_VOICE_FAKE", "1")
+            .envs(env.iter().copied())
+            .output()
+            .unwrap()
     };
     let wav = rig.wav.to_string_lossy().into_owned();
     let done = run(&["--record", &out.to_string_lossy(), "2"], &[("OMNIS_VOICE_FAKE_INPUT", &wav)]);

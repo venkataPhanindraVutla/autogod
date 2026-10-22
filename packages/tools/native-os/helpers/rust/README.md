@@ -2,12 +2,13 @@
 
 **Responsibility:** the Rust native helpers for Windows and Linux (ADR-0010): one cargo workspace, one binary name, `omnis-native-helper` (`.exe` on Windows), speaking the Swift helper's wire format.
 
-**Owning tasks:** T-410 (workspace, proto crate, Linux helper), T-400 (Windows helper, builds on the proto crate).
+**Owning tasks:** T-410 (workspace, proto crate, Linux helper), T-400 (Windows helper, builds on the proto crate), T-420 (`omnis-voice`).
 
 | Crate | What it is |
 |---|---|
 | `omnis-helper-proto` | Wire format, dispatcher, fixtures, command runner. No Unix-only code: `cargo check --target x86_64-pc-windows-msvc` passes. |
 | `omnis-helper-linux` | The Linux helper: one module per group, D-Bus through `zbus`, CLI tools through the command runner. |
+| `omnis-voice` | The local voice helper `omnis-voice-helper` (T-420; a different binary from `omnis-native-helper`): ADR-0009 appendix A over cpal, speech-dispatcher or OneCore for the neutral voice, the speech sidecar for listening and persona voices. See `omnis-voice/README.md`. `docker/linux-voice-test.sh` runs its Linux live suite. |
 | `omnis-helper-windows` | The Windows helper (T-400): one module per group over a backend trait, live Win32 and WinRT code in `src/sys` (Windows only, compile-checked here). Methods table and manual check in its README. The binary is built with `--features bin` so it never overwrites the Linux binary in the shared target directory. |
 
 ## Wire format (`omnis-helper-proto`)

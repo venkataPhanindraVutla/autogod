@@ -8,12 +8,12 @@ from pathlib import Path
 import pytest
 
 SRC = str(Path(__file__).resolve().parents[1] / "src")
-HEAVY = ["mlx", "mlx_audio", "parakeet_mlx", "huggingface_hub", "numpy", "soundfile"]
+HEAVY = ["mlx", "mlx_audio", "parakeet_mlx", "huggingface_hub", "numpy", "soundfile", "sherpa_onnx", "kokoro_onnx", "onnxruntime"]
 
 
 def test_package_imports_without_the_models_extra():
     code = (
-        "import sys, omnis_speech, omnis_speech.main, omnis_speech.real_engines, omnis_speech.server\n"
+        "import sys, omnis_speech, omnis_speech.main, omnis_speech.real_engines, omnis_speech.onnx_engines, omnis_speech.server\n"
         f"bad = [m for m in {HEAVY!r} if m in sys.modules]\n"
         "assert not bad, bad\n"
     )

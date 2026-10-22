@@ -363,7 +363,11 @@ mod tests {
 
     #[test]
     fn only_base_voices_are_listed() {
-        let lines = vec!["Afrikaans\taf\tnone".to_string(), "Afrikaans+Adam\taf\tAdam".to_string(), "English\ten\tnone".to_string()];
+        let lines = vec![
+            "Afrikaans\taf\tnone".to_string(),
+            "Afrikaans+Adam\taf\tAdam".to_string(),
+            "English\ten\tnone".to_string(),
+        ];
         let voices = parse_voices(&lines);
         assert_eq!(voices.len(), 2);
         assert_eq!(voices[1]["language"], "en");

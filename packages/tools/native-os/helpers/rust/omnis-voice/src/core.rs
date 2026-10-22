@@ -8,7 +8,9 @@ use crate::input::AudioInput;
 use crate::native::{NativeEvent, NativeJob, NativeSynth};
 use crate::pcm::{base64_decode, base64_encode, to_i16le, PcmBlock, STT_RATE};
 use crate::playq::{AudioSink, PlayQueue};
-use crate::proto::{engine_chain, parse_command, parse_line, Command, CommandError, Output, SpeakRequest, MAX_LINE_BYTES};
+use crate::proto::{
+    engine_chain, parse_command, parse_line, Command, CommandError, Output, SpeakRequest, MAX_LINE_BYTES,
+};
 use crate::sidecar::{Exit, SidecarClient, SidecarState};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -110,7 +112,10 @@ pub fn usable_clip_path(path: &str) -> bool {
     let bytes = path.as_bytes();
     let absolute = path.starts_with('/')
         || path.starts_with("\\\\")
-        || (bytes.len() > 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && (bytes[2] == b'\\' || bytes[2] == b'/'));
+        || (bytes.len() > 2
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && (bytes[2] == b'\\' || bytes[2] == b'/'));
     absolute && path.ends_with(".wav") && !path.split(['/', '\\']).any(|part| part == "..")
 }
 
@@ -156,7 +161,8 @@ impl Core {
                 let (_, timer) = self.timers.remove(index);
                 self.timer(timer);
             }
-            let wait = self.timers.iter().map(|(at, _)| *at).min().map(|at| at.saturating_duration_since(Instant::now()));
+            let wait =
+                self.timers.iter().map(|(at, _)| *at).min().map(|at| at.saturating_duration_since(Instant::now()));
             let message = match wait {
                 Some(wait) => match self.rx.recv_timeout(wait) {
                     Ok(message) => message,
@@ -229,7 +235,8 @@ impl Core {
     fn timer(&mut self, timer: Timer) {
         match timer {
             Timer::Ttfa { segment_id } => {
-                let live = self.current.as_ref().is_some_and(|r| r.segment_id == segment_id && !r.committed && !r.finished);
+                let live =
+                    self.current.as_ref().is_some_and(|r| r.segment_id == segment_id && !r.committed && !r.finished);
                 if live {
                     self.sidecar.send(&json!({"cmd": "cancel", "segment_id": segment_id}));
                     self.fallback("ttfa_exceeded".into());
@@ -294,15 +301,19 @@ impl Core {
             return Ok(());
         }
         if let Some(open) = &self.devices.open_audio {
-            open(&self.devices.queue).map_err(|_| CommandError { code: "audio_unavailable", message: "the audio engine could not start" })?;
+            open(&self.devices.queue)
+                .map_err(|_| CommandError { code: "audio_unavailable", message: "the audio engine could not start" })?;
         }
         self.audio_started = true;
         Ok(())
     }
 
     fn status(&mut self, id: &str) {
-        let engines: Vec<&str> =
-            if matches!(self.sidecar.state, SidecarState::Starting | SidecarState::Ready) { vec!["parakeet"] } else { vec![] };
+        let engines: Vec<&str> = if matches!(self.sidecar.state, SidecarState::Starting | SidecarState::Ready) {
+            vec!["parakeet"]
+        } else {
+            vec![]
+        };
         if self.sidecar.state == SidecarState::Ready {
             let request = self.sidecar.next_id("st");
             self.sidecar.send(&json!({"cmd": "status", "id": request}));
@@ -319,7 +330,10 @@ impl Core {
         self.end_listening();
         self.listen_token += 1;
         if engine == "apple" {
-            return Err(CommandError { code: "stt_unavailable", message: "the apple engine is only available on macOS" });
+            return Err(CommandError {
+                code: "stt_unavailable",
+                message: "the apple engine is only available on macOS",
+            });
         }
         self.ensure_audio()?;
         let token = self.listen_token;
@@ -335,7 +349,11 @@ impl Core {
         }))?;
         if let Some(code) = note.filter(|_| !self.echo_reported) {
             self.echo_reported = true;
-            self.out.error(None, code, "echo cancellation is off; hold the key to talk and use headphones for barge-in");
+            self.out.error(
+                None,
+                code,
+                "echo cancellation is off; hold the key to talk and use headphones for barge-in",
+            );
         }
         self.listening = Some(Listen {
             token,
@@ -563,7 +581,8 @@ impl Core {
         let id = self.job(job_uid).map(|j| j.id.clone());
         let Some(run) = self.current.as_mut() else { return };
         run.committed = true;
-        let mut fields = json!({"index": run.index, "engine": engine, "ttfa_ms": run.attempt_start.elapsed().as_millis() as u64});
+        let mut fields =
+            json!({"index": run.index, "engine": engine, "ttfa_ms": run.attempt_start.elapsed().as_millis() as u64});
         if let Some(reason) = &run.last_reason {
             fields["fallback_reason"] = json!(reason);
         }
@@ -626,7 +645,9 @@ impl Core {
         }
         for (_, entry) in std::mem::take(&mut self.pending) {
             match entry {
-                Pending::Transcribe { listen_id, .. } => self.out.error(Some(&listen_id), "sidecar_crashed", "the sidecar stopped"),
+                Pending::Transcribe { listen_id, .. } => {
+                    self.out.error(Some(&listen_id), "sidecar_crashed", "the sidecar stopped")
+                }
                 Pending::Design { command_id } | Pending::Install { command_id } => {
                     self.out.error(Some(&command_id), "sidecar_crashed", "the sidecar stopped")
                 }
@@ -662,7 +683,11 @@ impl Core {
                     if usable_clip_path(path) {
                         self.out.event("prepare.done", Some(&command_id), json!({"ref_voice": path}));
                     } else {
-                        self.out.error(Some(&command_id), "bad_ref_voice", "the sidecar returned an unusable clip path");
+                        self.out.error(
+                            Some(&command_id),
+                            "bad_ref_voice",
+                            "the sidecar returned an unusable clip path",
+                        );
                     }
                 }
             }
@@ -730,7 +755,8 @@ impl Core {
 
     fn prepare(&mut self, id: &str, persona_id: &str, prompt: &str) -> Result<(), CommandError> {
         if self.sidecar.state != SidecarState::Ready {
-            let code = if self.sidecar.state == SidecarState::Absent { "sidecar_absent" } else { "sidecar_unavailable" };
+            let code =
+                if self.sidecar.state == SidecarState::Absent { "sidecar_absent" } else { "sidecar_unavailable" };
             return Err(CommandError { code, message: "the speech sidecar is not ready" });
         }
         let request_id = self.sidecar.next_id("d");
@@ -743,9 +769,11 @@ impl Core {
 
     fn models_install(&mut self, id: &str, names: Vec<String>) -> Result<(), CommandError> {
         // `apple-stt` is macOS's own speech assets; there is nothing to install here.
-        let (local, remote): (Vec<String>, Vec<String>) = names.into_iter().partition(|n| n == "apple-stt" || n.starts_with("apple-stt:"));
+        let (local, remote): (Vec<String>, Vec<String>) =
+            names.into_iter().partition(|n| n == "apple-stt" || n.starts_with("apple-stt:"));
         if !remote.is_empty() && self.sidecar.state != SidecarState::Ready {
-            let code = if self.sidecar.state == SidecarState::Absent { "sidecar_absent" } else { "sidecar_unavailable" };
+            let code =
+                if self.sidecar.state == SidecarState::Absent { "sidecar_absent" } else { "sidecar_unavailable" };
             return Err(CommandError { code, message: "the speech sidecar is not ready" });
         }
         self.out.reply(id, json!({}));

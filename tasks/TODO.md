@@ -74,8 +74,16 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 - [ ] Windows resource embedding (icon and version info) in a real `tauri build`. T-404's cross-check stubbed the resource compiler.
 - [ ] Job Object assignment race: children are assigned right after spawn, not created suspended. Decide whether to switch to create-suspended and resume.
 - [ ] Realtime voice in WebView2.
+- [ ] **T-420 local voice (the voice helper's Windows adapter is only compile-checked):**
+  - [ ] Build `cargo build --release -p omnis-voice` (binary `omnis-voice-helper.exe`), set `OMNIS_VOICE_HELPER` and `OMNIS_SPEECH_SIDECAR` (the `apps/speech-sidecar` directory; `uv sync --extra onnx` there). With both set and nothing chosen in Settings, voice mode defaults to Local; with either missing, to Realtime.
+  - [ ] Run `omnis-voice-helper.exe --voice` and type the lines from `omnis-voice/README.md`: `voices.native` lists the OneCore voices (with the "Natural" ones marked `premium`); a neutral `speak` is spoken by a OneCore voice (`speak.segment` engine `native`, no `fallback_reason`) and never reaches the sidecar.
+  - [ ] `stop` and a `listen.start` during speech cut the audio at once (under 50 ms to the reply, no tail).
+  - [ ] Microphone: `--record %TEMP%\t.wav 3` writes audio; `listen.start` with `engine: parakeet` then `listen.stop` returns text once the Parakeet ONNX model is installed from Settings. `error voice_processing_unavailable` appears only when the communications endpoint was not found. Check echo: with speakers on, the transcript of a quiet room should not contain the helper's own speech (WASAPI communications processing is best effort; cpal cannot set the stream category).
+  - [ ] Install `kokoro-82m-onnx` and `parakeet-tdt-0.6b-v3-onnx` from Settings (after the integrator pins them); persona voices speak with Kokoro (`designed` falls back with `model_missing`, by design). Decide from the bench whether Qwen3-TTS needs a Windows CPU path.
+  - [ ] Kill switch ends the voice helper (its Job Object) and the sidecar with it; no `omnis-voice-helper.exe` or `python.exe` is left.
 
 **Linux desktop (container tests cover the headless parts)**
+- [ ] T-420 local voice on a real desktop: PipeWire and PulseAudio devices through cpal, speech-dispatcher with a real voice (not only espeak-ng), and echo cancellation with `pactl load-module module-echo-cancel` loaded (the helper selects the echo-cancel source; without it echo cancellation is off and only push-to-talk protects against self-hearing). Run the ONNX models after the integrator pins them.
 - [ ] On a real GNOME Wayland and an X11 session: helper methods (audio, brightness, Wi-Fi, notifications, Secret Service), the tray, the kill switch (tray item; the global hotkey is unavailable on Wayland), WebKitGTK WebRTC for Realtime voice.
 
 **Polish (T-503, T-504)**

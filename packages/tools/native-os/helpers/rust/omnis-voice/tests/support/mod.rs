@@ -129,7 +129,11 @@ impl Session {
             }
             let left = end.saturating_duration_since(Instant::now());
             if left.is_zero() {
-                let names: Vec<String> = guard.events.iter().map(|e| e["event"].as_str().map(str::to_string).unwrap_or_else(|| e.to_string())).collect();
+                let names: Vec<String> = guard
+                    .events
+                    .iter()
+                    .map(|e| e["event"].as_str().map(str::to_string).unwrap_or_else(|| e.to_string()))
+                    .collect();
                 panic!("timed out waiting for {what}; events so far: {names:?}");
             }
             guard = self.log.1.wait_timeout(guard, left).unwrap().0;

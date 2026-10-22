@@ -98,7 +98,9 @@ fn describe(voice: &VoiceInformation) -> windows::core::Result<Value> {
     let name = voice.DisplayName()?.to_string();
     // The OneCore "Natural" voices are the neural ones.
     let quality = if name.contains("Natural") { "premium" } else { "default" };
-    Ok(json!({"id": voice.Id()?.to_string(), "name": name, "language": voice.Language()?.to_string(), "quality": quality}))
+    Ok(
+        json!({"id": voice.Id()?.to_string(), "name": name, "language": voice.Language()?.to_string(), "quality": quality}),
+    )
 }
 
 /// The friendly name of the default communications capture endpoint, to match against cpal's device names.

@@ -30,10 +30,20 @@ macro_rules! live_only {
     };
 }
 
-const PASS_THROUGH: &[&str] = &["HOME", "USER", "XDG_RUNTIME_DIR", "XDG_DATA_HOME", "XDG_DATA_DIRS", "PULSE_RUNTIME_PATH", "PULSE_SERVER", "LANG"];
+const PASS_THROUGH: &[&str] = &[
+    "HOME",
+    "USER",
+    "XDG_RUNTIME_DIR",
+    "XDG_DATA_HOME",
+    "XDG_DATA_DIRS",
+    "PULSE_RUNTIME_PATH",
+    "PULSE_SERVER",
+    "LANG",
+];
 
 fn start(extra: &[(&str, &str)]) -> Session {
-    let owned: Vec<(String, String)> = PASS_THROUGH.iter().filter_map(|n| std::env::var(n).ok().map(|v| ((*n).to_string(), v))).collect();
+    let owned: Vec<(String, String)> =
+        PASS_THROUGH.iter().filter_map(|n| std::env::var(n).ok().map(|v| ((*n).to_string(), v))).collect();
     let mut env: Vec<(&str, &str)> = owned.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     env.extend_from_slice(extra);
     Session::start_with(&["--voice"], &env, true)
@@ -108,7 +118,9 @@ fn stop_silences_speech_dispatcher_within_50_ms() {
     let dir = tempfile::tempdir().unwrap();
     let capture = Capture::start(dir.path(), "stop.raw");
     let mut s = start(&[]);
-    let long = "This is a long sentence that keeps going so that the stop command has plenty of speech left to cut off. ".repeat(6);
+    let long =
+        "This is a long sentence that keeps going so that the stop command has plenty of speech left to cut off. "
+            .repeat(6);
     let id = s.send(speak_cmd(json!([{"text": long, "register": "neutral"}]), persona("native", json!({})), "", 1.0));
     s.wait_for("the voice to start", 20_000, |e| e["event"] == "speak.segment" && e["id"] == id);
     std::thread::sleep(Duration::from_millis(500));
@@ -133,7 +145,12 @@ fn persona_audio_from_the_sidecar_plays_through_cpal_to_the_sink() {
     let capture = Capture::start(dir.path(), "persona.raw");
     let mut s = start(&[("OMNIS_VOICE_FAKE_SIDECAR", "self"), ("FAKE_SIDECAR_TONE", "1")]);
     s.ready();
-    let id = s.send(speak_cmd(json!([{"text": "A persona line.", "register": "persona"}]), persona("kokoro", json!({})), "", 1.0));
+    let id = s.send(speak_cmd(
+        json!([{"text": "A persona line.", "register": "persona"}]),
+        persona("kokoro", json!({})),
+        "",
+        1.0,
+    ));
     assert_eq!(s.reply(&id)["ok"], true);
     s.wait_for("speak.done", 20_000, |e| e["event"] == "speak.done" && e["id"] == id);
     assert_eq!(s.of_id("speak.segment", &id)[0]["engine"], "kokoro");
@@ -164,7 +181,13 @@ fn listening_captures_the_microphone_through_cpal_and_reports_echo_cancellation_
 fn an_echo_cancel_source_is_selected_when_the_module_is_loaded() {
     live_only!();
     let loaded = Command::new("pactl")
-        .args(["load-module", "module-echo-cancel", "aec_method=null", "source_name=echo_cancel_source", "sink_name=echo_cancel_sink"])
+        .args([
+            "load-module",
+            "module-echo-cancel",
+            "aec_method=null",
+            "source_name=echo_cancel_source",
+            "sink_name=echo_cancel_sink",
+        ])
         .stderr(Stdio::null())
         .output()
         .ok()

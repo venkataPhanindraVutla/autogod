@@ -59,6 +59,9 @@ export const MODEL_SIZES: ReadonlyArray<{ name: string; label: string; size: str
   { name: 'kokoro-82m', label: 'Kokoro 82M (fast fallback voice)', size: 'about 0.3 GB' },
   { name: 'qwen3-tts-customvoice-1.7b', label: 'Qwen3-TTS CustomVoice 1.7B (optional, live style instructions; only if the bench shows it is fast enough)', size: 'about 3.4 GB' },
   { name: 'parakeet-tdt-0.6b-v3', label: 'Parakeet TDT 0.6B v3 (optional listening engine)', size: 'about 1.2 GB' },
+  // Windows and Linux (T-420). The speech sidecar installs the set that fits its platform and skips the other.
+  { name: 'parakeet-tdt-0.6b-v3-onnx', label: 'Parakeet TDT 0.6B v3, ONNX (listening engine on Windows and Linux)', size: 'about 0.7 GB' },
+  { name: 'kokoro-82m-onnx', label: 'Kokoro 82M, ONNX (persona voices on Windows and Linux)', size: 'about 0.3 GB' },
 ]
 
 export interface NativeVoice {

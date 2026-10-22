@@ -74,8 +74,10 @@ impl ToMono16k {
     }
 
     pub fn push(&mut self, interleaved: &[f32]) -> Vec<f32> {
-        let mut mono: Vec<f32> =
-            interleaved.chunks_exact(self.channels).map(|frame| frame.iter().sum::<f32>() / self.channels as f32).collect();
+        let mut mono: Vec<f32> = interleaved
+            .chunks_exact(self.channels)
+            .map(|frame| frame.iter().sum::<f32>() / self.channels as f32)
+            .collect();
         if (self.rate - STT_RATE).abs() < f64::EPSILON {
             return mono;
         }
@@ -104,7 +106,8 @@ const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 pub fn base64_encode(data: &[u8]) -> String {
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
-        let n = (chunk[0] as u32) << 16 | (*chunk.get(1).unwrap_or(&0) as u32) << 8 | *chunk.get(2).unwrap_or(&0) as u32;
+        let n =
+            (chunk[0] as u32) << 16 | (*chunk.get(1).unwrap_or(&0) as u32) << 8 | *chunk.get(2).unwrap_or(&0) as u32;
         out.push(B64[(n >> 18) as usize & 63] as char);
         out.push(B64[(n >> 12) as usize & 63] as char);
         out.push(if chunk.len() > 1 { B64[(n >> 6) as usize & 63] as char } else { '=' });
@@ -180,8 +183,14 @@ pub fn parse_wav(bytes: &[u8]) -> Result<Wav, &'static str> {
     let samples: Vec<f32> = match (format, bits) {
         (1, 16) => data.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32768.0).collect(),
         (1, 8) => data.iter().map(|b| (*b as f32 - 128.0) / 128.0).collect(),
-        (1, 24) => data.chunks_exact(3).map(|b| (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f32 / 8_388_608.0).collect(),
-        (1, 32) => data.chunks_exact(4).map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f32 / 2_147_483_648.0).collect(),
+        (1, 24) => data
+            .chunks_exact(3)
+            .map(|b| (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f32 / 8_388_608.0)
+            .collect(),
+        (1, 32) => data
+            .chunks_exact(4)
+            .map(|b| i32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f32 / 2_147_483_648.0)
+            .collect(),
         (3, 32) => data.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect(),
         _ => return Err("unsupported WAV encoding"),
     };
@@ -190,7 +199,8 @@ pub fn parse_wav(bytes: &[u8]) -> Result<Wav, &'static str> {
 
 impl Wav {
     pub fn mono(&self) -> PcmBlock {
-        let samples = self.samples.chunks_exact(self.channels).map(|f| f.iter().sum::<f32>() / self.channels as f32).collect();
+        let samples =
+            self.samples.chunks_exact(self.channels).map(|f| f.iter().sum::<f32>() / self.channels as f32).collect();
         PcmBlock { samples, rate: self.rate as f64 }
     }
 }

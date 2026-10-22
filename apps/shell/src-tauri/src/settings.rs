@@ -130,7 +130,29 @@ fn valid_root(root: &str) -> bool {
         && !omnis_platform::has_parent_component(root)
 }
 
+/// What the voice settings default to when the user has not chosen (`None` in `settings.json`), for the
+/// operating system `os` (`std::env::consts::OS`). On macOS the UI's own defaults apply (local mode, Apple
+/// listening), so nothing is filled in. On Windows and Linux (ADR-0010 section 9, T-420) local voice is the
+/// default only when the voice helper and the speech sidecar are installed, and its listening engine is
+/// Parakeet (there is no Apple engine); otherwise `realtime`, which needs nothing installed.
+pub fn voice_defaults(os: &str, voice_installed: bool) -> Option<(&'static str, &'static str)> {
+    if os == "macos" {
+        return None;
+    }
+    Some((if voice_installed { "local" } else { "realtime" }, "parakeet"))
+}
+
 impl Settings {
+    /// Fills only the voice keys the user has not set. Nothing is written to disk, so installing the
+    /// voice engine later turns local mode on by itself unless the user chose a mode.
+    pub fn with_voice_defaults(mut self, os: &str, voice_installed: bool) -> Self {
+        if let Some((mode, engine)) = voice_defaults(os, voice_installed) {
+            self.voice_mode.get_or_insert_with(|| mode.to_string());
+            self.voice_stt_engine.get_or_insert_with(|| engine.to_string());
+        }
+        self
+    }
+
     /// A missing file is the default; a broken file is an error the host logs, not a silent default
     /// that would drop the user's roots.
     pub fn load(data_dir: &Path) -> Result<Self, String> {
@@ -455,6 +477,32 @@ mod tests {
         assert_eq!(after.roots, vec!["/r".to_string()]);
         let fresh = Settings::load(&temp("voice-fresh")).unwrap();
         assert!(fresh.voice_mode.is_none() && !fresh.voice_migrated);
+    }
+
+    #[test]
+    fn voice_defaults_depend_on_the_os_and_on_the_installed_engine() {
+        assert_eq!(voice_defaults("macos", true), None);
+        assert_eq!(voice_defaults("macos", false), None);
+        for os in ["windows", "linux"] {
+            assert_eq!(voice_defaults(os, true), Some(("local", "parakeet")));
+            assert_eq!(voice_defaults(os, false), Some(("realtime", "parakeet")));
+        }
+        let fresh = || Settings::load(&temp("voice-defaults-fresh")).unwrap();
+        assert!(fresh().with_voice_defaults("macos", true).voice_mode.is_none());
+        let linux = fresh().with_voice_defaults("linux", false);
+        assert_eq!(linux.voice_mode.as_deref(), Some("realtime"));
+        assert_eq!(linux.voice_stt_engine.as_deref(), Some("parakeet"));
+        assert_eq!(fresh().with_voice_defaults("windows", true).voice_mode.as_deref(), Some("local"));
+        // A choice the user made is never overridden, and asking for defaults writes nothing.
+        let dir = temp("voice-defaults-chosen");
+        let patch = SettingsPatch {
+            voice_mode: Some("local".into()),
+            voice_stt_engine: Some("apple".into()),
+            ..Default::default()
+        };
+        let kept = Settings::patch(&dir, &patch).unwrap().with_voice_defaults("linux", false);
+        assert_eq!((kept.voice_mode.as_deref(), kept.voice_stt_engine.as_deref()), (Some("local"), Some("apple")));
+        assert!(!temp("voice-defaults-fresh").join("settings.json").exists());
     }
 
     #[test]

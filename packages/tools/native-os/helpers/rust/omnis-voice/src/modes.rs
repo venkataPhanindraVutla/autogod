@@ -2,7 +2,7 @@
 
 use crate::core::{Core, Devices, Msg};
 use crate::input::{read_fixture, AudioInput, FileInput, MicInput};
-use crate::native::{system_synth, FakeSynth};
+use crate::native::{system_synth, FakeSynth, NativeSynth, UnavailableSynth};
 use crate::pcm::{base64_encode, parse_wav, to_i16le, wav_bytes, STT_RATE};
 use crate::playq::{start_fake_driver, AudioSink, PlayQueue, QueueSink, SINK_RATE};
 use crate::proto::{Output, MAX_GLOSSARY_CHARS};
@@ -40,7 +40,12 @@ pub fn run_voice() -> i32 {
         Devices {
             sink,
             queue,
-            native: Arc::new(FakeSynth::new(env_u64("OMNIS_VOICE_FAKE_NATIVE_MS").unwrap_or(5))),
+            // OMNIS_VOICE_FAKE_NATIVE=unavailable: a machine with no system voice.
+            native: if std::env::var("OMNIS_VOICE_FAKE_NATIVE").as_deref() == Ok("unavailable") {
+                Arc::new(UnavailableSynth) as Arc<dyn NativeSynth>
+            } else {
+                Arc::new(FakeSynth::new(env_u64("OMNIS_VOICE_FAKE_NATIVE_MS").unwrap_or(5)))
+            },
             input: Box::new(FileInput::new(std::env::var("OMNIS_VOICE_FAKE_INPUT").unwrap_or_default())),
             open_audio: None,
         }
@@ -131,10 +136,16 @@ pub fn transcribe(path: &str, glossary_path: Option<&str>) -> i32 {
     let glossary: Vec<String> = glossary_path
         .and_then(|p| std::fs::read_to_string(p).ok())
         .map(|text| {
-            text.lines().map(str::to_string).filter(|l| !l.is_empty() && l.chars().count() <= MAX_GLOSSARY_CHARS).collect()
+            text.lines()
+                .map(str::to_string)
+                .filter(|l| !l.is_empty() && l.chars().count() <= MAX_GLOSSARY_CHARS)
+                .collect()
         })
         .unwrap_or_default();
-    let Ok(block) = std::fs::read(path).map_err(|_| ()).and_then(|b| parse_wav(&b).map_err(|_| ())).map(|w| w.mono().resampled(STT_RATE))
+    let Ok(block) = std::fs::read(path)
+        .map_err(|_| ())
+        .and_then(|b| parse_wav(&b).map_err(|_| ()))
+        .map(|w| w.mono().resampled(STT_RATE))
     else {
         return fail("stt_unavailable");
     };

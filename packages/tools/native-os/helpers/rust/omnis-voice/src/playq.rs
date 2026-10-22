@@ -79,7 +79,9 @@ impl PlayQueue {
         while filled < out.len() {
             let Some(item) = state.items.front_mut() else { break };
             let take = (item.samples.len() - item.position).min(out.len() - filled);
-            for (dst, src) in out[filled..filled + take].iter_mut().zip(&item.samples[item.position..item.position + take]) {
+            for (dst, src) in
+                out[filled..filled + take].iter_mut().zip(&item.samples[item.position..item.position + take])
+            {
                 *dst = src * volume;
             }
             item.position += take;
@@ -112,7 +114,8 @@ impl AudioSink for QueueSink {
     fn enqueue(&self, block: PcmBlock, tag: String, token: u64) {
         let original = block.samples.len();
         let target = self.queue.rate() as f64;
-        let samples = if (block.rate - target).abs() < f64::EPSILON { block.samples } else { block.resampled(target).samples };
+        let samples =
+            if (block.rate - target).abs() < f64::EPSILON { block.samples } else { block.resampled(target).samples };
         if samples.is_empty() {
             (self.queue.played)(token);
             return;

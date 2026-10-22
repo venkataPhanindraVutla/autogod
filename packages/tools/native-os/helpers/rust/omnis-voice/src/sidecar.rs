@@ -91,9 +91,10 @@ impl SidecarClient {
         let test_double = std::env::var("OMNIS_VOICE_FAKE_SIDECAR").ok().filter(|s| s == "self");
         let launch = if fake || test_double.is_some() {
             match std::env::var("OMNIS_VOICE_FAKE_SIDECAR").ok().filter(|s| !s.is_empty()) {
-                Some(script) if script == "self" => std::env::current_exe()
-                    .ok()
-                    .map(|exe| Launch { executable: exe.to_string_lossy().into_owned(), arguments: vec!["--fake-sidecar".into()] }),
+                Some(script) if script == "self" => std::env::current_exe().ok().map(|exe| Launch {
+                    executable: exe.to_string_lossy().into_owned(),
+                    arguments: vec!["--fake-sidecar".into()],
+                }),
                 Some(script) => Some(Launch { executable: script, arguments: Vec::new() }),
                 None => None,
             }
@@ -178,7 +179,8 @@ impl SidecarClient {
                 SidecarState::Starting
             };
             if let Some(models) = event.get("models").and_then(Value::as_object) {
-                self.models = models.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect();
+                self.models =
+                    models.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect();
             }
             if let Some(engines) = event.get("engines").and_then(Value::as_object) {
                 self.engines = engines.iter().filter_map(|(k, v)| v.as_bool().map(|b| (k.clone(), b))).collect();

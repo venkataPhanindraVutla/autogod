@@ -52,13 +52,21 @@ pub fn run() -> i32 {
     let cancelled: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
     // FAKE_SIDECAR_ENGINES_OFF=designed,instruct reports those engines unavailable in `status`.
     let engines: Value = std::env::var("FAKE_SIDECAR_ENGINES_OFF")
-        .map(|list| list.split(',').filter(|n| !n.is_empty()).map(|n| (n.to_string(), json!(false))).collect::<serde_json::Map<_, _>>().into())
+        .map(|list| {
+            list.split(',')
+                .filter(|n| !n.is_empty())
+                .map(|n| (n.to_string(), json!(false)))
+                .collect::<serde_json::Map<_, _>>()
+                .into()
+        })
         .unwrap_or_else(|_| json!({}));
     let started = std::time::Instant::now();
     log(json!({"started": std::process::id()}));
     // 100 ms at 24 kHz: silence, or (FAKE_SIDECAR_TONE=1) a 440 Hz tone the live suite can hear on the sink.
     let tone = std::env::var("FAKE_SIDECAR_TONE").as_deref() == Ok("1");
-    let samples: Vec<f32> = (0..2400).map(|i| if tone { 0.3 * (i as f32 * 440.0 * std::f32::consts::TAU / 24000.0).sin() } else { 0.0 }).collect();
+    let samples: Vec<f32> = (0..2400)
+        .map(|i| if tone { 0.3 * (i as f32 * 440.0 * std::f32::consts::TAU / 24000.0).sin() } else { 0.0 })
+        .collect();
     let chunk = base64_encode(&crate::pcm::to_i16le(&samples));
 
     for line in std::io::stdin().lock().lines() {
@@ -78,7 +86,9 @@ pub fn run() -> i32 {
                 let (send, id, engines) = (send.clone(), cmd["id"].clone(), engines.clone());
                 std::thread::spawn(move || {
                     std::thread::sleep(Duration::from_millis(wait));
-                    send(json!({"event": "status", "id": id, "ready": true, "engines": engines, "models": {"kokoro-82m": "installed"}}));
+                    send(
+                        json!({"event": "status", "id": id, "ready": true, "engines": engines, "models": {"kokoro-82m": "installed"}}),
+                    );
                 });
             }
             "synth" => {
@@ -87,7 +97,9 @@ pub fn run() -> i32 {
                 }
                 let segment_id = cmd["segment_id"].as_str().unwrap_or("").to_string();
                 if mode == "missing" && cmd["strategy"] == "designed" {
-                    send(json!({"event": "error", "segment_id": segment_id, "code": "model_missing", "message": "designed is not installed"}));
+                    send(
+                        json!({"event": "error", "segment_id": segment_id, "code": "model_missing", "message": "designed is not installed"}),
+                    );
                     continue;
                 }
                 let (send, cancelled, chunk) = (send.clone(), cancelled.clone(), chunk.clone());
@@ -97,7 +109,9 @@ pub fn run() -> i32 {
                         if cancelled.lock().map(|c| c.contains(&segment_id)).unwrap_or(false) {
                             return send(json!({"event": "cancelled", "segment_id": segment_id}));
                         }
-                        send(json!({"event": "pcm", "segment_id": segment_id, "rate": 24000, "data": chunk, "final": sent == 3}));
+                        send(
+                            json!({"event": "pcm", "segment_id": segment_id, "rate": 24000, "data": chunk, "final": sent == 3}),
+                        );
                         if sent < 3 {
                             std::thread::sleep(Duration::from_millis(20));
                         }
@@ -111,14 +125,18 @@ pub fn run() -> i32 {
             }
             "transcribe" => {
                 let bytes = base64_decode(cmd["pcm"].as_str().unwrap_or("")).map(|b| b.len()).unwrap_or(0);
-                send(json!({"event": "transcript", "id": cmd["id"], "text": format!("parakeet heard {bytes}"), "ms": 12}));
+                send(
+                    json!({"event": "transcript", "id": cmd["id"], "text": format!("parakeet heard {bytes}"), "ms": 12}),
+                );
             }
             "design" => {
                 if cmd["prompt"].as_str().unwrap_or("").contains("BAD") {
                     send(json!({"event": "error", "id": cmd["id"], "code": "bad_prompt", "message": "rejected"}));
                 } else {
                     let persona = cmd["persona_id"].as_str().unwrap_or("");
-                    send(json!({"event": "designed", "id": cmd["id"], "persona_id": persona, "path": format!("/fake/{persona}.wav"), "cached": false}));
+                    send(
+                        json!({"event": "designed", "id": cmd["id"], "persona_id": persona, "path": format!("/fake/{persona}.wav"), "cached": false}),
+                    );
                 }
             }
             "install" => {

@@ -109,7 +109,9 @@ pub fn parse_command(o: &JObj) -> Result<Command, CommandError> {
                 for item in list {
                     match item.as_str() {
                         Some(text) if text.chars().count() <= MAX_GLOSSARY_CHARS => glossary.push(text.to_string()),
-                        _ => return Err(bad("bad_request", "glossary entries must be strings of at most 60 characters")),
+                        _ => {
+                            return Err(bad("bad_request", "glossary entries must be strings of at most 60 characters"))
+                        }
                     }
                 }
             }
@@ -153,17 +155,22 @@ fn parse_speak(o: &JObj) -> Result<SpeakRequest, CommandError> {
     let mut segments = Vec::new();
     for item in raw {
         let seg = item.as_object();
-        let text = seg.and_then(|s| string(s, "text")).filter(|t| !t.is_empty() && t.chars().count() <= MAX_SEGMENT_CHARS);
+        let text =
+            seg.and_then(|s| string(s, "text")).filter(|t| !t.is_empty() && t.chars().count() <= MAX_SEGMENT_CHARS);
         let register = seg.and_then(|s| string(s, "register")).filter(|r| *r == "persona" || *r == "neutral");
         match (text, register) {
-            (Some(text), Some(register)) => segments.push(SpeakSegment { text: text.to_string(), neutral: register == "neutral" }),
+            (Some(text), Some(register)) => {
+                segments.push(SpeakSegment { text: text.to_string(), neutral: register == "neutral" })
+            }
             _ => return Err(bad("bad_request", "each segment needs text (at most 2000 characters) and a register")),
         }
     }
     let persona_err = bad("bad_request", "persona needs an id and a strategy");
     let p = o.get("persona").and_then(Value::as_object).ok_or(persona_err.clone())?;
     let id = string(p, "id").filter(|id| is_persona_id(id)).ok_or(persona_err.clone())?;
-    let strategy = string(p, "strategy").filter(|s| ["designed", "instruct", "kokoro", "native"].contains(s)).ok_or(persona_err)?;
+    let strategy = string(p, "strategy")
+        .filter(|s| ["designed", "instruct", "kokoro", "native"].contains(s))
+        .ok_or(persona_err)?;
     let speed = if p.contains_key("speed") {
         number(p, "speed").ok_or(bad("bad_request", "speed must be between 0.5 and 2.0"))?
     } else {
@@ -292,7 +299,8 @@ mod tests {
         assert_eq!(parse(r#"{"id":"x","cmd":"listen.start","engine":"whisper"}"#).unwrap_err().code, "bad_request");
         let long = format!(r#"{{"cmd":"listen.start","engine":"parakeet","glossary":["{}"]}}"#, "a".repeat(61));
         assert_eq!(parse(&long).unwrap_err().code, "bad_request");
-        let speak = r#"{"cmd":"speak","segments":[{"text":"a","register":"loud"}],"persona":{"id":"v","strategy":"native"}}"#;
+        let speak =
+            r#"{"cmd":"speak","segments":[{"text":"a","register":"loud"}],"persona":{"id":"v","strategy":"native"}}"#;
         assert_eq!(parse(speak).unwrap_err().code, "bad_request");
         let bool_speed = r#"{"cmd":"speak","segments":[{"text":"a","register":"neutral"}],"persona":{"id":"v","strategy":"native","speed":true}}"#;
         assert_eq!(parse(bool_speed).unwrap_err().code, "bad_request");
