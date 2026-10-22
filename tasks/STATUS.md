@@ -67,6 +67,7 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-023 | [Phase 3 cleanup](phase-3-voice-recipes/T-023-phase-3-cleanup.md) | Phase 3 — Voice, personas, media, recipes | B12 | Done |
 | T-024 | [Grant envelope, reserved keys, tier probe, per-call idempotency](phase-0-foundations/T-024-grant-envelope-and-idempotency.md) | Safety fix (ADR-0011) | ADR-0011 | Done |
 | T-025 | [Tools read the grant; parity](phase-0-foundations/T-025-tools-read-grant-and-parity.md) | Safety fix (ADR-0011) | T-024 | In progress |
+| T-026 | [Gateway embeddings transport](phase-0-foundations/T-026-gateway-embeddings-transport.md) | Live-run fix | T-004, T-009 | Done |
 | T-300 | [Media tools](phase-3-voice-recipes/T-300-media-tools.md) | Phase 3 — Voice, personas, media, recipes | T-100 | Done |
 | T-301 | [Voice front-of-house](phase-3-voice-recipes/T-301-voice-front-of-house.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-014 | Done |
 | T-302 | [Voice personas](phase-3-voice-recipes/T-302-voice-personas.md) | Phase 3 — Voice, personas, media, recipes | T-301 | Done |

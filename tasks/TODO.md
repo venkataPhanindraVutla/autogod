@@ -5,6 +5,7 @@ The single list of everything still open. `tasks/STATUS.md` remains the per-task
 Last updated: 2026-10-22, at the session wrap-up. Pushed to `origin/main`.
 
 **Resume here:**
+0. **Live run (2026-10-22).** T-026 merged: embeddings go to `/v1/embeddings`, and the app now starts with the owner's key (`~/.omnis/run-omnis.sh`; daemon and all 8 tool servers up). Owner is testing the live app.
 1. **T-025 (tools read the grant).** It was stopped mid-build at the wrap-up; if it committed anything, it is on its own local branch. Restart it from its brief. Until it lands, risky dev actions (shell outside roots, apt, dnf, script or winget-machine installs, `env.set` outside roots) are blocked rather than held for confirmation, and computer-use calls fail closed.
 2. **Re-run the security review** of ADR-0011 after T-025 merges.
 3. **Final live test pass** (§3): macOS voice and permissions, Windows, and the Linux desktop.
