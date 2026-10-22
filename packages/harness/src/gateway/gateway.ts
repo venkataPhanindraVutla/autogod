@@ -2,7 +2,7 @@ import type { GatewayConfig, ModelAlias } from './config.js'
 import { ModelAliasSchema } from './config.js'
 import { BudgetExceededError, GatewayError, TransportError } from './errors.js'
 import { redact } from './redact.js'
-import type { ModelRequest, ModelResponse, ModelTransport, ModelUsage } from './transport.js'
+import type { ClientSecret, ModelRequest, ModelResponse, ModelTransport, ModelUsage } from './transport.js'
 
 export interface TraceSpan {
   alias: ModelAlias
@@ -34,6 +34,16 @@ export interface ModelGateway {
   resolve(alias: string): string
   complete(alias: string, input: unknown, options?: { signal?: AbortSignal }): Promise<ModelCompletion>
   spentTokens(): number
+  /**
+   * Mints an ephemeral Realtime client secret for the `voice` alias. `session`
+   * must not name a model: the alias resolves it here. The secret is never logged or traced.
+   */
+  mintRealtimeSecret(
+    session: Record<string, unknown>,
+    options?: { signal?: AbortSignal },
+  ): Promise<ClientSecret & { callsUrl: string; ttlSeconds: number }>
+  /** Realtime session defaults from config (reasoning effort). */
+  realtimeConfig(): GatewayConfig['realtime']
 }
 
 function tokensOf(usage: ModelUsage): number {
@@ -88,6 +98,22 @@ export function createModelGateway(options: {
   return {
     resolve,
     spentTokens: () => spent,
+    realtimeConfig: () => config.realtime,
+    async mintRealtimeSecret(session, callOptions) {
+      if (!transport.mintClientSecret) {
+        throw new GatewayError('E_UNSUPPORTED', 'this transport cannot mint realtime client secrets')
+      }
+      const model = resolve('voice')
+      const secret = await transport.mintClientSecret({
+        url: config.realtime.clientSecretsUrl,
+        session: { ...session, model },
+        ttlSeconds: config.realtime.secretTtlSeconds,
+        signal: callOptions?.signal,
+      })
+      // No span and no value in the log: only the fact that a secret was minted.
+      log?.write(JSON.stringify({ event: 'model.mint_client_secret', alias: 'voice', ttlSeconds: config.realtime.secretTtlSeconds }))
+      return { ...secret, callsUrl: config.realtime.callsUrl, ttlSeconds: config.realtime.secretTtlSeconds }
+    },
     async complete(alias, input, callOptions) {
       const signal = callOptions?.signal
       if (signal?.aborted) {

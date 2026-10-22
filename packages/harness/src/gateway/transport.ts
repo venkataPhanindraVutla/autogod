@@ -21,9 +21,30 @@ export interface ModelResponse {
   usage: ModelUsage
 }
 
+export interface ClientSecretRequest {
+  url: string
+  /** The full Realtime session object, sent as `{ session }`. */
+  session: Record<string, unknown>
+  ttlSeconds: number
+  signal?: AbortSignal
+}
+
+export interface ClientSecret {
+  value: string
+  /** Epoch seconds, when the provider reports it. */
+  expiresAt: number | null
+}
+
 export interface ModelTransport {
   complete(request: ModelRequest): Promise<ModelResponse>
+  /** Mints a short-lived client secret. The long-lived key never leaves the transport's closure. */
+  mintClientSecret?(request: ClientSecretRequest): Promise<ClientSecret>
 }
+
+const ClientSecretBodySchema = z.object({
+  value: z.string().min(1),
+  expires_at: z.number().optional(),
+})
 
 const ResponsesBodySchema = z.object({
   output: z.unknown(),
@@ -44,6 +65,34 @@ export function createResponsesTransport(options: {
 }): ModelTransport {
   const fetchImpl = options.fetchImpl ?? fetch
   return {
+    async mintClientSecret(request) {
+      let response: Response
+      try {
+        response = await fetchImpl(request.url, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${options.apiKey}`, 'content-type': 'application/json' },
+          body: JSON.stringify({
+            expires_after: { anchor: 'created_at', seconds: request.ttlSeconds },
+            session: request.session,
+          }),
+          signal: request.signal,
+        })
+      } catch {
+        throw new TransportError('client secret transport failed', true)
+      }
+      if (!response.ok) {
+        throw new TransportError(`client secret transport status ${response.status}`, response.status === 429 || response.status >= 500)
+      }
+      let body: unknown
+      try {
+        body = await response.json()
+      } catch {
+        throw new GatewayError('E_UNSUPPORTED', 'client secret body was not JSON')
+      }
+      const parsed = ClientSecretBodySchema.safeParse(body)
+      if (!parsed.success) throw new GatewayError('E_UNSUPPORTED', 'client secret body had no value')
+      return { value: parsed.data.value, expiresAt: parsed.data.expires_at ?? null }
+    },
     async complete(request) {
       if (request.store !== false) {
         throw new GatewayError('E_UNSUPPORTED', 'Responses calls must set store: false')

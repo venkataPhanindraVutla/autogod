@@ -10,11 +10,14 @@ export function Shell({
   theme,
   onThemeChange,
   send,
+  voice,
 }: {
   fixture: ShellFixture
   theme: 'light' | 'dark'
   onThemeChange?: (theme: 'light' | 'dark') => void
   send?: (message: TakeoverMessage) => void
+  /** T-301 mount point: `<VoicePanel options={...} />` from `../voice`. */
+  voice?: ReactNode
 }) {
   return (
     <div data-theme={theme} className={theme === 'dark' ? 'dark' : 'light'}>
@@ -33,6 +36,7 @@ export function Shell({
               </div>
             ) : null}
           </header>
+          {voice}
           <CommandBar fixture={fixture.command} />
           <div className="grid gap-4 md:grid-cols-2">
             <Timeline fixture={fixture.timeline} />

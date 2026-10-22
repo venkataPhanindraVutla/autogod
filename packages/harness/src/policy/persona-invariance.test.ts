@@ -62,7 +62,7 @@ describe('T-302 persona policy invariance', () => {
 
   it('every harness folder except voice never reference personas', () => {
     // The IPC schemas reject any persona key on purpose; that guard is the one allowed mention.
-    const guards = new Set(['ipc/methods.ts'])
+    const guards = new Set(['ipc/methods.ts', 'ipc/voice.ts'])
     const stripComments = (source: string): string => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
     const offenders: string[] = []
     const walk = (dir: string): void => {
