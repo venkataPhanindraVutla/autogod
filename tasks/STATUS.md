@@ -68,6 +68,11 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-024 | [Grant envelope, reserved keys, tier probe, per-call idempotency](phase-0-foundations/T-024-grant-envelope-and-idempotency.md) | Safety fix (ADR-0011) | ADR-0011 | Done |
 | T-025 | [Tools read the grant; parity](phase-0-foundations/T-025-tools-read-grant-and-parity.md) | Safety fix (ADR-0011) | T-024 | In progress |
 | T-026 | [Gateway embeddings transport](phase-0-foundations/T-026-gateway-embeddings-transport.md) | Live-run fix | T-004, T-009 | Done |
+| T-027 | [Responses request and reply adapter](phase-0-foundations/T-027-responses-request-adapter.md) | Live-run fix | T-004, T-026 | Done |
+| T-028 | [Dictate voice mode](phase-3-voice-recipes/T-028-dictate-voice-mode.md) | Owner request | T-307, T-308, T-305 | Done |
+| T-029 | [Postconditions on returned fields](phase-0-foundations/T-029-postcondition-fields.md) | Live-run fix | T-007, T-008 | Done |
+| T-030 | [Daemon lifecycle](phase-0-foundations/T-030-daemon-lifecycle.md) | Live-run fix | T-003, T-305 | Done |
+| T-031 | [Answer the user when a task finishes](phase-0-foundations/T-031-task-answer.md) | Live-run gap | T-007, T-305, T-027 | Done |
 | T-300 | [Media tools](phase-3-voice-recipes/T-300-media-tools.md) | Phase 3 — Voice, personas, media, recipes | T-100 | Done |
 | T-301 | [Voice front-of-house](phase-3-voice-recipes/T-301-voice-front-of-house.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-014 | Done |
 | T-302 | [Voice personas](phase-3-voice-recipes/T-302-voice-personas.md) | Phase 3 — Voice, personas, media, recipes | T-301 | Done |

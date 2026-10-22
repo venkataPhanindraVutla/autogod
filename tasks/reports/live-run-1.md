@@ -1,0 +1,58 @@
+# Live run 1 — first start on the owner's Mac (2026-10-22/23)
+
+**Scope:** the first live use of Omnis on macOS: the M2 Air, the owner's OpenAI key and the real OpenAI API. This report covers what failed, what was fixed and how the app is run now. Final `main` at the end of the run: `3e5fee0`, plus the docs commit for this report.
+
+## 1. How to run
+- **Start:** `~/.omnis/run-omnis.sh` in Terminal.app, not the VS Code terminal. It first stops any leftover daemons, then runs `tauri dev`. The window opens about 10–20 s after start.
+- **Stop:** Ctrl+C. Since T-030 the daemon exits with the app.
+- **Window:** closing it hides it; ⌘⇧Space brings it back. The tray menu offers Show Omnis, Kill switch and Quit.
+- **Key:** the OpenAI key is only in the macOS Keychain, under service `omnis.cred.openai` and account `omnis`. No file holds it.
+- **Models** (`~/.omnis/gateway.json`):
+  - `fast` and `reason` are `gpt-5.6-luna` (owner choice);
+  - `embed` is `text-embedding-3-small`, used only for tool descriptions;
+  - the `voice`, `transcribe` and `computer` aliases are unused in the current setup.
+- **Voice:** the default mode is **dictate**. Push-to-talk records, Apple on-device speech produces text, and the text is submitted like a typed command. No OpenAI voice, no `voice.turn` and no spoken replies.
+- **Node:** Apple Silicon Node v24.21.0 at `~/.local/node-arm64`, with pnpm 12.14.0. It is first on PATH in `~/.zshrc` and the run script. `node_modules` was reinstalled for arm64. The Intel Node in `/usr/local` is untouched but no longer used here.
+
+## 2. Failures found live, and fixes
+
+| # | Symptom | Cause | Fix | Commit |
+|---|---|---|---|---|
+| 1 | `omnisd failed to start: indexing capabilities failed` | Embeddings were posted to `/v1/responses`. The launcher hid the cause. | T-026: `gateway.embed`/`embedMany` call `/v1/embeddings`, the retriever sends batches of 100, and `E_INDEX` shows its cause. | `ea3b4f9` |
+| 2 | The app ran but no window appeared | The window was hidden at launch, and the tray icon can sit behind the notch. | The window opens on launch. | `73ce351` |
+| 3 | "the daemon is not reachable" on start | UI calls ran before the daemon listened, which takes 10–20 s while indexing. | The bridge retries `E_DAEMON_UNAVAILABLE` for up to 30 s (T-030). The first stopgap was in the controller. | `d601680`, `0de29ee` |
+| 4 | "hi" → "the task failed unexpectedly" | The transport posted caller payload objects as the Responses `input` and returned the raw `output` array. OpenAI answered 400. `TransportError` was not a known error, so the cause was hidden. | T-027 maps the request: `instructions`, a user message holding the payload as JSON, and `text.format` json_schema. A non-object root is wrapped as `{result}`, and `output_text` is parsed back. `TransportError` is now surfaced. | `aaab99f` |
+| 5 | The battery read succeeded but the task failed | The planner invented a postcondition field, `battery_status_available`. Tools do not declare their output fields. | T-029: tier-0 nodes drop their pre and post conditions. A field missing from `after` is treated as "unverifiable", while a present field with a wrong value still fails. | `ee18eaa` |
+| 6 | "model output was not a structured graph" | gpt-5.6-luna sends `rollback: ""` for "none". | An empty rollback is read as absent. | `6acb38b` |
+| 7 | "the daemon is not reachable" after restarts | Ctrl+C orphaned daemons (setsid). Three daemons were found at once. An old daemon closing unlinked the new daemon's socket; libuv unlinks the listening path itself on close. | T-030: `OMNIS_PARENT_PID` watch, so the daemon exits with the shell (verified live: exit under 4 s). Socket ownership by dev/ino, with a newer daemon's socket held aside during close. The run script also kills leftovers. | `0de29ee` |
+| 8 | Tasks finished with no answer, for example no battery percentage | Events carry only field names by design, and nothing composes an answer. | T-031: on success with at least one tier-0 result, `fast` writes a reply of up to 1000 characters, shown under "Finished". It uses `record_content: false`, is never stored, and marks untrusted results. | `3e5fee0` |
+| 9 | "what can you do?" → "task graph does not match the executor schema" | The model correctly returned zero nodes, and an empty graph was treated as invalid. | T-031: `E_NO_STEPS` leads to a direct answer from `fast`, using the capability domains. | `3e5fee0` |
+
+**Owner request:** T-028 adds **dictate** voice mode and makes it the default everywhere (`15aa45d`, `23538ad`).
+
+## 3. Verified live (isolated test daemon, real API, gpt-5.6-luna)
+- "hi" → `needs_input` ("How can I help you?").
+- "what is my battery level" → `native.power.battery`, tier 0, auto → succeeded.
+- "how much free disk space do I have" → `native.diag.resources` → succeeded.
+- Killing the daemon's parent → the daemon exits within 4 s and removes its socket.
+
+**Not yet verified live:**
+- the T-031 reply text in the window;
+- the "what can you do?" direct answer;
+- dictate mode end to end, from microphone to task;
+- any mutating (tier ≥1) task with a confirmation.
+
+## 4. Tests
+At `3e5fee0`, on arm64 Node 24: lint and typecheck are green, and `pnpm test` gives 2067 passed and 27 skipped. `cargo test` for the shell gives 70 passed.
+
+Two tests failed once under load and passed on rerun: `launcher.test.ts` "hides capabilities of a down server", which timed out at 30 s, and `voice-helper.test.ts` "a missing model falls to kokoro". Both are tracked as flaky.
+
+## 5. Open items from this run
+- **Ledger note for unverifiable postconditions (T-029):** today it is a log line only, because `StoredNode` has no note field.
+- **Replies after a daemon restart mid-task (T-031):** these see only the nodes run since the resume, because `after` is never persisted.
+- **Re-plan path (T-031):** a re-plan that comes back empty still fails, instead of answering.
+- **Computer use:** the `computer` alias has no tool-call wiring for the Responses API (T-027 README Questions).
+- **Output fields:** capabilities declare no output fields, so the planner still guesses them for tier ≥1 postconditions. Consider declaring `after` keys in the capability metadata.
+- **Strict schemas:** the Responses request uses `strict: false`. Moving to strict schemas needs every field required and `additionalProperties: false`.
+- **Flaky tests:** the two tests in §4.
+- **Still from before this run:** T-025 (tools read the grant), the ADR-0011 security re-review, and the final live pass on Windows and the Linux desktop.

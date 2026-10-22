@@ -2,10 +2,10 @@
 
 The single list of everything still open. `tasks/STATUS.md` remains the per-task board; this file also tracks live checks, owner actions and follow-ups. Tick items as they close and add new ones at the bottom of their section.
 
-Last updated: 2026-10-22, at the session wrap-up. Pushed to `origin/main`.
+Last updated: 2026-10-23, after live run 1. Pushed to `origin/main`.
 
 **Resume here:**
-0. **Live run (2026-10-22).** T-026 merged: embeddings go to `/v1/embeddings`, and the app now starts with the owner's key (`~/.omnis/run-omnis.sh`; daemon and all 8 tool servers up). Owner is testing the live app.
+0. **Live run 1 is done.** See `tasks/reports/live-run-1.md`: T-026 to T-031 are merged and the app runs on the owner's key with gpt-5.6-luna and dictate voice. Next is the main-chat code and functionality review (2026-10-23), then the live checks still open in that report (§3).
 1. **T-025 (tools read the grant).** It was stopped mid-build at the wrap-up; if it committed anything, it is on its own local branch. Restart it from its brief. Until it lands, risky dev actions (shell outside roots, apt, dnf, script or winget-machine installs, `env.set` outside roots) are blocked rather than held for confirmation, and computer-use calls fail closed.
 2. **Re-run the security review** of ADR-0011 after T-025 merges.
 3. **Final live test pass** (§3): macOS voice and permissions, Windows, and the Linux desktop.
@@ -174,3 +174,13 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 - macOS grade C/D items stay as documented limits: per-app volume, moving windows across Spaces, hotspot, WhatsApp.
 - No wake word: push-to-talk only. Adding one means training our own openWakeWord model, because the stock models are non-commercial.
 - Persona style is fixed per designed clip, not steered per sentence, unless the bench shows `instruct` fits the latency budget.
+
+## Live run 1 follow-ups (2026-10-23)
+- [ ] Ledger note for unverifiable postconditions (T-029 gap).
+- [ ] A T-031 reply after a mid-task daemon restart only covers the resumed nodes.
+- [ ] An empty re-plan should answer, not fail (T-031).
+- [ ] Declare the output (`after`) keys in capability metadata, so planner postconditions are grounded.
+- [ ] Computer-use tool-call wiring for the Responses API.
+- [ ] Strict json_schema (`strict: true`) once the schemas are compatible.
+- [ ] Flaky under load: `launcher.test.ts` "hides capabilities of a down server" and `voice-helper.test.ts` "a missing model falls to kokoro".
+- [ ] Live: T-031 replies, the "what can you do?" answer, dictate end to end, and a tier ≥1 task with a confirmation.
