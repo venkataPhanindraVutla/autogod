@@ -1,0 +1,54 @@
+import { invoke } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
+import { BridgeError, type IpcBridge, type PttPhase, type TaskEvent } from './bridge'
+
+export const EVENT_CHANNEL = 'omnis://event'
+export const PTT_CHANNEL = 'omnis://ptt'
+export const COMMAND_BAR_CHANNEL = 'omnis://command-bar'
+
+/**
+ * The daemon already validated every task event (`subscribeTasks`' schema); this only drops frames
+ * that are not task events, so the bundle does not need the zod schemas or the harness runtime.
+ */
+export function asTaskEvent(value: unknown): TaskEvent | null {
+  if (typeof value !== 'object' || value === null) return null
+  const { type, payload } = value as { type?: unknown; payload?: unknown }
+  if (typeof type !== 'string' || !type.startsWith('task.')) return null
+  if (typeof payload !== 'object' || payload === null) return null
+  if (typeof (payload as { task_id?: unknown }).task_id !== 'string') return null
+  return value as TaskEvent
+}
+
+function failure(error: unknown): BridgeError {
+  if (typeof error === 'object' && error !== null && 'code' in error && 'message' in error) {
+    return new BridgeError(String((error as { code: unknown }).code), String((error as { message: unknown }).message))
+  }
+  return new BridgeError('E_BRIDGE', typeof error === 'string' ? error : 'the host did not answer')
+}
+
+export function createTauriBridge(): IpcBridge {
+  return {
+    async call(method, params) {
+      try {
+        return (await invoke('ipc_call', { method, params })) as never
+      } catch (error) {
+        throw failure(error)
+      }
+    },
+    onTaskEvent(handler) {
+      return listen<unknown>(EVENT_CHANNEL, (message) => {
+        const event = asTaskEvent(message.payload)
+        if (event) handler(event)
+      })
+    },
+    onPushToTalk(handler) {
+      return listen<string>(PTT_CHANNEL, (message) => {
+        const phase: PttPhase | null = message.payload === 'press' || message.payload === 'release' ? message.payload : null
+        if (phase) handler(phase)
+      })
+    },
+    onCommandBar(handler) {
+      return listen(COMMAND_BAR_CHANNEL, () => handler())
+    },
+  }
+}

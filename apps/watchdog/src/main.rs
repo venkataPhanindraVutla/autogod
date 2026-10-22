@@ -6,8 +6,17 @@ use omnis_watchdog::{HaltReport, KillError, Watchdog, DEFAULT_HEARTBEAT_TIMEOUT,
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
+
+/// The shell host forwards its own kill chord as SIGUSR1. The handler only sets a flag (async-signal-safe);
+/// the loop below does the halt.
+static KILL_SIGNAL: AtomicBool = AtomicBool::new(false);
+
+extern "C" fn on_kill_signal(_: libc::c_int) {
+    KILL_SIGNAL.store(true, Ordering::SeqCst);
+}
 
 struct HotkeyHook {
     _manager: GlobalHotKeyManager,
@@ -70,7 +79,14 @@ fn main() -> ExitCode {
         }
     };
 
+    unsafe {
+        libc::signal(libc::SIGUSR1, on_kill_signal as extern "C" fn(libc::c_int) as libc::sighandler_t);
+    }
+
     loop {
+        if KILL_SIGNAL.load(Ordering::SeqCst) {
+            return finish(watchdog.on_hotkey());
+        }
         if hook.as_ref().is_some_and(|hook| hook.poll()) {
             return finish(watchdog.on_hotkey());
         }

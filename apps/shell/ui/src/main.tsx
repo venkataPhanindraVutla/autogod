@@ -1,20 +1,27 @@
-import { StrictMode, useState } from 'react'
+import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { createMockIpc, shellFixture } from './fixtures/shell'
+import { App } from './App'
 import './index.css'
-import { Shell } from './panels/Shell'
-
-const ipc = createMockIpc()
-
-function App() {
-  const [theme, setTheme] = useState<'light' | 'dark'>('light')
-  return <Shell fixture={shellFixture} theme={theme} onThemeChange={setTheme} send={ipc.send} />
-}
+import { createTauriBridge } from './ipc/tauriBridge'
 
 const root = document.getElementById('root')
 if (!root) throw new Error('root element missing')
-createRoot(root).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+const reactRoot = createRoot(root)
+
+// `import.meta.env.DEV` is false in a production build, so the dev branch (and the fixtures behind it) is
+// dropped from the bundle. ?mock=1 renders the fixture shell without a daemon.
+if (import.meta.env.DEV && new URLSearchParams(window.location.search).get('mock') === '1') {
+  void import('./dev/MockApp').then(({ MockApp }) =>
+    reactRoot.render(
+      <StrictMode>
+        <MockApp />
+      </StrictMode>,
+    ),
+  )
+} else {
+  reactRoot.render(
+    <StrictMode>
+      <App bridge={createTauriBridge()} />
+    </StrictMode>,
+  )
+}

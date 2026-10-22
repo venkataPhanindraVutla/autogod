@@ -1,0 +1,70 @@
+//! The only JSON-RPC methods the webview may reach. Everything else is rejected here,
+//! before a socket is opened, so a compromised page cannot probe the daemon.
+
+/// T-020's `IPC_METHODS` plus the voice bridge (T-301). `allowed-methods.json` is derived from the
+/// TypeScript side by a test; `matches_generated_list` below keeps this list identical to it.
+pub const ALLOWED_METHODS: &[&str] = &[
+    "task.submit",
+    "task.answer",
+    "task.confirm",
+    "task.reject",
+    "task.resume_human",
+    "task.cancel",
+    "task.save_recipe",
+    "task.status",
+    "task.list",
+    "voice.session",
+    "voice.tool_call",
+];
+
+pub fn is_allowed(method: &str) -> bool {
+    ALLOWED_METHODS.contains(&method)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn rejects_an_unknown_method() {
+        for method in [
+            "subscribe",
+            "ping",
+            "task.delete",
+            "voice",
+            "voice.",
+            "task.submit ",
+            "",
+            "TASK.SUBMIT",
+            "shell.exec",
+        ] {
+            assert!(!is_allowed(method), "{method:?} must be rejected");
+        }
+    }
+
+    #[test]
+    fn accepts_the_task_api_and_voice_bridge() {
+        assert!(is_allowed("task.submit"));
+        assert!(is_allowed("task.confirm"));
+        assert!(is_allowed("voice.session"));
+        assert!(is_allowed("voice.tool_call"));
+    }
+
+    #[test]
+    fn matches_generated_list() {
+        let json: Value = serde_json::from_str(include_str!("../allowed-methods.json")).unwrap();
+        let mut expected = BTreeSet::new();
+        for key in ["ipc_methods", "extra"] {
+            for name in json[key].as_array().unwrap() {
+                expected.insert(name.as_str().unwrap().to_string());
+            }
+        }
+        let actual: BTreeSet<String> = ALLOWED_METHODS.iter().map(|m| m.to_string()).collect();
+        assert_eq!(
+            actual, expected,
+            "Rust allowlist drifted from allowed-methods.json (regenerate it from IPC_METHODS)"
+        );
+    }
+}

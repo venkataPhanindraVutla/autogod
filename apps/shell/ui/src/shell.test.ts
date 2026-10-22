@@ -3,11 +3,12 @@ import path from 'node:path'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { createMockIpc, shellFixture, type ShellFixture } from './fixtures/shell'
+import { shellFixture, type ShellFixture } from './fixtures/shell'
+import type { ShellActions } from './model'
 import { Shell, TakeoverPanel } from './panels/Shell'
 
 function render(fixture: ShellFixture, theme: 'light' | 'dark') {
-  return renderToStaticMarkup(createElement(Shell, { fixture, theme }))
+  return renderToStaticMarkup(createElement(Shell, { view: fixture, theme }))
 }
 
 function sourceFiles(dir: string): string[] {
@@ -43,12 +44,13 @@ describe('T-014 shell UI skeleton', () => {
     expect(html).toContain('data-slot="button"')
   })
 
-  it('no harness import', () => {
+  it('harness imports are type-only and come from the ipc entry', () => {
     const offenders: string[] = []
     for (const file of sourceFiles(import.meta.dirname)) {
-      const text = readFileSync(file, 'utf8')
-      if (/from\s+['"][^'"]*harness/.test(text) || /import\s+['"][^'"]*harness/.test(text)) {
-        offenders.push(file)
+      if (file.endsWith('.test.ts') || file.includes('/testing/')) continue
+      for (const line of readFileSync(file, 'utf8').split('\n')) {
+        if (!/from\s+['"][^'"]*harness/.test(line) && !/import\s+['"][^'"]*harness/.test(line)) continue
+        if (!/^import type .* from '@omnis\/harness\/ipc'$/.test(line.trim())) offenders.push(`${file}: ${line.trim()}`)
       }
     }
     expect(offenders).toEqual([])
@@ -73,7 +75,7 @@ describe('T-014 shell UI skeleton', () => {
     const html = render(
       {
         ...shellFixture,
-        confirm: { title: 'Empty Trash', tier: 3, targets: [] },
+        confirm: { ...shellFixture.confirm!, items: [{ ...shellFixture.confirm!.items[0]!, targets: [] }] },
       },
       'light',
     )
@@ -96,7 +98,7 @@ describe('T-202 takeover panel', () => {
 
   it('renders the needs_human event with Resume and Cancel', () => {
     const html = render(
-      { ...shellFixture, takeover: { ...shellFixture.takeover, reason: 'otp', detail: 'Enter the code from your phone' } },
+      { ...shellFixture, takeover: { ...shellFixture.takeover!, reason: 'otp', detail: 'Enter the code from your phone' } },
       'light',
     )
     expect(html).toContain('data-reason="otp"')
@@ -105,16 +107,23 @@ describe('T-202 takeover panel', () => {
     expect(html).toContain('Cancel')
   })
 
-  it('Resume and Cancel send the mock IPC messages for the waiting node', () => {
-    const ipc = createMockIpc()
-    const panel = TakeoverPanel({ fixture: shellFixture.takeover, send: ipc.send })
+  it('Resume and Cancel call resume_human and cancel for the waiting node', () => {
+    const sent: unknown[] = []
+    const actions: ShellActions = {
+      submit() {},
+      confirm() {},
+      reject() {},
+      resumeHuman: (taskId, nodeId) => sent.push({ type: 'resume', taskId, nodeId }),
+      cancel: (taskId) => sent.push({ type: 'cancel', taskId }),
+    }
+    const panel = TakeoverPanel({ view: shellFixture.takeover!, actions })
     const found = buttons(panel)
     expect(found.map((b) => b.label)).toEqual(['Resume', 'Cancel'])
     found[0]?.click()
     found[1]?.click()
-    expect(ipc.sent).toEqual([
-      { type: 'takeover.resume', taskId: 'task-1', nodeId: 'login' },
-      { type: 'takeover.cancel', taskId: 'task-1', nodeId: 'login' },
+    expect(sent).toEqual([
+      { type: 'resume', taskId: 'task-1', nodeId: 'login' },
+      { type: 'cancel', taskId: 'task-1' },
     ])
   })
 })
