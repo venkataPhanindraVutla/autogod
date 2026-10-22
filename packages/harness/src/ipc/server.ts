@@ -1,12 +1,15 @@
 /**
- * omnisd's local IPC. One unix socket carries JSON-RPC requests and a
+ * omnisd's local IPC. One unix socket (a named pipe on Windows) carries JSON-RPC requests and a
  * streamed event channel so the UI does not open a second connection.
  * The socket is mode 0600 because later calls will carry task arguments
- * that must not be readable by other local users.
+ * that must not be readable by other local users. On every platform a connection must also open with
+ * `ipc.hello {token}` when OMNIS_IPC_TOKEN is set (ADR-0010 §3): a named pipe is readable by Everyone.
  */
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
+import path from 'node:path'
+import { currentPlatform } from '@omnis/shared/platform'
 import { RPC_APP_ERROR, RpcFailure } from './errors.js'
 import { IPC_METHODS, isIpcMethod, type IpcHandlers } from './methods.js'
 import { isAliveSocket, unlinkStaleSocket } from './socket.js'
@@ -35,16 +38,51 @@ export interface OmnisdOptions {
   socketPath: string
   /** Task API handlers. Params and results are validated against `IPC_METHODS`; an unregistered method is `-32601`. */
   methods?: IpcHandlers
+  /**
+   * The per-launch secret from the shell. Default: `OMNIS_IPC_TOKEN`. When set, the first message on
+   * every connection must be `ipc.hello {token}`; anything else closes the connection without a reply.
+   */
+  token?: string
+  /**
+   * `daemon.halt`: aborts all tasks like SIGUSR2. Internal, so it is not in `IPC_METHODS` or the UI
+   * allowlist, and only a hello-authenticated connection may call it. Resolves to the number aborted.
+   */
+  halt?: () => Promise<number> | number
+  /** Where the one dev-mode warning goes. Default: `process.emitWarning`. */
+  warn?: (message: string) => void
 }
+
+export const IPC_HELLO_METHOD = 'ipc.hello'
+export const IPC_HALT_METHOD = 'daemon.halt'
+
+function digest(value: string): Buffer {
+  return createHash('sha256').update(value).digest()
+}
+
+/** Constant time on the content and the length: both sides are hashed first. */
+export function tokensMatch(expected: string, given: unknown): boolean {
+  return typeof given === 'string' && timingSafeEqual(digest(expected), digest(given))
+}
+
+let warnedNoToken = false
 
 export async function startOmnisd(options: OmnisdOptions): Promise<Omnisd> {
   const { socketPath } = options
   const methods = options.methods ?? {}
+  const token = (options.token ?? process.env.OMNIS_IPC_TOKEN) || undefined
+  // A Windows pipe lives in the pipe namespace: there is no file to stat, chmod, unlink or stale-check.
+  const isPipe = currentPlatform().os === 'win32'
+  if (!token && !warnedNoToken) {
+    warnedNoToken = true
+    ;(options.warn ?? ((message) => process.emitWarning(message)))('OMNIS_IPC_TOKEN is not set: IPC connections are unauthenticated (development only)')
+  }
   if (await isAliveSocket(socketPath)) {
     throw new Error(`omnisd is already listening on ${socketPath}`)
   }
-  await unlinkStaleSocket(socketPath)
-  await fs.promises.mkdir(pathDir(socketPath), { recursive: true })
+  if (!isPipe) {
+    await unlinkStaleSocket(socketPath)
+    await fs.promises.mkdir(path.dirname(socketPath), { recursive: true })
+  }
 
   const subscribers = new Set<net.Socket>()
   let stopped = false
@@ -52,6 +90,8 @@ export async function startOmnisd(options: OmnisdOptions): Promise<Omnisd> {
   const server = net.createServer((socket) => {
     socket.setEncoding('utf8')
     let buffer = ''
+    // Without a token nothing is authenticated, which is also why `daemon.halt` needs one.
+    let authenticated = false
     socket.on('data', (chunk: string) => {
       buffer += chunk
       if (Buffer.byteLength(buffer) > MAX_LINE_BYTES) {
@@ -62,7 +102,22 @@ export async function startOmnisd(options: OmnisdOptions): Promise<Omnisd> {
       while (newline !== -1) {
         const line = buffer.slice(0, newline)
         buffer = buffer.slice(newline + 1)
-        if (line.trim().length > 0) handleLine(socket, line)
+        if (line.trim().length > 0) {
+          if (token && !authenticated) {
+            // The first message must be a valid hello. No reply, so a probe learns nothing.
+            if (!acceptHello(line, token)) {
+              socket.destroy()
+              return
+            }
+            authenticated = true
+            if (helloId(line) !== undefined) write(socket, { jsonrpc: '2.0', id: helloId(line), result: { ok: true } })
+          } else if (isHello(line)) {
+            // Already authenticated, or running without a token: a repeated hello is harmless.
+            if (helloId(line) !== undefined) write(socket, { jsonrpc: '2.0', id: helloId(line), result: { ok: true } })
+          } else {
+            handleLine(socket, line, authenticated)
+          }
+        }
         newline = buffer.indexOf('\n')
       }
     })
@@ -74,7 +129,7 @@ export async function startOmnisd(options: OmnisdOptions): Promise<Omnisd> {
     })
   })
 
-  function handleLine(socket: net.Socket, line: string): void {
+  function handleLine(socket: net.Socket, line: string, authenticated: boolean): void {
     let message: JsonRpcRequest
     try {
       message = JSON.parse(line) as JsonRpcRequest
@@ -99,6 +154,17 @@ export async function startOmnisd(options: OmnisdOptions): Promise<Omnisd> {
       write(socket, { jsonrpc: '2.0', id: message.id ?? null, result: { subscribed: true } })
       return
     }
+    if (message.method === IPC_HALT_METHOD && authenticated && options.halt) {
+      void (async () => {
+        try {
+          write(socket, { jsonrpc: '2.0', id: message.id ?? null, result: { halted: true, aborted: await options.halt!() } })
+        } catch {
+          write(socket, { jsonrpc: '2.0', id: message.id ?? null, error: { code: RPC_APP_ERROR, message: 'internal error', data: { code: 'E_UNSUPPORTED' } } })
+        }
+      })()
+      return
+    }
+    // Unauthenticated `daemon.halt` falls through: it is simply not a method this caller can see.
     const name = message.method
     if (isIpcMethod(name) && methods[name]) {
       void dispatch(socket, message.id ?? null, name, message.params)
@@ -153,7 +219,7 @@ export async function startOmnisd(options: OmnisdOptions): Promise<Omnisd> {
     }
     const onListening = () => {
       server.off('error', onError)
-      fs.chmodSync(socketPath, 0o600)
+      if (!isPipe) fs.chmodSync(socketPath, 0o600)
       resolve()
     }
     server.once('error', onError)
@@ -178,6 +244,10 @@ export async function startOmnisd(options: OmnisdOptions): Promise<Omnisd> {
             reject(error)
             return
           }
+          if (isPipe) {
+            resolve()
+            return
+          }
           fs.rm(socketPath, { force: true }, (rmError) => {
             if (rmError) reject(rmError)
             else resolve()
@@ -188,15 +258,38 @@ export async function startOmnisd(options: OmnisdOptions): Promise<Omnisd> {
   }
 }
 
+/** A unique throwaway address (dev and tests). The real daemon uses `ipcAddress('omnisd')`. */
 export function defaultSocketPath(): string {
-  return `/tmp/omnisd-${process.getuid?.() ?? 'user'}-${randomUUID()}.sock`
+  const platform = currentPlatform()
+  if (platform.os === 'win32') return `\\\\.\\pipe\\omnisd-${randomUUID()}`
+  return `/tmp/omnisd-${platform.uid ?? 'user'}-${randomUUID()}.sock`
+}
+
+function parseLine(line: string): { method?: unknown; params?: unknown; id?: unknown } | undefined {
+  try {
+    const value: unknown = JSON.parse(line)
+    return typeof value === 'object' && value !== null ? value : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function isHello(line: string): boolean {
+  return parseLine(line)?.method === IPC_HELLO_METHOD
+}
+
+function helloId(line: string): number | string | undefined {
+  const id = parseLine(line)?.id
+  return typeof id === 'number' || typeof id === 'string' ? id : undefined
+}
+
+function acceptHello(line: string, token: string): boolean {
+  const message = parseLine(line)
+  if (!message || message.method !== IPC_HELLO_METHOD) return false
+  const params = message.params
+  return typeof params === 'object' && params !== null && tokensMatch(token, (params as { token?: unknown }).token)
 }
 
 function write(socket: net.Socket, message: unknown): void {
   socket.write(`${JSON.stringify(message)}\n`)
-}
-
-function pathDir(socketPath: string): string {
-  const index = socketPath.lastIndexOf('/')
-  return index <= 0 ? '/' : socketPath.slice(0, index)
 }

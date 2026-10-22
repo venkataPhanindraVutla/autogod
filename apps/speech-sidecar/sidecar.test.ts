@@ -11,7 +11,8 @@ const run = promisify(execFile)
  * `arch -arm64` keeps a Rosetta Node from handing uv an x86_64 preference. pytest is the only
  * package uv may fetch; no model library and no weights are involved.
  */
-it('pytest passes (fake engines, no models, no network use beyond the dev dependency)', async () => {
+// `arch -arm64` and ~/.local/bin/uv are macOS-only; the Linux suite runs pytest itself when the sidecar gets a CI job (T-420).
+it.skipIf(process.platform !== 'darwin')('pytest passes (fake engines, no models, no network use beyond the dev dependency)', async () => {
   const env = { ...process.env }
   delete env.VIRTUAL_ENV
   const uv = path.join(homedir(), '.local/bin/uv')

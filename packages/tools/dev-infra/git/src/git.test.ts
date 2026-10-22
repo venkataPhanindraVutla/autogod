@@ -28,7 +28,9 @@ import { createGitTools } from './tools.js'
 import { useHelperPty } from '../../shell/src/testing/helper-binary.js'
 
 // T-127: the PTY comes from the compiled helper, not /usr/bin/python3.
+// ADR-0010 §10: this suite compiles the Swift helper or drives the macOS-only dev shell, so it runs on macOS only.
 beforeAll(async () => {
+  if (process.platform !== 'darwin') return
   await useHelperPty()
 }, 240_000)
 
@@ -77,7 +79,7 @@ afterEach(() => {
   }
 })
 
-describe('T-122 contract', () => {
+describe.skipIf(process.platform !== 'darwin')('T-122 contract', () => {
   it('declares tier, rungs, dry_run, and escalation', () => {
     expect(cloneCapability).toMatchObject({
       id: 'dev.git.clone',
@@ -112,7 +114,7 @@ describe('T-122 contract', () => {
   })
 })
 
-describe('dev.git.push', () => {
+describe.skipIf(process.platform !== 'darwin')('dev.git.push', () => {
   it('Force push is tier 3', async () => {
     const root = scratch()
     const repo = path.join(root, 'repo')
@@ -214,7 +216,7 @@ describe('dev.git.push', () => {
   })
 })
 
-describe('dev.git.commit', () => {
+describe.skipIf(process.platform !== 'darwin')('dev.git.commit', () => {
   it('a detected secret blocks staging', async () => {
     const root = scratch()
     const repo = path.join(root, 'repo')
@@ -300,7 +302,7 @@ describe('dev.git.commit', () => {
   })
 })
 
-describe('dev.git.clone', () => {
+describe.skipIf(process.platform !== 'darwin')('dev.git.clone', () => {
   it('failure path: clone returns E_UNSUPPORTED when git is missing', async () => {
     const root = scratch()
     const dest = path.join(root, 'fresh')
@@ -365,7 +367,7 @@ describe('dev.git.clone', () => {
   })
 })
 
-describe('dev.git.resolve', () => {
+describe.skipIf(process.platform !== 'darwin')('dev.git.resolve', () => {
   it('conflict flow runs tests before staging', async () => {
     const root = scratch()
     const repo = path.join(root, 'repo')
@@ -436,7 +438,7 @@ describe('dev.git.resolve', () => {
   })
 })
 
-describe('git runner environment', () => {
+describe.skipIf(process.platform !== 'darwin')('git runner environment', () => {
   it('every git call runs with the pager and credential prompts off', async () => {
     const root = scratch()
     const repo = path.join(root, 'repo')

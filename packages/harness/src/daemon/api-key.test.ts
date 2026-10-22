@@ -22,7 +22,9 @@ let binary = ''
 let dir = ''
 const daemons: Daemon[] = []
 
+// ADR-0010 §10: this suite compiles the Swift helper or drives the macOS-only dev shell, so it runs on macOS only.
 beforeAll(async () => {
+  if (process.platform !== 'darwin') return
   binary = await buildHelperForTest()
   dir = mkdtempSync(path.join(tmpdir(), 'omnis-apikey-'))
 }, 240_000)
@@ -40,7 +42,7 @@ const gateway: ModelGateway = {
   },
 }
 
-describe('T-023a item 1: the OpenAI key lives in the Keychain', () => {
+describe.skipIf(process.platform !== 'darwin')('T-023a item 1: the OpenAI key lives in the Keychain', () => {
   it('resolve reads omnis.cred.openai through the broker; OMNIS_MODEL_API_KEY overrides and is never stored', async () => {
     const fixturePath = path.join(dir, 'resolve.json')
     const backend = createHelperKeychainBackend({ binary, fixturePath, timeoutMs: 20_000 })

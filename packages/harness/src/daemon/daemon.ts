@@ -144,6 +144,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   try {
     omnisd = await startOmnisd({
       socketPath: options.socketPath,
+      // `daemon.halt` (authenticated IPC) is the kill switch where SIGUSR2 does not exist.
+      halt: () => (runtime ? runtime.killSwitch() : 0),
       methods: {
         ...(runtime ? { ...createTaskHandlers(runtime), ...(scheduler ? createTriggerHandlers(scheduler) : {}), ...voice?.handlers } : {}),
         ...(options.settings ? createSettingsHandlers(options.settings) : {}),

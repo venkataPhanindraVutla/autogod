@@ -1,6 +1,6 @@
 # `packages/harness/src/ipc`
 
-**Responsibility:** JSON-RPC over a unix socket and the event stream to the UI.
+**Responsibility:** JSON-RPC over a unix socket (a named pipe on Windows) and the event stream to the UI.
 
 **Owning tasks:** T-003
 
@@ -19,7 +19,13 @@
 
 Unknown methods return JSON-RPC `-32601`. A line that is not JSON returns `-32700`. A second `startOmnisd` on a live socket throws instead of unlinking it. `stop` closes the listener and removes the socket file. Calling `stop` again is a no-op.
 
-The socket path is an argument. Tests use `os.tmpdir()`, not the home directory.
+The socket path is an argument. The daemon uses `ipcAddress('omnisd')` from `@omnis/shared/platform` (a socket in the runtime directory, `\\.\pipe\omnis-<user>-omnisd` on Windows). Socket-file steps (mode 0600, stale-socket check, unlink) run only on Unix. Tests use `os.tmpdir()`, not the home directory.
+
+## Authentication and `daemon.halt` (T-403, ADR-0010 §3)
+
+When `OMNIS_IPC_TOKEN` is set (the shell generates 32 random bytes per launch), the first message on every connection must be `{"jsonrpc":"2.0","method":"ipc.hello","params":{"token":"…"}}`. It is compared in constant time (both sides hashed, then `timingSafeEqual`). A missing hello, anything else first, or a wrong token closes the connection with no reply. A hello without an `id` is a notification and gets no reply; with an `id` it gets `{ok:true}`. The Node client (`rpcCall`, `callMethod`, `subscribe`, `subscribeTasks`) sends the hello from `options.token` or `OMNIS_IPC_TOKEN`. Without a token (development) the connection is unauthenticated and each side warns once through `process.emitWarning`.
+
+`daemon.halt` aborts every unfinished task, like SIGUSR2, and returns `{halted: true, aborted: n}`. It is internal: not in `IPC_METHODS`, not in `allowed-methods.json`, and accepted only on a hello-authenticated connection. With no token nothing is authenticated, so it answers `-32601` like any unknown method. The daemon wires it to the task runtime's kill switch.
 
 ## Task API (T-020)
 

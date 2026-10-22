@@ -10,6 +10,7 @@ import { createMemoryVectorStore, createToolRetriever } from '../retriever/index
 import { startLauncher } from './launcher.js'
 import { ensureRuntimeDir } from './runtime-dir.js'
 import { parseManifest } from './manifest.js'
+import { currentPlatform } from '@omnis/shared/platform'
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..')
 const temp = mkdtempSync(path.join(tmpdir(), 'omnis-manifest-smoke-'))
@@ -35,7 +36,7 @@ describe('committed manifest (config/tool-servers.json)', () => {
   it('starts every server entry, lists valid capabilities and finds no duplicate ids across servers', async () => {
     const manifest = parseManifest(JSON.parse(readFileSync(path.join(REPO, 'config/tool-servers.json'), 'utf8')))
     // Listing only: the helper and Chromium paths are fake, so no tool call can reach the OS.
-    const env = { PATH: process.env.PATH, HOME: temp, OMNIS_MACOS_HELPER: path.join(temp, 'no-helper'), OMNIS_CHROMIUM_PATH: path.join(temp, 'no-chromium') }
+    const env = { PATH: process.env.PATH, HOME: temp, OMNIS_NATIVE_HELPER: path.join(temp, 'no-helper'), OMNIS_CHROMIUM_PATH: path.join(temp, 'no-chromium') }
     const launcher = await startLauncher({
       manifest: { ...manifest, watchdog: undefined, servers: manifest.servers.map(({ env: { OMNIS_GUI_LIVE: _live, ...env }, ...server }) => ({ ...server, env, enabled: true })) },
       manifestDir: path.join(REPO, 'config'),
@@ -48,8 +49,10 @@ describe('committed manifest (config/tool-servers.json)', () => {
     })
     try {
       const status = launcher.status()
-      expect(status.map((s) => s.state)).toEqual(manifest.servers.map(() => 'up'))
-      for (const entry of status) expect(entry.capabilityIds.length, entry.id).toBeGreaterThan(0)
+      // A server whose `platforms` exclude this OS is skipped (gui-automation is darwin-only for now).
+      const runsHere = (server: (typeof manifest.servers)[number]) => !server.platforms || (server.platforms as string[]).includes(currentPlatform().os)
+      expect(status.map((s) => s.state)).toEqual(manifest.servers.map((server) => (runsHere(server) ? 'up' : 'skipped')))
+      for (const entry of status.filter((s) => s.state === 'up')) expect(entry.capabilityIds.length, entry.id).toBeGreaterThan(0)
       const ids = launcher.capabilities().map((c) => c.id)
       expect(new Set(ids).size).toBe(ids.length)
     } finally {

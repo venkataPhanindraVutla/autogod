@@ -19,8 +19,13 @@
       ],
       "cwd": "..",
       "enabled": true,
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
       "requiredEnv": [
-        "OMNIS_MACOS_HELPER"
+        "OMNIS_NATIVE_HELPER"
       ],
       "env": {}
     },
@@ -36,13 +41,18 @@
       ],
       "cwd": "..",
       "enabled": true,
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
       "optionalEnv": [
-        "OMNIS_MACOS_HELPER"
+        "OMNIS_NATIVE_HELPER"
       ],
       "grantedRoots": [
-        "~/Documents",
-        "~/Downloads",
-        "~/Desktop"
+        "known:documents",
+        "known:downloads",
+        "known:desktop"
       ]
     },
     {
@@ -56,7 +66,12 @@
         "packages/tools/dev-infra/server.ts"
       ],
       "cwd": "..",
-      "enabled": true
+      "enabled": true,
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ]
     },
     {
       "id": "browser",
@@ -70,6 +85,11 @@
       ],
       "cwd": "..",
       "enabled": true,
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
       "requiredEnv": [
         "OMNIS_CHROMIUM_PATH"
       ],
@@ -88,7 +108,12 @@
         "packages/tools/browser/user-bridge/src/server.ts"
       ],
       "cwd": "..",
-      "enabled": false
+      "enabled": false,
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ]
     },
     {
       "id": "comms",
@@ -102,8 +127,13 @@
       ],
       "cwd": "..",
       "enabled": true,
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
       "optionalEnv": [
-        "OMNIS_MACOS_HELPER"
+        "OMNIS_NATIVE_HELPER"
       ]
     },
     {
@@ -118,6 +148,11 @@
       ],
       "cwd": "..",
       "enabled": true,
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
       "requiredEnv": [],
       "env": {}
     },
@@ -133,10 +168,15 @@
       ],
       "cwd": "..",
       "enabled": true,
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ],
       "grantedRoots": [
-        "~/Documents",
-        "~/Downloads",
-        "~/Desktop"
+        "known:documents",
+        "known:downloads",
+        "known:desktop"
       ]
     },
     {
@@ -151,8 +191,11 @@
       ],
       "cwd": "..",
       "enabled": true,
+      "platforms": [
+        "darwin"
+      ],
       "requiredEnv": [
-        "OMNIS_MACOS_HELPER"
+        "OMNIS_NATIVE_HELPER"
       ],
       "env": {
         "OMNIS_GUI_LIVE": "1"
@@ -169,7 +212,12 @@
         "packages/tools/stub/src/server.ts"
       ],
       "cwd": "..",
-      "enabled": false
+      "enabled": false,
+      "platforms": [
+        "darwin",
+        "linux",
+        "win32"
+      ]
     }
   ]
 }

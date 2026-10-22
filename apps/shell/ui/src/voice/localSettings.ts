@@ -93,8 +93,10 @@ const toHostPatch = (patch: Partial<LocalVoiceSettings>): VoiceHostPatch => ({
   ...(patch.native_voice !== undefined ? { voice_native_voice: patch.native_voice } : {}),
 })
 
-/** Same rule the host enforces: an absolute .wav path without `..` or control characters. */
-const validClip = (path: string) => path.startsWith('/') && path.endsWith('.wav') && path.length <= 1000 && !path.split('/').includes('..') && !/[\u0000-\u001f\u007f]/.test(path)
+/** Same rule the host enforces: an absolute .wav path (any OS) without `..` or control characters. */
+// Absolute on any OS the host runs on: `/x`, `C:\x` or `C:/x`, `\\server\share`.
+const ABSOLUTE_CLIP = /^(?:\/|[A-Za-z]:[\\/]|\\\\[^\\/])/
+const validClip = (path: string) => ABSOLUTE_CLIP.test(path) && path.endsWith('.wav') && path.length <= 1000 && !path.split(/[\\/]/).includes('..') && !/[\u0000-\u001f\u007f]/.test(path)
 
 function sanitizePrepared(value: unknown): Prepared {
   if (typeof value !== 'object' || value === null) return {}

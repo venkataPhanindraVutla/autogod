@@ -13,13 +13,15 @@ const SECRET = 'fake-broker-secret-5521'
 let binary = ''
 let dir = ''
 
+// ADR-0010 §10: this suite compiles the Swift helper or drives the macOS-only dev shell, so it runs on macOS only.
 beforeAll(async () => {
+  if (process.platform !== 'darwin') return
   binary = await buildHelperForTest()
   dir = mkdtempSync(path.join(tmpdir(), 'omnis-harness-kc-'))
 }, 240_000)
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
-describe('T-108 harness KeychainBackend (fixture-mode helper)', () => {
+describe.skipIf(process.platform !== 'darwin')('T-108 harness KeychainBackend (fixture-mode helper)', () => {
   it('round-trips through the helper under omnis.cred.<name>', async () => {
     const fixturePath = path.join(dir, 'rt.json')
     const backend = createHelperKeychainBackend({ binary, fixturePath, timeoutMs: 20_000 })

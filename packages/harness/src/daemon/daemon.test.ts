@@ -137,3 +137,31 @@ describe('omnisd start path', () => {
     ledger.close()
   })
 })
+
+describe('T-403 daemon.halt through the daemon', () => {
+  it('an authenticated halt reaches the task runtime kill switch; without the token the connection is closed', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'omnis-daemon-test-'))
+    dirs.push(dir)
+    const socketPath = path.join(dir, 'h.sock')
+    const manifest = parseManifest({
+      version: 1,
+      servers: [{ id: 'one', command: process.execPath, args: [scripts.server], enabled: true, env: { FAKE_CAPS: '["one.state.read"]' } }],
+    })
+    process.env.OMNIS_IPC_TOKEN = 'k'.repeat(64)
+    try {
+      const daemon = await startDaemon({
+        socketPath,
+        manifest,
+        manifestDir: scripts.dir,
+        retriever: createToolRetriever({ gateway, store: createMemoryVectorStore() }),
+        launcher: { runtime: ensureRuntimeDir({ baseDir: dir }), resolvePgid: async () => 4242, processPid: 4242 },
+      })
+      daemons.push(daemon)
+      // No task runtime here, so nothing is running: the call still proves the wiring and the answer shape.
+      await expect(rpcCall(socketPath, 'daemon.halt', undefined, { token: 'k'.repeat(64) })).resolves.toEqual({ halted: true, aborted: 0 })
+      await expect(rpcCall(socketPath, 'daemon.halt', undefined, { token: 'x' })).rejects.toThrow(/closed/)
+    } finally {
+      delete process.env.OMNIS_IPC_TOKEN
+    }
+  })
+})

@@ -2,6 +2,7 @@ import path from 'node:path'
 import type { EscalationTrigger, ToolResult } from '@omnis/capability-spec'
 import type { ToolResultBody } from '@omnis/shared'
 import { redact } from '@omnis/shared'
+import { baseEnv, definedOnly } from '@omnis/shared/platform'
 import type { z } from 'zod'
 import { cloudMutateCapability, cloudReadCapability } from './capabilities.js'
 import { withIdempotency } from './idempotency.js'
@@ -49,16 +50,15 @@ function confirmation(assessed: Assessed): string {
 }
 
 function cloudEnv(configDir: string, profile: string): Record<string, string> {
-  return {
-    PATH: '/usr/bin:/bin',
-    HOME: configDir,
+  return definedOnly({
+    ...baseEnv({ HOME: configDir }),
     AWS_PROFILE: profile,
     AWS_SHARED_CREDENTIALS_FILE: path.join(configDir, 'aws-credentials'),
     AWS_CONFIG_FILE: path.join(configDir, 'aws-config'),
     CLOUDSDK_CONFIG: path.join(configDir, 'gcloud'),
     CLOUDSDK_ACTIVE_CONFIG_NAME: profile,
     AZURE_CONFIG_DIR: path.join(configDir, 'azure'),
-  }
+  })
 }
 
 function argvFor(args: CloudArgs): string[] | null {

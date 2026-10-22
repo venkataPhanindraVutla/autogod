@@ -1,6 +1,6 @@
-import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { runStdioToolServer } from '@omnis/shared'
+import { runtimeDir as platformRuntimeDir } from '@omnis/shared/platform'
 import { createMeetings } from './capabilities.js'
 import { createSqliteIdempotencyStore } from './idempotency.js'
 import { PortUnavailableError } from './ports.js'
@@ -14,7 +14,7 @@ const unavailable = (name: string) => async (): Promise<never> => {
   throw new PortUnavailableError(name)
 }
 
-const runtimeDir = process.env.OMNIS_RUNTIME_DIR ?? path.join(tmpdir(), 'omnis')
+const runtimeDir = platformRuntimeDir()
 
 const meetings = createMeetings({
   ax: { snapshot: unavailable('accessibility'), press: unavailable('accessibility'), setValue: unavailable('accessibility') },

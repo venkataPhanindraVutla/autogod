@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { fakeClock, fakeSource } from './fakes.js'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { DEFAULT_INPUT_LOCK_PATH, createInputLock, unsafeLockDirReason } from './lock.js'
+import { runtimeDirPath } from '@omnis/shared/platform'
 
 let dir: string
 let lockPath: string
@@ -101,7 +102,7 @@ describe('T-230 input lock', () => {
   })
 
   it('the default lock path is per-user and under the managed omnis directory', () => {
-    expect(DEFAULT_INPUT_LOCK_PATH).toBe(path.join(tmpdir(), 'omnis', 'input.lock'))
+    expect(DEFAULT_INPUT_LOCK_PATH).toBe(path.join(runtimeDirPath(), 'input.lock'))
   })
 
   it('failure path: refuses a lock directory that group or others can write', () => {

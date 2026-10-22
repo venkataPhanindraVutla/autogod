@@ -1,5 +1,5 @@
-import path from 'node:path'
 import { runStdioToolServer } from '../../../../shared/src/index.js'
+import { ipcAddress } from '../../../../shared/src/platform/index.js'
 import { SocketLink } from './relay.js'
 import { createUserBridgeTools } from './tools.js'
 
@@ -8,8 +8,7 @@ import { createUserBridgeTools } from './tools.js'
  * whether or not the browser is connected; each call then answers
  * E_UNSUPPORTED with the install steps when the host socket is missing.
  */
-const runtime = process.env.OMNIS_RUNTIME_DIR ?? '/nonexistent'
-const socketPath = process.env.OMNIS_BRIDGE_SOCKET ?? path.join(runtime, 'bridge.sock')
+const socketPath = process.env.OMNIS_BRIDGE_SOCKET ?? ipcAddress('bridge')
 
 const bridge = createUserBridgeTools({ link: new SocketLink(socketPath) })
 

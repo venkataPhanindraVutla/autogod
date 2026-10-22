@@ -16,7 +16,9 @@ const dirs: string[] = []
 const parse = ToolResultSchema.parse.bind(ToolResultSchema)
 let binary = ''
 
+// ADR-0010 §10: this suite compiles the Swift helper or drives the macOS-only dev shell, so it runs on macOS only.
 beforeAll(async () => {
+  if (process.platform !== 'darwin') return
   binary = await buildHelperForTest()
 }, 240_000)
 afterEach(() => cleanup(dirs))
@@ -36,7 +38,7 @@ async function fixtureHelper(root: string, fixtures: { vision?: unknown; permiss
 
 const GRANTED = { accessibility: 'granted', screen_recording: 'granted', microphone: 'granted', automation: 'granted' }
 
-describe('Background removal runs locally (helper fixture test; no network call possible from the path)', () => {
+describe.skipIf(process.platform !== 'darwin')('Background removal runs locally (helper fixture test; no network call possible from the path)', () => {
   async function setup(vision: unknown) {
     const root = await tempRoot(dirs)
     const source = path.join(root, 'portrait.jpg')
@@ -149,7 +151,7 @@ describe('Background removal runs locally (helper fixture test; no network call 
   })
 })
 
-describe('Screen Recording probe through the real helper (permissions fixture)', () => {
+describe.skipIf(process.platform !== 'darwin')('Screen Recording probe through the real helper (permissions fixture)', () => {
   it('capture and record are refused when the helper reports denied, and run when granted', async () => {
     const root = await tempRoot(dirs)
     const denied = await fixtureHelper(root, { permissions: { ...GRANTED, screen_recording: 'denied' } })

@@ -1,6 +1,7 @@
 import type { Readable, Writable } from 'node:stream'
 import { attachToolServer } from './server.js'
 import type { ToolDefinition } from './types.js'
+import { isAbsolutePath } from '../platform/paths.js'
 
 /**
  * Entry point for a tool server process: MCP over this process's stdio.
@@ -38,7 +39,7 @@ export function runStdioToolServer(options: {
 export function grantedRootsFromEnv(env: NodeJS.ProcessEnv = process.env): string[] {
   try {
     const parsed: unknown = JSON.parse(env.OMNIS_GRANTED_ROOTS ?? '[]')
-    if (Array.isArray(parsed) && parsed.every((root) => typeof root === 'string' && root.startsWith('/'))) {
+    if (Array.isArray(parsed) && parsed.every((root) => typeof root === 'string' && isAbsolutePath(root))) {
       return parsed as string[]
     }
   } catch {

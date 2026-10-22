@@ -1,9 +1,18 @@
-import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { renameSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import path from 'node:path'
 import { CapabilitySchema, ToolResultSchema, type Capability, type ToolResult } from '@omnis/capability-spec'
 import { CAPABILITY_META_KEY, createLogger, type Logger } from '@omnis/shared'
+import {
+  childEnvNames,
+  currentPlatform,
+  envNameIsSet,
+  HELPER_ENV_NAMES,
+  helperBinary,
+  processGroupOf,
+  resolveRoot,
+  type PlatformInfo,
+} from '@omnis/shared/platform'
 import { z } from 'zod'
 import { LauncherError } from './errors.js'
 import type { ToolServerConfig, ToolServerManifest } from './manifest.js'
@@ -49,7 +58,9 @@ export interface LauncherOptions {
   requestTimeoutMs?: number
   /** Heartbeat write period. Default: a third of the watchdog timeout, at most 1 s. */
   heartbeatEveryMs?: number
-  /** pgid handed to the watchdog. Default: this process's group, read with `ps`. */
+  /** The machine description. Default: this one. Tests inject another OS to check `platforms` and the leader rule. */
+  platform?: PlatformInfo
+  /** pgid handed to the watchdog. Default: this process's group (`/proc` on Linux, `ps` on macOS); skipped on Windows. */
   resolvePgid?: () => Promise<number>
   /** This process's pid. Default `process.pid`; injected so tests need not be group leaders. */
   processPid?: number
@@ -108,22 +119,29 @@ interface ServerEntry {
   timer: NodeJS.Timeout | null
 }
 
-function expandRoot(root: string): string {
-  return root === '~' ? homedir() : root.startsWith('~/') ? path.join(homedir(), root.slice(2)) : root
+/** Why a server is not started on this OS, or undefined when it is. */
+function platformSkip(config: ToolServerConfig, platform: PlatformInfo): string | undefined {
+  if (!config.platforms || config.platforms.includes(platform.os)) return undefined
+  return `not available on ${platform.os} (runs on ${config.platforms.join(', ')})`
 }
-
-/** Allowlisted base environment: a tool server does not inherit omnisd's secrets by default. */
-const BASE_ENV = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'SHELL']
 
 export function buildChildEnv(
   server: ToolServerConfig,
   runtime: RuntimeDir,
   base: NodeJS.ProcessEnv,
+  platform: PlatformInfo = currentPlatform(),
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {}
-  for (const name of [...BASE_ENV, ...server.requiredEnv, ...server.optionalEnv]) {
+  // Allowlisted base environment (per OS): a tool server does not inherit omnisd's secrets by default.
+  for (const name of [...childEnvNames(platform), ...server.requiredEnv, ...server.optionalEnv]) {
     const value = base[name]
     if (value !== undefined) env[name] = value
+  }
+  // The helper has two names (ADR-0010 §5). A server that asks for either gets both, so it works
+  // whichever one it reads.
+  const helper = helperBinary(base)
+  if (helper !== undefined && [...server.requiredEnv, ...server.optionalEnv].some((name) => (HELPER_ENV_NAMES as readonly string[]).includes(name))) {
+    for (const name of HELPER_ENV_NAMES) env[name] = helper
   }
   Object.assign(env, server.env)
   env.OMNIS_SERVER_ID = server.id
@@ -132,23 +150,14 @@ export function buildChildEnv(
   env.OMNIS_HEARTBEAT_PATH = runtime.heartbeatPath
   // The launcher owns this directory, so the child must police it too.
   env.OMNIS_ENFORCE_OWNER_ONLY_DIR = '1'
-  env.OMNIS_GRANTED_ROOTS = JSON.stringify(server.grantedRoots.map(expandRoot))
+  env.OMNIS_GRANTED_ROOTS = JSON.stringify(server.grantedRoots.map((root) => resolveRoot(root, platform)))
   return env
-}
-
-function defaultPgid(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    execFile('ps', ['-o', 'pgid=', '-p', String(process.pid)], (error, stdout) => {
-      const pgid = Number(stdout.trim())
-      if (error || !Number.isInteger(pgid) || pgid <= 1) reject(new Error('could not read the process group'))
-      else resolve(pgid)
-    })
-  })
 }
 
 export async function startLauncher(options: LauncherOptions): Promise<Launcher> {
   const log = options.log ?? createLogger()
   const now = options.now ?? Date.now
+  const platform = options.platform ?? currentPlatform()
   const baseEnv = options.env ?? process.env
   const maxRestarts = options.maxRestartsPerMinute ?? 5
   const backoff = options.backoff ?? { baseMs: 500, maxMs: 30_000 }
@@ -185,7 +194,7 @@ export async function startLauncher(options: LauncherOptions): Promise<Launcher>
       command: config.command,
       args: config.args,
       cwd,
-      env: buildChildEnv(config, runtime, baseEnv),
+      env: buildChildEnv(config, runtime, baseEnv, platform),
       requestTimeoutMs,
       onExit: (info) => onChildExit(entry, child, info),
     })
@@ -316,13 +325,17 @@ export async function startLauncher(options: LauncherOptions): Promise<Launcher>
   // ---- process group -------------------------------------------------------
   // The watchdog SIGKILLs the whole group. If omnisd is not the leader, that group
   // is some parent's (a shell, an IDE), so refuse before anything is spawned.
-  let pgid: number
-  try {
-    pgid = await (options.resolvePgid ?? defaultPgid)()
-  } catch (error) {
-    throw new LauncherError('E_SERVER_START', `process group could not be read: ${messageOf(error)}`)
+  // Windows has no process groups: the shell runs omnisd in a Job Object, which the watchdog and the
+  // shell kill as a unit, so there is no leader to check.
+  let pgid: number = options.processPid ?? process.pid
+  if (platform.os !== 'win32') {
+    try {
+      pgid = await (options.resolvePgid ?? (() => processGroupOf(process.pid, platform)))()
+    } catch (error) {
+      throw new LauncherError('E_SERVER_START', `process group could not be read: ${messageOf(error)}`)
+    }
   }
-  if (pgid !== (options.processPid ?? process.pid)) {
+  if (platform.os !== 'win32' && pgid !== (options.processPid ?? process.pid)) {
     throw new LauncherError(
       'E_SERVER_START',
       `omnisd must be started as a process group leader (pid ${options.processPid ?? process.pid}, group ${pgid}); start it with setsid or detached`,
@@ -333,7 +346,14 @@ export async function startLauncher(options: LauncherOptions): Promise<Launcher>
   const toStart: ServerEntry[] = []
   for (const entry of entries.values()) {
     if (!entry.config.enabled) continue
-    const missing = entry.config.requiredEnv.filter((name) => !baseEnv[name])
+    const skip = platformSkip(entry.config, platform)
+    if (skip !== undefined) {
+      entry.state = 'skipped'
+      entry.reason = skip
+      log.info('launcher.server_skipped', { server: entry.config.id, reason: skip })
+      continue
+    }
+    const missing = entry.config.requiredEnv.filter((name) => !envNameIsSet(name, baseEnv))
     if (missing.length > 0) {
       entry.state = 'skipped'
       entry.reason = `required environment not set: ${missing.join(', ')}`
