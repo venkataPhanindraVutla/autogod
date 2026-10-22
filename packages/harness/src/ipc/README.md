@@ -27,10 +27,14 @@ Schemas: `methods.ts` (`IPC_METHODS`, params and results, `IpcHandlers`) and `ev
 
 | Method | Notes |
 |---|---|
-| `task.submit {text, source, context?}` | `source`: text, voice, schedule, event. Schedule and event tasks always ask before tier 2. |
+| `task.submit {text, source, context?, untrusted?}` | `source`: text, voice, schedule, event. Schedule and event tasks always ask before tier 2. `untrusted: [{source, label, text}]` carries event payloads as tainted context (T-304); never put them in `text`. |
 | `task.answer`, `task.reject`, `task.cancel`, `task.status`, `task.list {limit}` | |
 | `task.confirm {task_id, node_ids, method, taint_ids?, readback?}` | Voice never approves tier 3 (`E_DENIED`). Voice tier 2 needs `readback` equal to the event's `readback` (several nodes: ascending node id, joined by `\n`). Taint ids from the event must be echoed. |
 | `task.resume_human {task_id, node_id}` | |
 | `task.save_recipe {task_id, name, method}` | `voice` is `E_DENIED`. |
 
 Errors: JSON-RPC `-32000` with `data.code` (`E_DENIED`, `E_UNSUPPORTED`); `-32602` invalid params (paths only, no values). Events: `task.created|needs_input|plan|needs_confirmation|node_started|node_finished|needs_human|finished|failed|aborted|refused`.
+
+## Trigger API (T-304)
+
+Schemas: `triggers.ts`. `trigger.create|enable|disable|delete` take `method: click|key` (a voice method is `-32602`); `trigger.list`; `trigger.cancel_fire {fire_id, method}` cancels a fire inside its window. The `trigger.fired` event (`parseTriggerEvent`) has phases `announced`, `cancelled`, `started`, `skipped` and carries ids and counts only, never payload text.

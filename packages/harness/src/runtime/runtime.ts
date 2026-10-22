@@ -18,6 +18,7 @@ import { RpcFailure, TaskEventSchema, TERMINAL_TASK_STATES, CAPS, type TaskAck, 
 import type { Ledger } from '../ledger/index.js'
 import { PlannerError, RouterError, planGraph } from '../planner/index.js'
 import { evaluateGraph, PolicyContextSchema, PolicyError, type GraphPass, type NodeDecision, type PolicyContext } from '../policy/index.js'
+import { createTaintTracker } from '../taint/index.js'
 import { RecipeError, type RecipeReplay, type Recipes } from '../recipes/index.js'
 import { RetrieverError, type ToolRetriever } from '../retriever/index.js'
 import { denied, unknownTask, wrongState } from './errors.js'
@@ -184,6 +185,21 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
     if (rec.clarifications.length === 0) return rec.text
     const extra = rec.clarifications.map((item) => `Clarification (${item.question}): ${item.answer}`)
     return [rec.text, ...extra].join('\n')
+  }
+
+  /**
+   * Event payloads (email subjects, file names, calendar titles) reach the task as tagged
+   * fingerprints in the checkpoint, exactly where the executor's tracker restores them, so the
+   * T-016 gate holds a tier 2+ argument derived from them. Their text is never stored or planned on.
+   */
+  function registerUntrusted(taskId: string, items: TaskSubmitParams['untrusted']): void {
+    if (!items || items.length === 0) return
+    const tracker = createTaintTracker({ fragments: true })
+    for (const item of items) {
+      const tagged = tracker.tag({ source: item.source, label: item.label, text: item.text })
+      const stored = tracker.snapshot().find((snapshot) => snapshot.id === tagged.id)
+      if (stored) checkpoints.putTaint(taskId, stored)
+    }
   }
 
   function begin(taskId: string, step: (live: Live) => Promise<void>): void {
@@ -639,6 +655,7 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
       const taskId = createId('task')
       const created = tasks.create({ taskId, source: params.source, text: params.text, now: now().toISOString() })
       emit('task.created', { source: created.source, text_excerpt: excerpt(params.text) }, taskId)
+      registerUntrusted(taskId, params.untrusted)
       begin(taskId, (live) => planTask(taskId, live))
       return { task_id: taskId }
     },

@@ -122,10 +122,13 @@ describe('omnisd start path', () => {
       manifestDir: scripts.dir,
       retriever: createToolRetriever({ gateway, store: createMemoryVectorStore() }),
       launcher: { runtime: ensureRuntimeDir({ baseDir: dir }), resolvePgid: async () => 4242, processPid: 4242 },
-      runtime: { gateway, ledger, checkpoints, tasks, recipesDir: path.join(dir, 'recipes') },
+      runtime: { gateway, ledger, checkpoints, tasks, recipesDir: path.join(dir, 'recipes'), triggers: { dbPath: path.join(dir, 'triggers.sqlite') } },
     })
     daemons.push(daemon)
     expect(await callMethod(socketPath, 'task.list', { limit: 5 })).toEqual({ tasks: [] })
+    const { trigger } = await callMethod(socketPath, 'trigger.create', { name: 'later', config: { kind: 'timer', at: '2030-01-01T00:00:00Z' }, target: { kind: 'text', text: 'hello' }, method: 'click' })
+    expect(trigger.enabled).toBe(false)
+    expect((await callMethod(socketPath, 'trigger.list', {})).triggers.map((item) => item.id)).toEqual([trigger.id])
     expect(daemon.launcher.contracts().map((item) => [item.capability.id, item.inputSchema])).toEqual([['one.state.read', { type: 'object' }]])
     expect(await daemon.killSwitch()).toBe(0)
     await daemon.stop()

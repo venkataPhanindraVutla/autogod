@@ -5,11 +5,17 @@ import type { ModelGateway } from '../gateway/index.js'
 import type { Ledger } from '../ledger/index.js'
 import type { CheckpointStore } from '../executor/index.js'
 import { createRecipes } from '../recipes/index.js'
+import { createScheduler, createTriggerHandlers, type Scheduler, type SchedulerOptions } from '../scheduler/index.js'
 import { createTaskHandlers, createTaskRuntime, type TaskRuntime, type TaskRuntimeOptions } from '../runtime/index.js'
 import { createLauncherInvoker, withAvailability } from '../launcher/availability.js'
 import { startLauncher, type Launcher, type LauncherOptions } from '../launcher/launcher.js'
 import type { ToolServerManifest } from '../launcher/manifest.js'
 import type { ToolRetriever } from '../retriever/index.js'
+
+function policyRoots(policy: (() => unknown) | undefined): string[] {
+  const roots = (policy?.() as { roots?: unknown } | undefined)?.roots
+  return Array.isArray(roots) ? roots.filter((root): root is string => typeof root === 'string') : []
+}
 
 export interface DaemonOptions {
   socketPath: string
@@ -38,6 +44,11 @@ export interface DaemonOptions {
     now?: TaskRuntimeOptions['now']
     backoffMs?: number
     cancelGraceMs?: number
+    /**
+     * T-304 proactive triggers. Needs the runtime; absent means no `trigger.*` methods and no
+     * timers. `roots` default to the policy context's roots.
+     */
+    triggers?: { dbPath: string } & Partial<Pick<SchedulerOptions, 'roots' | 'now' | 'timers' | 'watch' | 'cancelWindowMs' | 'tickMs'>>
   }
   log?: Logger
 }
@@ -51,6 +62,8 @@ export interface Daemon {
   invoker: ToolInvoker
   /** Present when `options.runtime` was given. */
   runtime?: TaskRuntime
+  /** Present when `options.runtime.triggers` was given. */
+  scheduler?: Scheduler
   /** The watchdog's abort reaching the daemon: aborts every unfinished task. Returns how many. */
   killSwitch(): Promise<number>
   stop(): Promise<void>
@@ -93,14 +106,31 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
         emit: (event) => omnisd?.emit(event),
       })
     : undefined
+  const tr = rt?.triggers
+  const scheduler =
+    runtime && tr
+      ? createScheduler({
+          ...tr,
+          submit: (params) => runtime.submit(params),
+          invoker,
+          emit: (event) => omnisd?.emit(event),
+          roots: tr.roots ?? (() => policyRoots(rt?.policy)),
+          log,
+        })
+      : undefined
   try {
-    omnisd = await startOmnisd({ socketPath: options.socketPath, methods: runtime ? createTaskHandlers(runtime) : undefined })
+    omnisd = await startOmnisd({
+      socketPath: options.socketPath,
+      methods: runtime ? { ...createTaskHandlers(runtime), ...(scheduler ? createTriggerHandlers(scheduler) : {}) } : undefined,
+    })
   } catch (error) {
+    scheduler?.stop()
     await launcher.stop()
     throw error
   }
   // After the socket is up, so a resumed task's events have a listener.
   runtime?.recover()
+  await scheduler?.start()
   let stopped: Promise<void> | undefined
   const started: Omnisd = omnisd
   return {
@@ -109,12 +139,14 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     retriever,
     invoker,
     ...(runtime ? { runtime } : {}),
+    ...(scheduler ? { scheduler } : {}),
     async killSwitch() {
       return runtime ? runtime.killSwitch() : 0
     },
     stop() {
       // Idempotent: a signal and a normal shutdown can both arrive.
       stopped ??= (async () => {
+        scheduler?.stop()
         await runtime?.stop()
         await omnisd?.stop()
         ownRecipes?.close()
