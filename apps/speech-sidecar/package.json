@@ -1,0 +1,11 @@
+{
+  "name": "@omnis/speech-sidecar",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "uv run --python 3.13 --project . pytest -q",
+    "typecheck": "echo 'speech-sidecar: Python package, nothing to typecheck'",
+    "bench:record": "uv run --python 3.13 --project . python bench/bench.py record",
+    "bench:run": "uv run --python 3.13 --project . python bench/bench.py run"
+  }
+}
