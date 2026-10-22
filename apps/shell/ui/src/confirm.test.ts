@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { shellFixture } from './fixtures/shell'
 import type { ShellActions } from './model'
-import { ConfirmSheet } from './panels/Shell'
+import { ConfirmSheetContent } from './panels/Shell'
 import { createShellController } from './ipc/controller'
 import { created, needsConfirmation } from './testing/events'
 import { createFakeBridge } from './testing/fakeBridge'
@@ -28,7 +28,7 @@ function sheetWith(taint: boolean) {
       { ...shellFixture.confirm!.items[0]!, nodeId: 'n2' },
     ],
   }
-  const found = buttons(ConfirmSheet({ view, actions }))
+  const found = buttons(ConfirmSheetContent({ view, actions }))
   return { found, sent, rejected }
 }
 
@@ -49,7 +49,7 @@ describe('T-305 confirm sheet', () => {
     fake.emit(created('t1'))
     fake.emit(needsConfirmation('t1'))
     const view = controller.getView().confirm!
-    const real = buttons(ConfirmSheet({ view, actions: controller.actions })).find((b) => b.label === 'Confirm')!
+    const real = buttons(ConfirmSheetContent({ view, actions: controller.actions })).find((b) => b.label === 'Confirm')!
     real.click({ detail: 1 })
     real.click({ detail: 0 })
     await new Promise((r) => setTimeout(r, 0))

@@ -46,7 +46,7 @@ export function LedgerPanel({ view, actions }: { view: LedgerView; actions?: Led
       {view.rows.length === 0 && !view.loading ? (
         <p className="text-sm text-muted-foreground">No ledger entries.</p>
       ) : (
-        <div className="max-h-72 overflow-auto">
+        <div role="region" aria-label="Ledger entries" tabIndex={0} className="max-h-72 overflow-auto rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-primary">
           <table className="w-full text-left text-xs">
             <thead className="text-muted-foreground">
               <tr>

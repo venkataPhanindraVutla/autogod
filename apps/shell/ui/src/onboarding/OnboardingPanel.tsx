@@ -36,9 +36,9 @@ export function OnboardingPanel({
   const name = STEPS[state.step] ?? 'welcome'
   const last = state.step === STEPS.length - 1
   return (
-    <section data-panel="onboarding" data-step={name} className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4 text-card-foreground">
+    <section data-panel="onboarding" data-step={name} aria-labelledby="onboarding-title" className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4 text-card-foreground">
       <header className="flex items-center justify-between gap-2">
-        <h2 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+        <h2 id="onboarding-title" aria-live="polite" className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
           Setup · step {state.step + 1} of {STEPS.length} · {TITLES[name]}
         </h2>
         <Button type="button" size="sm" variant="outline" onClick={() => void flow.skip()}>
@@ -91,18 +91,19 @@ function Welcome({ kill }: { kill: string | null }) {
   )
 }
 
-function Folders({ flow }: { flow: OnboardingFlow }) {
+/** Also the General section of Settings (T-504): one list, not a copy. */
+export function Folders({ flow }: { flow: OnboardingFlow }) {
   const { settings } = useStore(flow.store)
   const roots = settings?.roots ?? []
   return (
     <div data-step-body="folders" className="flex flex-col gap-2 text-sm">
       <p className="text-muted-foreground">Omnis only reads or changes files inside folders you add here. You can change this later. A change applies the next time Omnis starts.</p>
       {roots.length === 0 ? <p data-empty>No folders yet.</p> : null}
-      <ul className="flex flex-col gap-1">
+      <ul role="list" className="flex flex-col gap-1">
         {roots.map((root) => (
           <li key={root} data-root={root} className="flex items-center justify-between gap-2 rounded-lg bg-muted px-3 py-2">
             <span className="truncate">{root}</span>
-            <Button type="button" size="sm" variant="outline" onClick={() => void flow.removeFolder(root)}>
+            <Button type="button" size="sm" variant="outline" aria-label={`Remove ${root}`} onClick={() => void flow.removeFolder(root)}>
               Remove
             </Button>
           </li>
@@ -117,7 +118,8 @@ function Folders({ flow }: { flow: OnboardingFlow }) {
   )
 }
 
-function Overview({ permissions }: { permissions: PermissionsController }) {
+/** Also the Permissions section of Settings (T-504). */
+export function Overview({ permissions }: { permissions: PermissionsController }) {
   const { status, statusError } = useStore(permissions.store)
   return (
     <div data-step-body="permissions" className="flex flex-col gap-2 text-sm">
@@ -125,7 +127,7 @@ function Overview({ permissions }: { permissions: PermissionsController }) {
         This is only a status check. Omnis asks macOS for each permission the first time a feature needs it, and explains why then.
       </p>
       {statusError ? <p data-probe-error>{statusError}</p> : null}
-      <ul className="flex flex-col gap-1">
+      <ul role="list" className="flex flex-col gap-1">
         {PERMISSION_NAMES.map((name) => (
           <li key={name} data-permission={name} data-state={status?.[name] ?? 'unknown'} className="flex items-center justify-between gap-2 rounded-lg bg-muted px-3 py-2">
             <span>

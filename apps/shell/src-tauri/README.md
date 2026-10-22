@@ -14,7 +14,7 @@
 | `ipc.rs` | JSON-RPC over the daemon's unix socket (`<tmpdir>/omnis/omnisd.sock`). `ipc_call(method, params)` Tauri command; daemon `event` frames are re-emitted to the webview on `omnis://event`. Needs-you events also raise a notification with fixed text while the window is hidden. |
 | `supervisor.rs` | Starts `omnisd` as a process-group leader, then `omnis-watchdog --pgid <omnisd pid> --heartbeat <tmpdir>/omnis/heartbeat --lock <tmpdir>/omnis/input.lock` (the paths the launcher and tools use). If either dies, both are stopped and restarted with exponential backoff (1 s to 30 s). Quit stops the watchdog first, then the daemon group. |
 | `shortcuts.rs` | Chord routing. Command bar toggles the window; push-to-talk emits `omnis://ptt` with `press` or `release` (key repeat collapsed); the kill chord sends `SIGUSR1` to the watchdog (kills the group, releases the input lock) and `SIGUSR2` to `omnisd` (aborts every running node) back to back, no delay. The watchdog keeps its own `Ctrl+Opt+Shift+.` hook. |
-| `settings.rs` | `~/.omnis/settings.json` (`roots`, `org_domains`, `tier2_mode`) becomes `OMNIS_ROOTS`, `OMNIS_ORG_DOMAINS`, `OMNIS_TIER2_MODE` for the daemon. Data dir is `~/.omnis`, override `OMNIS_DATA_DIR`. |
+| `settings.rs` | `~/.omnis/settings.json` (`roots`, `org_domains`, `tier2_mode`; the webview may also patch `onboarded`, `onboarding_step`, `mic_explained` and the validated voice keys `voice_mode`, `voice_stt_engine`, `voice_strategy`, `voice_native_voice`, `voice_prepared`, `voice_migrated`) becomes `OMNIS_ROOTS`, `OMNIS_ORG_DOMAINS`, `OMNIS_TIER2_MODE` for the daemon. Data dir is `~/.omnis`, override `OMNIS_DATA_DIR`. |
 
 Default chords: command bar `Cmd+Shift+Space`, push-to-talk `Ctrl+Alt+Space`, kill `Ctrl+Opt+Shift+Backspace`.
 

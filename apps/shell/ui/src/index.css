@@ -12,6 +12,7 @@
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-border: var(--border);
+  --color-control: var(--control);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --radius-lg: var(--radius);
@@ -27,7 +28,9 @@
   --muted: oklch(0.97 0 0);
   --muted-foreground: oklch(0.45 0 0);
   --border: oklch(0.922 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
+  /* The edge of an input, select or outline button: at least 3:1 against the surface it sits on. */
+  --control: oklch(0.55 0 0);
+  --destructive: oklch(0.505 0.213 27.518);
   --destructive-foreground: oklch(0.985 0 0);
   --radius: 0.625rem;
 }
@@ -42,11 +45,24 @@
   --muted: oklch(0.269 0 0);
   --muted-foreground: oklch(0.708 0 0);
   --border: oklch(1 0 0 / 12%);
+  --control: oklch(0.62 0 0);
   --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.985 0 0);
+  --destructive-foreground: oklch(0.145 0 0);
 }
 
 body {
   margin: 0;
   font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Motion is decoration here. With the OS setting on, nothing moves or fades. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

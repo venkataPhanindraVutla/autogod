@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { Button } from '../components/ui/button'
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import type { IpcBridge, PttPhase } from '../ipc/bridge'
 import type { MicGate } from '../onboarding/permissions'
-import { VoicePanel, VoiceSettingsPanel, createVoiceSettingsController, type VoiceSettingsController } from '../voice'
+import type { OnboardingHost } from '../onboarding/hostApi'
+import { VoicePanel, createVoiceSettingsController, type VoiceSettingsController } from '../voice'
 import type { IpcCall, LocalVoiceClientOptions, NarrationPayload, VoiceClientOptions, VoiceClientSurface, VoiceIo } from '../voice/types'
 import { usePushToTalk } from './BridgeContext'
 
@@ -32,6 +32,7 @@ function voiceOptions(bridge: IpcBridge): Omit<VoiceClientOptions, 'onState'> {
   }
 }
 
+/** Only read, once, to move the old T-308 values into the host's settings. */
 function browserStorage(): Storage | null {
   try {
     return globalThis.localStorage ?? null
@@ -49,22 +50,20 @@ export function voiceIoOf(bridge: IpcBridge): VoiceIo {
  * The real voice panel, with the host's push-to-talk and narration events wired to its client.
  * `voice.mode` (Settings) picks the client: local (helper plus `voice.turn`) or Realtime.
  */
-export function createHostVoiceController(bridge: IpcBridge): VoiceSettingsController {
+export function createHostVoiceController(bridge: IpcBridge, host: Pick<OnboardingHost, 'getSettings' | 'patchSettings'>): VoiceSettingsController {
   const ipc: IpcCall = (method, params) => bridge.call(method as never, params as never)
-  return createVoiceSettingsController({ ipc, io: voiceIoOf(bridge), storage: browserStorage() })
+  return createVoiceSettingsController({ ipc, io: voiceIoOf(bridge), host, legacyStorage: browserStorage() })
 }
 
 /**
- * `controller` lets the first-run setup share the settings this panel uses (T-501). `micGate` holds a
+ * `controller` is the one voice-settings controller the shell shares with Settings and first-run setup (T-501, T-504). `micGate` holds a
  * press back until the one-time microphone explainer was acknowledged, and while the microphone is denied.
  */
-export function VoiceHost({ bridge, controller: shared, micGate }: { bridge: IpcBridge; controller?: VoiceSettingsController; micGate?: MicGate }) {
+export function VoiceHost({ bridge, controller, micGate }: { bridge: IpcBridge; controller: VoiceSettingsController; micGate?: MicGate }) {
   const client = useRef<VoiceClientSurface | null>(null)
   const options = useRef(voiceOptions(bridge))
   const ipc: IpcCall = options.current.ipc
-  const controller = useMemo(() => shared ?? createHostVoiceController(bridge), [bridge, shared])
   const settings = useSyncExternalStore(controller.subscribe, controller.settings)
-  const [showSettings, setShowSettings] = useState(false)
   const local: Omit<LocalVoiceClientOptions, 'onState' | 'onError'> = useMemo(
     () => ({ ipc, io: voiceIoOf(bridge), settings: controller.settings, preparedVoice: controller.preparedVoice }),
     [bridge, controller],
@@ -74,7 +73,9 @@ export function VoiceHost({ bridge, controller: shared, micGate }: { bridge: Ipc
     if (client.current) pushToTalkHandler(client.current)(phase)
   })
   useEffect(() => controller.subscribe(() => client.current?.requestReconfigure()), [controller])
-  useEffect(() => (shared ? undefined : () => controller.dispose()), [controller, shared])
+  useEffect(() => {
+    void controller.load()
+  }, [controller])
   useEffect(() => {
     let off: (() => void) | null = null
     let cancelled = false
@@ -88,14 +89,6 @@ export function VoiceHost({ bridge, controller: shared, micGate }: { bridge: Ipc
     }
   }, [bridge])
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <VoicePanel options={options.current} local={local} mode={settings.mode} onClient={(c) => (client.current = c)} />
-        <Button variant="outline" size="sm" aria-expanded={showSettings} onClick={() => setShowSettings((v) => !v)}>
-          Voice settings
-        </Button>
-      </div>
-      {showSettings ? <VoiceSettingsPanel controller={controller} /> : null}
-    </div>
+    <VoicePanel options={options.current} local={local} mode={settings.mode} onClient={(c) => (client.current = c)} />
   )
 }
