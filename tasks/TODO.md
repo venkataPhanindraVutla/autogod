@@ -16,7 +16,10 @@ Last updated: 2026-10-22, after B14 (main at `f50e831`+). All planned macOS buil
   - [x] T-501: onboarding and just-in-time permissions. Merged as `488dcc3`.
   - [x] T-503: ledger viewer and opt-in diagnostics. Merged after T-501, with additive conflicts resolved.
 - [x] **B14 wave B:** T-504, Settings window plus an accessibility pass. Merged as `f50e831`; see `tasks/reports/B14.md`.
-- [ ] **Phase 4: Windows, then Linux.** T-400, T-401, T-402, T-410, T-411. Needs a Windows and a Linux machine or VM to test on.
+- [ ] **Phase 4: Windows and Linux (ADR-0010, `tasks/B15-builder-rules.md`).**
+  - [ ] Wave A: T-403 TS platform layer and IPC token; T-404 Rust host portability; T-410 Rust Linux helper. In progress.
+  - [ ] Wave B: T-405 native-os server wiring; T-400 Windows helper; T-411 Linux tool adapters; T-401 Windows tool adapters; T-402 Windows browser, comms and docs.
+  - [ ] Wave C: T-406 phase-4 golden evals in the Linux container and the gate-4 report; T-420 cross-platform local voice.
 - [ ] **Phase 5 product items that need outside accounts:**
   - [ ] T-500: ephemeral-key backend. Needs a hosting decision; v1 stays bring-your-own-key.
   - [ ] T-502: signing, notarization and updates. Needs an Apple Developer ID.
@@ -63,6 +66,15 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 - [ ] GUI automation live (`OMNIS_GUI_LIVE=1`).
 - [ ] Media: transport, Vision background removal, screen capture and recording, AV trim.
 
+**Windows (needs a Windows 11 PC or VM; nothing Windows-specific has run yet)**
+- [ ] Build the shell, watchdog and `omnis-native-helper.exe` on Windows. Run the full suite there.
+- [ ] Walk through the T-400/T-401/T-402 READMEs' manual checks: volume, per-app volume, Wi-Fi, windows, Credential Manager, the ConPTY shell via Git Bash, winget, the browser bridge registry, meetings openers, LibreOffice.
+- [ ] Kill switch on Windows: the hotkey halts tasks and tool processes, and the daemon survives.
+- [ ] Realtime voice in WebView2.
+
+**Linux desktop (container tests cover the headless parts)**
+- [ ] On a real GNOME Wayland and an X11 session: helper methods (audio, brightness, Wi-Fi, notifications, Secret Service), the tray, the kill switch (tray item; the global hotkey is unavailable on Wayland), WebKitGTK WebRTC for Realtime voice.
+
 **Polish (T-503, T-504)**
 - [ ] The ledger viewer shows "Verified". Export works.
 - [ ] Diagnostics are off by default; once on, the file has no personal content.
@@ -97,6 +109,8 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 - [ ] Have the Tauri host set `OMNIS_APP_VERSION` from the app version, for diagnostics.
 - [ ] Make tier-2 mode editable in Settings → General. It is read-only today, so `tier2_mode` must be added to `SettingsPatch` and the daemon restarted on change.
 - [ ] Check in the real window that the confirm sheet's focus trap and Escape focus return behave as they do in jsdom.
+- [ ] Decide whether to run CI on GitHub Actions `windows-latest` (pushes to `origin`; owner decision).
+- [ ] Linux CI (`ubuntu-latest`) was red, because Swift-compiling tests ran unguarded there. T-403 and T-405 add the guards; confirm CI is green after the next push.
 - [ ] Planner: add an instructions slot for specialist hints (`agents/README.md`).
 - [ ] Commit `SDKROOT` handling into the build scripts, or document it in the root README, so builds work without remembering it.
 

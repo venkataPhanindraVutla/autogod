@@ -1,59 +1,38 @@
-# T-411 Linux parity
+# T-411 Linux tool adapters
 
 | Field | Value |
 |---|---|
-| Phase | Phase 4 — Windows and Linux |
-| Depends on | T-410 |
-| PRD use cases | — |
-| Target path | `packages/tools/files-media` |
-| Size | M |
-| Owner | Cursor (builder) |
-| Reviewer | Claude (architect) |
+| Phase | Phase 4 — Windows and Linux (B15 wave B) |
+| Depends on | T-403, T-405 |
+| Target path | `packages/tools/files-media`, `packages/tools/dev-infra`, `packages/tools/docs`, `packages/tools/browser/user-bridge`, `packages/tools/comms/meetings` (opener) |
+| Size | L |
 
 ## Goal
+On Linux, the tool capabilities that are grade A by ADR-0010 work through Linux backends. Everything else returns `E_UNSUPPORTED` with a reason. This is proven in the Linux container.
 
-Linux implementations for files, dev and browser capabilities.
+## Requirements
+Each tool picks a platform adapter through `@omnis/shared/platform`. The macOS adapters stay exactly as they are.
 
-## Context to read first
+1. **files-media.**
+   - Search: `plocate`, then `locate`, then `fd`/`rg --files`, plus content search with `rg` (unchanged).
+   - Hidden flag: rename to or from a leading dot (tier 1, with undo).
+   - Image edit: replace `sips` with `sharp` on all platforms, keeping the same operations and read-back. This needs a new dependency, `sharp`; the integrator approves it in this task.
+   - Capture: xdg-desktop-portal Screenshot over D-Bus via the helper (`media.screen.capture`); add it to the Linux helper if it is not already there.
+   - Recording: `E_UNSUPPORTED` for now.
+   - Player: MPRIS via `playerctl`.
+   - Clipboard check: via the helper.
+2. **dev-infra.**
+   - The shell executor runs `bash` through the native helper's `--pty`, removing the darwin-only guard.
+   - Ports use `proc.listeners` and `proc.list`, with a Linux protected list (systemd, init, sshd, dbus-daemon, and others).
+   - Env managed blocks work for bash and zsh profiles (unchanged).
+   - System installs use `apt-get` or `dnf` through `pkexec`, at tier 3.
+   - Docker and cloud use `baseEnv()`.
+3. **docs.** Find LibreOffice as `soffice` or `libreoffice` on PATH. Build the `-env:UserInstallation` URI with `pathToFileURL`, which is correct on all platforms.
+4. **Browser bridge.** Add the Linux manifest directories for Chromium and Brave alongside Chrome and Edge.
+5. **Meetings.** The opener port uses `xdg-open` for `zoommtg://`, `msteams://` and https meeting URLs.
+6. **Tests.** Adapters are unit-tested with fakes. A Linux container suite (`OMNIS_LINUX_LIVE=1`) runs real `rg`, `plocate`, `bash` through the helper's PTY, `soffice` if it is installed in the image, and `sharp`.
 
-1. `AGENTS.md` (rules that always apply)
-2. `ARCHITECTURE.md`: §2 (layers), §3 (action ladder), §4 (orchestration), §6 (safety)
-3. `.cursor/rules/*.mdc`
-4. `packages/tools/files-media/README.md`
-5. `packages/capability-spec` (once T-001 is merged, it is the only contract you may use)
-
-## Deliverables
-
-- Code, tests and an updated `README.md` under `packages/tools/files-media`
-- Row for `T-411` moved to Done in `tasks/STATUS.md`
-- Matching rows in `docs/traceability.md` for the listed use cases (if any)
-
-## Interface
-
-Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add fields, tiers or rungs locally. If the brief seems to need one, stop and write it in **Questions** below.
-
-## Acceptance criteria
-
-- [ ] Grade-A golden tasks pass on Linux
-
-## Out of scope
-
-- Anything listed in a later task in `tasks/STATUS.md`
-- New capabilities not named in this brief
-- UI beyond what this brief names
-
-## Safety checklist (answer in the PR)
-
-- [ ] Every mutating capability declares tier, dry_run, an idempotency key, and an undo handle (or the reason it has none)
-- [ ] No secret, file body or screenshot is written to logs
-- [ ] Tainted (untrusted) input never reaches a tier ≥2 argument
-- [ ] Model calls go through `ModelGateway` only
-- [ ] Layer boundaries respected (`tools/*` imports only `capability-spec` and `shared`; `harness` never imports `tools/*`)
-
-## Done when
-
-PR merged with passing tests, README updated, STATUS row moved to Done, zero boundary-lint violations, and the reviewer's five gates passed (see `tasks/README.md`).
-
-## Questions
-
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+## Acceptance
+- [ ] The grade-A file, dev and doc golden tasks pass in the Linux container (list them).
+- [ ] Unsupported items return `E_UNSUPPORTED` with an OS reason (tests).
+- [ ] The macOS suite is unchanged and green.

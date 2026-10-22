@@ -1,59 +1,27 @@
-# T-402 Windows browser, comms and docs parity
+# T-402 Windows browser, comms and docs
 
 | Field | Value |
 |---|---|
-| Phase | Phase 4 — Windows and Linux |
-| Depends on | T-400 |
-| PRD use cases | — |
-| Target path | `packages/tools/browser` |
+| Phase | Phase 4 — Windows and Linux (B15 wave B, after T-411) |
+| Depends on | T-400, T-405, T-411 |
+| Target path | `packages/tools/browser`, `packages/tools/comms`, `packages/tools/docs`, `apps/shell/ui` (strings) |
 | Size | M |
-| Owner | Cursor (builder) |
-| Reviewer | Claude (architect) |
 
 ## Goal
+Browser, comms and docs capabilities work on Windows: the browser bridge registration, the meeting openers, LibreOffice discovery, and OS-neutral UI text.
 
-Windows adapters for browser bridge, connector and document capabilities.
+## Requirements
+1. **Browser bridge.**
+   - The native-messaging host is registered under `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.omnis.bridge`, and the Edge equivalent, through the helper (`registry.set_user_key`, restricted to these exact key paths). The manifest file is in the data dir, and the host launcher is `.cmd`.
+   - Replace the existing win32 `E_UNSUPPORTED` test.
+   - The agent browser defaults `OMNIS_CHROMIUM_PATH` to an installed Edge or Chrome when it is unset. Report the env change to the integrator.
+2. **Meetings.** The opener uses `ShellExecuteExW` through the helper (`apps.open_url`) for `zoommtg://`, `msteams://` and https meeting URLs. Bundle-id and hotkey tables gain Windows entries; GUI ports stay unavailable.
+3. **Docs.** LibreOffice is found at `%ProgramFiles%\LibreOffice\program\soffice.exe` or on PATH, and `pdftotext` on PATH. The `UserInstallation` URI uses `pathToFileURL`.
+4. **Credentials.** The comms OAuth store and the harness broker use the helper's Credential Manager backend. Only the env alias changes (T-403).
+5. **UI.** "Keychain", "macOS" and "this Mac" strings become platform-aware through a small `systemNames()` helper: "Keychain" or "Credential Manager" or "Secret Service", and "this Mac" or "this PC" or "this computer".
+6. **Tests.** Every item is unit-tested with an injected `win32` platform and fakes. Add the manual Windows steps to `tasks/TODO.md` §3.
 
-## Context to read first
-
-1. `AGENTS.md` (rules that always apply)
-2. `ARCHITECTURE.md`: §2 (layers), §3 (action ladder), §4 (orchestration), §6 (safety)
-3. `.cursor/rules/*.mdc`
-4. `packages/tools/browser/README.md`
-5. `packages/capability-spec` (once T-001 is merged, it is the only contract you may use)
-
-## Deliverables
-
-- Code, tests and an updated `README.md` under `packages/tools/browser`
-- Row for `T-402` moved to Done in `tasks/STATUS.md`
-- Matching rows in `docs/traceability.md` for the listed use cases (if any)
-
-## Interface
-
-Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add fields, tiers or rungs locally. If the brief seems to need one, stop and write it in **Questions** below.
-
-## Acceptance criteria
-
-- [ ] Grade-A golden tasks pass on Windows
-
-## Out of scope
-
-- Anything listed in a later task in `tasks/STATUS.md`
-- New capabilities not named in this brief
-- UI beyond what this brief names
-
-## Safety checklist (answer in the PR)
-
-- [ ] Every mutating capability declares tier, dry_run, an idempotency key, and an undo handle (or the reason it has none)
-- [ ] No secret, file body or screenshot is written to logs
-- [ ] Tainted (untrusted) input never reaches a tier ≥2 argument
-- [ ] Model calls go through `ModelGateway` only
-- [ ] Layer boundaries respected (`tools/*` imports only `capability-spec` and `shared`; `harness` never imports `tools/*`)
-
-## Done when
-
-PR merged with passing tests, README updated, STATUS row moved to Done, zero boundary-lint violations, and the reviewer's five gates passed (see `tasks/README.md`).
-
-## Questions
-
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+## Acceptance
+- [ ] The browser-bridge registration path is tested; arbitrary registry keys are refused.
+- [ ] UI strings switch per platform (test).
+- [ ] The macOS and Linux suites stay green.

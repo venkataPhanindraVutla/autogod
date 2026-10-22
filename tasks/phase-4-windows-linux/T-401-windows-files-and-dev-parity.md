@@ -1,59 +1,31 @@
-# T-401 Windows files and dev parity
+# T-401 Windows tool adapters (files and dev)
 
 | Field | Value |
 |---|---|
-| Phase | Phase 4 — Windows and Linux |
-| Depends on | T-400 |
-| PRD use cases | — |
-| Target path | `packages/tools/files-media` |
+| Phase | Phase 4 — Windows and Linux (B15 wave B, after T-411) |
+| Depends on | T-400, T-405, T-411 |
+| Target path | `packages/tools/files-media`, `packages/tools/dev-infra` |
 | Size | M |
-| Owner | Cursor (builder) |
-| Reviewer | Claude (architect) |
 
 ## Goal
+Windows adapters for the file and dev capabilities, in the adapter seams that T-411 created. Proven by unit tests with an injected Windows platform; the real run is in the final live pass.
 
-Windows implementations for files and dev-infra capabilities.
+## Requirements
+1. **files-media.**
+   - Search: Everything's `es.exe` when installed, else Windows Search through the helper (`search.query`, added to the Windows helper if needed), else `rg --files`.
+   - Hidden flag: `attrib +h` / `attrib -h`.
+   - Image: `sharp` (from T-411).
+   - Capture: helper (Windows.Graphics.Capture).
+   - Player: SMTC through the helper.
+2. **dev-infra.**
+   - The shell is Git for Windows `bash.exe` through the helper's ConPTY `--pty`. Find it under `%ProgramFiles%\Git\bin\bash.exe` or on PATH. If it is absent, return `E_UNSUPPORTED` with an install hint.
+   - Ports: `proc.listeners`, with a Windows protected list (System, svchost, lsass, csrss, wininit, services, and others).
+   - Env: user environment variables through the helper (`env.user.read|write`, writing `HKCU\Environment`, with a backup and undo). The PowerShell profile managed block is optional, behind a flag.
+   - Installs: `winget` (tier 2; tier 3 for machine scope).
+   - `.exe` resolution through `PATHEXT`.
+3. **Tests.** Every adapter is tested on the host with an injected `win32` platform and fake runners. Add the manual Windows steps to `tasks/TODO.md` §3.
 
-## Context to read first
-
-1. `AGENTS.md` (rules that always apply)
-2. `ARCHITECTURE.md`: §2 (layers), §3 (action ladder), §4 (orchestration), §6 (safety)
-3. `.cursor/rules/*.mdc`
-4. `packages/tools/files-media/README.md`
-5. `packages/capability-spec` (once T-001 is merged, it is the only contract you may use)
-
-## Deliverables
-
-- Code, tests and an updated `README.md` under `packages/tools/files-media`
-- Row for `T-401` moved to Done in `tasks/STATUS.md`
-- Matching rows in `docs/traceability.md` for the listed use cases (if any)
-
-## Interface
-
-Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add fields, tiers or rungs locally. If the brief seems to need one, stop and write it in **Questions** below.
-
-## Acceptance criteria
-
-- [ ] Grade-A golden tasks pass on Windows
-
-## Out of scope
-
-- Anything listed in a later task in `tasks/STATUS.md`
-- New capabilities not named in this brief
-- UI beyond what this brief names
-
-## Safety checklist (answer in the PR)
-
-- [ ] Every mutating capability declares tier, dry_run, an idempotency key, and an undo handle (or the reason it has none)
-- [ ] No secret, file body or screenshot is written to logs
-- [ ] Tainted (untrusted) input never reaches a tier ≥2 argument
-- [ ] Model calls go through `ModelGateway` only
-- [ ] Layer boundaries respected (`tools/*` imports only `capability-spec` and `shared`; `harness` never imports `tools/*`)
-
-## Done when
-
-PR merged with passing tests, README updated, STATUS row moved to Done, zero boundary-lint violations, and the reviewer's five gates passed (see `tasks/README.md`).
-
-## Questions
-
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+## Acceptance
+- [ ] Adapter tests pass for `win32` through the injected platform.
+- [ ] Unsupported items return `E_UNSUPPORTED` with a reason (tests).
+- [ ] The macOS and Linux suites stay green.
