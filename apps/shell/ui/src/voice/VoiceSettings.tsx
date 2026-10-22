@@ -70,6 +70,7 @@ export function VoiceSettingsPanel({ controller }: { controller: VoiceSettingsCo
 
       <Row label="Voice mode">
         <select aria-label="Voice mode" className={selectClass} value={settings.mode} onChange={(e) => set('mode', e.target.value as LocalVoiceSettings['mode'])}>
+          <option value="dictate">Dictate (on-device, text only)</option>
           <option value="local">Local (audio stays on {systemNames().thisDevice})</option>
           <option value="realtime">Realtime (OpenAI)</option>
         </select>

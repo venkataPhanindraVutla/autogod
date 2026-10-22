@@ -46,7 +46,7 @@ export function App({ bridge }: { bridge: IpcBridge }) {
         onThemeChange={setTheme}
         actions={controller.actions}
         commandBarSignal={commandBarSignal}
-        voice={<VoiceHost bridge={bridge} controller={voiceSettings} micGate={onboarding.permissions.micGate} />}
+        voice={<VoiceHost bridge={bridge} controller={voiceSettings} micGate={onboarding.permissions.micGate} submit={controller.actions.submit} />}
         onboarding={
           <OnboardingHost
             bridge={bridge}

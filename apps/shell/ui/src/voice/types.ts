@@ -97,7 +97,7 @@ export interface LocalConfig {
 }
 
 export interface LocalVoiceSettings {
-  mode: 'local' | 'realtime'
+  mode: 'dictate' | 'local' | 'realtime'
   stt_engine: 'apple' | 'parakeet'
   /** A native voice id from `voices.native`; empty is the system default. */
   native_voice: string
@@ -115,6 +115,14 @@ export interface LocalVoiceClientOptions {
   locale?: string
   onState?: (state: OrbState) => void
   onError?: (message: string) => void
+}
+
+/** The shell controller's submit path, as the dictate client needs it (T-028). */
+export type DictateSubmit = (text: string, source: 'voice') => void | Promise<void>
+
+export interface DictateVoiceClientOptions extends LocalVoiceClientOptions {
+  /** Types the transcript into the agent like the command bar: answers a pending question, else starts a task. */
+  submit: DictateSubmit
 }
 
 /** What both voice clients offer the host. */

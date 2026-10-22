@@ -1,7 +1,7 @@
 import { createHelperLink, eventName } from './helperLink'
 import type { HelperMessage, LocalConfig, LocalVoiceClientOptions, LocalVoiceSettings, NarrationPayload, OrbState, SpeakSegment } from './types'
 
-const STOP_PHRASE = /^\s*(?:ok(?:ay)?[, ]+)?(?:stop|cancel|stop that|cancel that|never ?mind)[.! ]*$/i
+export const STOP_PHRASE = /^\s*(?:ok(?:ay)?[, ]+)?(?:stop|cancel|stop that|cancel that|never ?mind)[.! ]*$/i
 
 export const DEFAULT_LOCAL_SETTINGS: LocalVoiceSettings = { mode: 'local', stt_engine: 'apple', native_voice: '', strategy: 'designed' }
 

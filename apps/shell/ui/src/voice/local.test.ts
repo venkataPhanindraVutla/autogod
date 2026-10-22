@@ -287,7 +287,7 @@ describe('T-308 local voice client: narration, errors and lifecycle', () => {
   it('VoicePanel renders for either mode', () => {
     const options = { ipc: async () => ({}), createPeerConnection: () => ({}) as never, getUserMedia: async () => ({ getAudioTracks: () => [] }) }
     const local = { ipc: async () => ({}), io: fakeIo().io }
-    for (const mode of ['local', 'realtime'] as const) {
+    for (const mode of ['dictate', 'local', 'realtime'] as const) {
       const html = renderToStaticMarkup(createElement(VoicePanel, { options, local, mode }))
       expect(html).toContain('data-panel="voice"')
     }
@@ -324,6 +324,7 @@ describe('T-308 settings, models and audition', () => {
       native_voice: 'x'.repeat(200),
       strategy: 'designed',
     })
+    expect(normalizeSettings({ mode: 'dictate' }).mode).toBe('dictate')
     expect(readLegacySettings(memoryStorage({ [SETTINGS_KEY]: '{nope' }))).toBeNull()
     expect(readLegacySettings(memoryStorage({ [SETTINGS_KEY]: JSON.stringify({ mode: 'realtime', stt_engine: 'parakeet', strategy: 'kokoro', native_voice: 'x' }) }))).toEqual({
       mode: 'realtime',

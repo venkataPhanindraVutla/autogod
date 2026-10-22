@@ -86,7 +86,7 @@ fn valid_hash(hash: &str) -> bool {
 /// Checks the voice keys of a patch before anything is written.
 fn validate_voice(patch: &SettingsPatch) -> Result<(), String> {
     if let Some(mode) = &patch.voice_mode {
-        if !one_of(mode, &["local", "realtime"]) {
+        if !one_of(mode, &["dictate", "local", "realtime"]) {
             return Err("unknown voice mode".into());
         }
     }
@@ -132,19 +132,19 @@ fn valid_root(root: &str) -> bool {
 
 /// What the voice settings default to when the user has not chosen (`None` in `settings.json`), for the
 /// operating system `os` (`std::env::consts::OS`). On macOS the UI's own defaults apply (local mode, Apple
-/// listening), so nothing is filled in. On Windows and Linux (ADR-0010 section 9, T-420) local voice is the
-/// default only when the voice helper and the speech sidecar are installed, and its listening engine is
+/// listening), so nothing is filled in. On Windows and Linux (ADR-0010 section 9, T-420) dictation (T-028,
+/// on-device text only) is the default only when the voice helper and the speech sidecar are installed, and its listening engine is
 /// Parakeet (there is no Apple engine); otherwise `realtime`, which needs nothing installed.
 pub fn voice_defaults(os: &str, voice_installed: bool) -> Option<(&'static str, &'static str)> {
     if os == "macos" {
         return None;
     }
-    Some((if voice_installed { "local" } else { "realtime" }, "parakeet"))
+    Some((if voice_installed { "dictate" } else { "realtime" }, "parakeet"))
 }
 
 impl Settings {
     /// Fills only the voice keys the user has not set. Nothing is written to disk, so installing the
-    /// voice engine later turns local mode on by itself unless the user chose a mode.
+    /// voice engine later turns dictate mode on by itself unless the user chose a mode.
     pub fn with_voice_defaults(mut self, os: &str, voice_installed: bool) -> Self {
         if let Some((mode, engine)) = voice_defaults(os, voice_installed) {
             self.voice_mode.get_or_insert_with(|| mode.to_string());
@@ -484,7 +484,7 @@ mod tests {
         assert_eq!(voice_defaults("macos", true), None);
         assert_eq!(voice_defaults("macos", false), None);
         for os in ["windows", "linux"] {
-            assert_eq!(voice_defaults(os, true), Some(("local", "parakeet")));
+            assert_eq!(voice_defaults(os, true), Some(("dictate", "parakeet")));
             assert_eq!(voice_defaults(os, false), Some(("realtime", "parakeet")));
         }
         let fresh = || Settings::load(&temp("voice-defaults-fresh")).unwrap();
@@ -492,7 +492,7 @@ mod tests {
         let linux = fresh().with_voice_defaults("linux", false);
         assert_eq!(linux.voice_mode.as_deref(), Some("realtime"));
         assert_eq!(linux.voice_stt_engine.as_deref(), Some("parakeet"));
-        assert_eq!(fresh().with_voice_defaults("windows", true).voice_mode.as_deref(), Some("local"));
+        assert_eq!(fresh().with_voice_defaults("windows", true).voice_mode.as_deref(), Some("dictate"));
         // A choice the user made is never overridden, and asking for defaults writes nothing.
         let dir = temp("voice-defaults-chosen");
         let patch = SettingsPatch {
@@ -510,12 +510,23 @@ mod tests {
         let dir = temp("voice-bad");
         Settings::patch(&dir, &voice_patch()).unwrap();
         let bad = |patch: SettingsPatch| assert!(Settings::patch(&dir, &patch).is_err());
-        for mode in ["", "cloud", "Local"] {
+        for mode in ["", "cloud", "Local", "Dictate"] {
             bad(SettingsPatch {
                 voice_mode: Some(mode.into()),
                 ..Default::default()
             });
         }
+        // `dictate` is a valid mode (T-028); the loop above still rejects anything else.
+        let ok = Settings::patch(
+            &dir,
+            &SettingsPatch {
+                voice_mode: Some("dictate".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(ok.voice_mode.as_deref(), Some("dictate"));
+        Settings::patch(&dir, &voice_patch()).unwrap();
         for engine in ["", "whisper"] {
             bad(SettingsPatch {
                 voice_stt_engine: Some(engine.into()),

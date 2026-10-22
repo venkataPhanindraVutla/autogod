@@ -76,7 +76,8 @@ export interface ShellView {
 export type SheetApproval = 'click' | 'key'
 
 export interface ShellActions {
-  submit(text: string): void
+  /** `source` is where the text came from; dictation passes `voice`. The promise settles when the call returns. */
+  submit(text: string, source?: 'text' | 'voice'): void | Promise<void>
   confirm(input: { taskId: string; nodeIds: string[]; taintIds: string[]; method: SheetApproval }): void
   reject(taskId: string): void
   resumeHuman(taskId: string, nodeId: string): void

@@ -30,7 +30,7 @@ export interface HostSettings {
 
 /** The keys `settings_patch` accepts. The host validates every one of them again. */
 export type SettingsPatch = Partial<Omit<HostSettings, 'tier2_mode' | 'voice_mode' | 'voice_stt_engine' | 'voice_strategy' | 'voice_native_voice' | 'voice_prepared'>> & {
-  voice_mode?: 'local' | 'realtime'
+  voice_mode?: 'dictate' | 'local' | 'realtime'
   voice_stt_engine?: 'apple' | 'parakeet'
   voice_strategy?: 'designed' | 'instruct' | 'kokoro' | 'native'
   voice_native_voice?: string
