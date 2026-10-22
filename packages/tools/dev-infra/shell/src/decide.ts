@@ -1,6 +1,5 @@
 import path from 'node:path'
 import { homedir } from 'node:os'
-import { isRootedPath } from '@omnis/shared/platform'
 import type { Capability, ErrorCode, EscalationTrigger, Tier } from '@omnis/capability-spec'
 import type { ShellArgs } from './capability.js'
 import { triggerMatches } from './match.js'
@@ -45,7 +44,39 @@ function under(candidate: string, prefix: string): boolean {
 function expandUser(token: string): string {
   if (token === '~' || token.startsWith('~/')) return homedir() + token.slice(1)
   if (token === '$HOME' || token.startsWith('$HOME/')) return homedir() + token.slice('$HOME'.length)
+  if (token === '${HOME}' || token.startsWith('${HOME}/')) return homedir() + token.slice('${HOME}'.length)
   return token
+}
+
+/**
+ * A path the policy cannot resolve before the command runs. It is checked as `/`, which is outside every
+ * granted root, so the command is raised for confirmation instead of judged by a guess.
+ */
+const UNRESOLVED = '/'
+
+/** Any expansion left after the home forms: a variable or a substitution decides the real target at run time. */
+function isOpaqueWord(word: string): boolean {
+  const expanded = expandUser(word)
+  return expanded.includes('$') || expanded.includes('`')
+}
+
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'csh', 'tcsh'])
+const INTERPRETERS = new Set([...SHELLS, 'python', 'python3', 'node', 'perl', 'ruby', 'php', 'osascript', 'deno', 'bun'])
+/** Programs whose real arguments come from text the parser never sees. */
+const INDIRECT = new Set(['eval', 'source', '.', 'xargs', 'sudo', 'doas', 'exec'])
+const CODE_FLAGS = new Set(['-c', '-e', '--eval', '-'])
+
+/**
+ * Code the policy cannot read: `eval`, `xargs`, `sudo`, an interpreter given `-c` code, or a shell reading a
+ * script from a pipe (`curl … | sh`). Running a named script file (`python build.py`) is not opaque.
+ */
+function isOpaqueCommand(argv: readonly string[]): boolean {
+  const program = path.basename(argv[0] ?? '')
+  if (INDIRECT.has(program)) return true
+  if (!INTERPRETERS.has(program)) return false
+  const rest = argv.slice(1)
+  if (rest.some((word) => CODE_FLAGS.has(word))) return true
+  return rest.every((word) => word.startsWith('-'))
 }
 
 function isSystemResolved(candidate: string): boolean {
@@ -85,29 +116,58 @@ function rmRfHitsSystem(argv: readonly string[], cwd: string): boolean {
   return operands.some((operand) => isSystemPath(operand, cwd))
 }
 
-function looksLikePath(word: string): boolean {
-  return (
-    isRootedPath(word) ||
-    word.startsWith('~') ||
-    word.startsWith('./') ||
-    word.startsWith('../') ||
-    word.startsWith('$HOME') ||
-    word.includes('/')
-  )
+/** Flags are not paths; `--opt=value` carries one after the `=`. */
+function operandOf(word: string): string | undefined {
+  if (!word.startsWith('-')) return word
+  const eq = word.indexOf('=')
+  return word.startsWith('--') && eq > 0 ? word.slice(eq + 1) : undefined
 }
 
-function matchArgs(command: string, cwd: string, commands: readonly SimpleCommand[]): Record<string, unknown> {
+/** Stream devices that discard or echo output; writing to them touches no file. */
+const STREAM_DEVICES = new Set(['/dev/null', '/dev/stdout', '/dev/stderr', '/dev/tty'])
+
+function resolveWord(word: string, cwd: string): string | undefined {
+  if (isOpaqueWord(word)) return UNRESOLVED
+  const resolved = path.resolve(cwd, expandUser(word))
+  return STREAM_DEVICES.has(resolved) ? undefined : resolved
+}
+
+/**
+ * The directory each command runs in. `cd`/`pushd` move it for the commands after them; `popd` and a
+ * `cd` to an expansion make it unknown, and an unknown directory is checked as outside every root.
+ */
+function workingDirs(commands: readonly SimpleCommand[], cwd: string): string[] {
+  let current = path.resolve(cwd)
+  return commands.map((cmd) => {
+    const here = current
+    const program = path.basename(cmd.argv[0] ?? '')
+    if (program === 'cd' || program === 'pushd') {
+      const target = cmd.argv.slice(1).find((word) => !word.startsWith('-'))
+      current = target === undefined || target === '~' ? homedir() : (resolveWord(target, current) ?? UNRESOLVED)
+    } else if (program === 'popd') {
+      current = UNRESOLVED
+    }
+    return here
+  })
+}
+
+/**
+ * Every operand is a candidate path, not only words with a slash: a bare `..` or a name after `cd ..`
+ * leaves the root just as surely. A bare name inside the working directory resolves inside it, so it
+ * raises nothing. Unresolvable words and opaque commands are checked as UNRESOLVED.
+ */
+function matchArgs(command: string, cwd: string, commands: readonly SimpleCommand[], dirs: readonly string[]): Record<string, unknown> {
   const paths: string[] = [path.resolve(cwd)]
-  for (const cmd of commands) {
-    for (const word of cmd.argv.slice(1)) {
-      if (looksLikePath(word)) paths.push(path.resolve(cwd, expandUser(word)))
+  commands.forEach((cmd, index) => {
+    const here = dirs[index] ?? path.resolve(cwd)
+    paths.push(here)
+    if (isOpaqueCommand(cmd.argv)) paths.push(UNRESOLVED)
+    const candidates = [...cmd.argv.slice(1).map(operandOf), ...cmd.redirectTargets]
+    for (const word of candidates) {
+      const resolved = word ? resolveWord(word, here) : undefined
+      if (resolved !== undefined) paths.push(resolved)
     }
-    for (const target of cmd.redirectTargets) {
-      if (looksLikePath(target) || target.startsWith('.') || path.isAbsolute(target)) {
-        paths.push(path.resolve(cwd, expandUser(target)))
-      }
-    }
-  }
+  })
   return { command, path: path.resolve(cwd), paths }
 }
 
@@ -129,11 +189,12 @@ export function assessCommand(capability: Capability, args: ShellArgs): ShellDec
     throw error
   }
   if (commands.length === 0) return deny('the command could not be parsed', capability.tier)
-  if (commands.some((command) => rmRfHitsSystem(command.argv, args.cwd))) {
+  const dirs = workingDirs(commands, args.cwd)
+  if (commands.some((command, index) => rmRfHitsSystem(command.argv, dirs[index] ?? args.cwd))) {
     return deny('rm -rf on a system path is denied', capability.tier)
   }
   const context = { roots: args.roots, orgDomains: args.org_domains }
-  const matched = matchArgs(args.command, args.cwd, commands)
+  const matched = matchArgs(args.command, args.cwd, commands, dirs)
   let tier: Tier = capability.tier
   const escalations: EscalationTrigger[] = []
   for (const rule of capability.tier_escalation) {

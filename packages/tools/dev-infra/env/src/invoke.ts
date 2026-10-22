@@ -47,8 +47,13 @@ export interface Planned {
   summary: Record<string, unknown>
 }
 
-function shellPolicy(tier: Tier, policy: Policy | undefined): Policy | undefined {
+function shellPolicy(tier: Tier, policy: Policy | undefined, pipeToShell: boolean): Policy | undefined {
   if (!policy || policy.allowed_tier < tier) return undefined
+  // The confirmed tier-3 install is exactly "run a script the policy cannot read", which the shell
+  // reports as path_outside_root. The confirmation already covers it; nothing else is added.
+  if (pipeToShell && tier >= 3 && !policy.triggers.includes('path_outside_root')) {
+    return { ...policy, triggers: [...policy.triggers, 'path_outside_root'] }
+  }
   return policy
 }
 
@@ -110,7 +115,7 @@ export async function runPlanned(planned: Planned, ctx: ToolContext, runner: Com
     roots: [...planned.roots, planned.cwd],
     org_domains: [],
     background: false,
-    policy: shellPolicy(planned.tier, planned.policy),
+    policy: shellPolicy(planned.tier, planned.policy, planned.summary.pipe_to_shell === true),
   }
   const decision = assessCommand(shellCapability, shellArgs)
   if (decision.action === 'deny') {

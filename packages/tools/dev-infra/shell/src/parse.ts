@@ -13,6 +13,12 @@ export class BashParseError extends Error {
   }
 }
 
+/**
+ * Stands in for a command substitution inside a word. The nested command is checked on its own; the word
+ * keeps this marker so the policy knows its real value is only known at run time.
+ */
+export const EXPANSION = '$()'
+
 export interface SimpleCommand {
   argv: string[]
   redirectTargets: string[]
@@ -93,10 +99,12 @@ function readDouble(sc: Scanner, nested: SimpleCommand[]): string {
     }
     if (c === '`' ) {
       readBacktick(sc, nested)
+      out += EXPANSION
       continue
     }
     if (c === '$' && sc.peek(1) === '(') {
       readDollarParen(sc, nested)
+      out += EXPANSION
       continue
     }
     out += c
@@ -205,13 +213,16 @@ function readWord(sc: Scanner, nested: SimpleCommand[]): string {
     }
     if (c === '`') {
       readBacktick(sc, nested)
+      out += EXPANSION
       continue
     }
     if (c === '$' && sc.peek(1) === '(') {
       readDollarParen(sc, nested)
+      out += EXPANSION
       continue
     }
     if (c === '$' && sc.peek(1) === '{') {
+      const start = sc.i
       sc.advance(2)
       let depth = 1
       while (!sc.done && depth > 0) {
@@ -220,6 +231,8 @@ function readWord(sc: Scanner, nested: SimpleCommand[]): string {
         sc.advance()
       }
       if (depth !== 0) throw new BashParseError()
+      // Kept as written: the policy must see that this word is decided at run time.
+      out += sc.source.slice(start, sc.i)
       continue
     }
     out += c
