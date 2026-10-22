@@ -63,12 +63,12 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-232 | [Phase-2 evals and injection set](phase-2-web-comms-docs/T-232-phase-2-evals-and-injection-set.md) | Phase 2 — Web, comms, docs, GUI fallback | T-015 | Done |
 | T-020 | [Task runtime and IPC task API](phase-3-voice-recipes/T-020-task-runtime-and-ipc-api.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-007, T-008, T-016, T-017, T-202, T-231 | Done |
 | T-300 | [Media tools](phase-3-voice-recipes/T-300-media-tools.md) | Phase 3 — Voice, personas, media, recipes | T-100 | Done |
-| T-301 | [Voice front-of-house](phase-3-voice-recipes/T-301-voice-front-of-house.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-014 | Ready (after T-020) |
+| T-301 | [Voice front-of-house](phase-3-voice-recipes/T-301-voice-front-of-house.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-014 | In progress (B12 wave B) |
 | T-302 | [Voice personas](phase-3-voice-recipes/T-302-voice-personas.md) | Phase 3 — Voice, personas, media, recipes | T-301 | Done |
 | T-303 | [Recipes](phase-3-voice-recipes/T-303-recipes.md) | Phase 3 — Voice, personas, media, recipes | T-007 | Done |
-| T-304 | [Event bus and proactive triggers](phase-3-voice-recipes/T-304-event-bus-and-proactive-triggers.md) | Phase 3 — Voice, personas, media, recipes | T-303 | Ready (after T-020, T-303) |
-| T-305 | [Tauri shell host and live UI](phase-3-voice-recipes/T-305-shell-wired-to-real-ipc.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-014 | Ready (after T-020) |
-| T-306 | [Composite evals and voice rules](phase-3-voice-recipes/T-306-composite-evals-and-voice-rules.md) | Phase 3 — Voice, personas, media, recipes | T-015 | Ready (after T-020) |
+| T-304 | [Event bus and proactive triggers](phase-3-voice-recipes/T-304-event-bus-and-proactive-triggers.md) | Phase 3 — Voice, personas, media, recipes | T-303 | In progress (B12 wave B) |
+| T-305 | [Tauri shell host and live UI](phase-3-voice-recipes/T-305-shell-wired-to-real-ipc.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-014 | In progress (B12 wave B) |
+| T-306 | [Composite evals and voice rules](phase-3-voice-recipes/T-306-composite-evals-and-voice-rules.md) | Phase 3 — Voice, personas, media, recipes | T-015 | In progress (B12 wave B) |
 | T-400 | [Windows helper scaffold and system capabilities](phase-4-windows-linux/T-400-windows-helper-scaffold-and-system-capabilities.md) | Phase 4 — Windows and Linux | T-002 | Blocked |
 | T-401 | [Windows files and dev parity](phase-4-windows-linux/T-401-windows-files-and-dev-parity.md) | Phase 4 — Windows and Linux | T-400 | Blocked |
 | T-402 | [Windows browser, comms and docs parity](phase-4-windows-linux/T-402-windows-browser-comms-and-docs-parity.md) | Phase 4 — Windows and Linux | T-400 | Blocked |

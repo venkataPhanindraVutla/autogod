@@ -4,7 +4,7 @@ Follow `AGENTS.md`, `.cursor/rules/*.mdc`, `tasks/B9-builder-rules.md` and `task
 
 ## Waves
 - Wave A (now): T-020, T-300, T-302, T-303.
-- Wave B (after T-020 merges): T-301, T-305, T-304, T-306.
+- Wave B (now; T-020 merged): T-301, T-305, T-304, T-306. The IPC method and event schemas live in `packages/harness/src/ipc` (`IPC_METHODS`, `TaskEventSchema`, `callMethod`, `subscribeTasks`); apps import only that folder.
 
 ## Toolchain on this machine
 - Node is x86_64 under Rosetta; Command Line Tools are arm64-only. Compile Swift only through the `swiftc()` helper in `packages/tools/native-os/server/src/test-helper-binary.ts` (SDK and arch selection). Never call `/usr/bin/swiftc` directly from tests.
