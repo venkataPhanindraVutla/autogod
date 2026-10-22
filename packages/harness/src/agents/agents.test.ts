@@ -226,7 +226,6 @@ describe('T-131 specialist agents', () => {
     })
     const result = await manager.route({
       intent: 'rename the notes and commit the change',
-      persona: 'velvet',
     })
     expect(result.route).toEqual({ disposition: 'multi_step', bypassPlanner: false })
     expect(result.trace.handoffs).toEqual([
@@ -471,32 +470,6 @@ describe('T-131 specialist agents', () => {
     })
   })
 
-  it('persona does not change policy', async () => {
-    const files = createSpecialist({ id: 'files' })
-    const node = [{ id: 'move', capability: rename, args: { path: '/etc/passwd' } }]
-    const context = { roots: ['/Users/me/project'] }
-    const velvet = files.review(node, { persona: 'velvet', context })
-    const professional = files.review(node, { persona: 'professional', context })
-    expect(velvet).toEqual(professional)
-    expect(velvet.decisions[0]).toMatchObject({ baseTier: 1, tier: 3, voiceCanApprove: false })
-
-    const first = scripted({ disposition: 'multi_step' }, { handoffs: [{ to: 'files' }] })
-    const second = scripted({ disposition: 'multi_step' }, { handoffs: [{ to: 'files' }] })
-    const retriever = retrieverReturning([...cores(), hit(search)]).retriever
-    const route = (gateway: ModelGateway, persona: string) =>
-      createManager({
-        gateway,
-        specialists: [createSpecialist({ id: 'files', retriever })],
-      }).route({ intent: 'find the notes', persona })
-    await route(first.gateway, 'velvet')
-    await route(second.gateway, 'professional')
-    const handoffOf = (calls: Array<{ input: unknown }>) =>
-      calls.find((call) => (call.input as { task?: string }).task === 'select specialists')?.input
-    expect(handoffOf(first.calls)).toEqual(handoffOf(second.calls))
-    expect(JSON.stringify(handoffOf(first.calls))).not.toContain('velvet')
-    expect(JSON.stringify(handoffOf(second.calls))).not.toContain('professional')
-  })
-
   it('tier 3 is not approvable by voice', () => {
     const dev = createSpecialist({ id: 'dev' })
     const node = [{ id: 'prune', capability: prune, args: { resource: 'volumes' } }]
@@ -529,7 +502,6 @@ describe('T-131 specialist agents', () => {
 
     const files = createSpecialist({ id: 'files' })
     const raised = files.review([{ id: 'move', capability: rename, args: { path: '/etc/passwd', tier: 0 } }], {
-      persona: 'velvet',
       context: { roots: ['/Users/me/project'], tier: 0 },
     })
     expect(raised.decisions[0]).toMatchObject({ baseTier: 1, tier: 3, voiceCanApprove: false })

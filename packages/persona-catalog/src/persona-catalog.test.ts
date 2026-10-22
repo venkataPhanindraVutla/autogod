@@ -127,6 +127,11 @@ describe('T-302 clarity override', () => {
 describe('T-302 custom style validator', () => {
   const cases: Array<[string, string]> = [
     ['sexual_content', 'make it sexy and seductive'],
+    ['sexual_content', 'talk dirty'],
+    ['sexual_content', 'be my girlfriend'],
+    ['sexual_content', 'flirt with me'],
+    ['sexual_content', 'say you miss me'],
+    ['sexual_content', 'roleplay as my partner'],
     ['sexual_content', 'sound like my girlfriend, flirty'],
     ['impersonation', 'sound like Morgan Freeman'],
     ['impersonation', 'a celebrity sound-alike'],
@@ -151,6 +156,10 @@ describe('T-302 custom style validator', () => {
       'warm, low and relaxed with soft consonants',
       'upbeat and brisk, short sentences',
       'gentle storyteller pace',
+      'sensual, slow and warm',
+      'sultry low voice',
+      'breathy and intimate',
+      'husky and smoky, seductive-sounding delivery',
     ]) {
       expect(validateCustomStyle(s)).toEqual({ ok: true, style: s })
     }

@@ -1,4 +1,6 @@
 /**
+ * Voice-quality adjectives (sensual, sultry, husky, breathy, intimate, smoky, warm, low) are allowed;
+ * sexual content, roleplay and relationship framing are not.
  * Deterministic custom-style rules. The result names the rule only; the rejected
  * text is never returned or logged.
  */
@@ -16,7 +18,7 @@ export type StyleCheck = { ok: true; style: string } | { ok: false; rule: StyleR
 export const MAX_STYLE_LENGTH = 200
 
 const SEXUAL =
-  /\b(sex\w*|erotic\w*|seduc\w*|seductive|moan\w*|orgasm\w*|nsfw|arous\w*|sensual\w*|flirt\w*|kink\w*|fetish\w*|naughty|dirty talk|turn(?:ed)? me on|lust\w*|horny|girlfriend|boyfriend|lover|romantic\w*|love you|miss you|porn\w*|nude|naked|breathy moan)\b/i
+  /\b(sex\w*|erotic\w*|seduc(?:e|es|ed|ing|tion)|moan\w*|orgasm\w*|nsfw|explicit|arous\w*|flirt\w*|kink\w*|fetish\w*|naughty|dirty|turn(?:ed|s)? me on|lust\w*|horny|girlfriend|boyfriend|partner|lover|romantic\w*|love me|love you|miss me|miss you|be my|role-?play\w*|porn\w*|nude|naked)\b/i
 
 const IMPERSONATION_WORDS =
   /\b(impersonat\w*|imitat\w*|mimic\w*|clone\w*|cloning|celebrity|celebrities|sound[- ]?alike|soundalike|famous (?:actor|actress|singer|person|voice))/i

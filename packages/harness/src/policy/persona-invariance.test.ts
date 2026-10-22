@@ -72,8 +72,6 @@ describe('T-302 persona policy invariance', () => {
     for (const entry of readdirSync(srcRoot, { withFileTypes: true })) {
       if (entry.isDirectory() && entry.name !== 'voice') walk(path.join(srcRoot, entry.name))
     }
-    // agents/manager.ts and agents/specialist.ts (T-2xx) accept an optional persona string and
-    // `void` it; it never reaches classification. Pinned here so any new use shows up.
-    expect(offenders.sort()).toEqual(['agents/manager.ts', 'agents/specialist.ts'])
+    expect(offenders).toEqual([])
   })
 })
