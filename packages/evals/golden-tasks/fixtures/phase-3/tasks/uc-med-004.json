@@ -1,0 +1,51 @@
+{
+  "id": "uc-med-004",
+  "uc": "UC-MED-004",
+  "phrasings": [
+    "Make photo.png black and white",
+    "Apply a grayscale filter to the image and keep the original",
+    "Flip the picture horizontally"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "filter",
+        "capability": {
+          "id": "media.image.edit",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "media.image.edit",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "source": "/tmp/work/photo.png",
+          "operations": [
+            {
+              "op": "filter",
+              "filter": "grayscale"
+            }
+          ],
+          "roots": [
+            "/tmp/work"
+          ]
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "dest",
+          "equals": "/tmp/work/photo-edited.png"
+        },
+        "rollback": "delete the new file (undo handle); the source is never changed"
+      }
+    ]
+  }
+}

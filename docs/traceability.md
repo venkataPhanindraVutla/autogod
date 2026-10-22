@@ -63,13 +63,13 @@ Filled in as tasks merge (each task updates its rows; see `tasks/README.md`). Gr
 | UC-DOC-007 | PDF read and OCR | docs.pdf.extract_text, docs.pdf.ocr | T0 | A | T-222 | packages/tools/docs/pdf/src/acceptance.test.ts | Built |
 | UC-DOC-008 | PDF merge and split | docs.pdf.organize | T0 | A | T-222 | packages/tools/docs/pdf/src/acceptance.test.ts | Built |
 | UC-DOC-009 | PDF forms and signature | docs.pdf.form_list, docs.pdf.form_fill, docs.pdf.stamp | T0 | A (fill) / B (sign: visual stamp only) | T-222 | packages/tools/docs/pdf/src/acceptance.test.ts | Built |
-| UC-MED-001 | Transport controls | media.transport | T2, T0 | B | T-300 | — | Planned |
-| UC-MED-002 | Seek and speed | media.seek | T2 | B | T-300 | — | Planned |
-| UC-MED-003 | Crop, resize, rotate | media.image.transform | T0 | A | T-300 | — | Planned |
-| UC-MED-004 | Colour and filters | media.image.filter | T0 | A | T-300 | — | Planned |
-| UC-MED-005 | Background removal | media.image.bgremove | T0 (local) | B | T-300 | — | Planned |
-| UC-MED-006 | Static capture | media.capture.still | T0 | A | T-300 | — | Planned |
-| UC-MED-007 | Screen recording | media.capture.record | T0 | B | T-300 | — | Planned |
+| UC-MED-001 | Transport controls | media.player.control, media.player.state | T2 | B | T-300 | uc-med-001 | Built |
+| UC-MED-002 | Seek and speed | media.player.control | T2 | B | T-300 | uc-med-002 | Built (seek and volume; playback speed is not scriptable in Music or Spotify) |
+| UC-MED-003 | Crop, resize, rotate | media.image.edit | T0 | A | T-300 | uc-med-003 | Built |
+| UC-MED-004 | Colour and filters | media.image.edit | T0 | A | T-300 | uc-med-004 | Built (grayscale, flip; other filters not in sips) |
+| UC-MED-005 | Background removal | media.image.remove_background | T0 (local) | B | T-300 | uc-med-005 | Built |
+| UC-MED-006 | Static capture | media.screen.capture | T0 | A | T-300 | uc-med-006 | Built |
+| UC-MED-007 | Screen recording | media.screen.record | T0 | B | T-300 | uc-med-007 | Built (no system audio) |
 | UC-DEV-001 | Open project in IDE | dev.ide.open | T0 | A | T-125 | uc-dev-001 | Done |
 | UC-DEV-002 | Search and replace | dev.search.replace | T0 | A | T-125 | uc-dev-002 | Done |
 | UC-DEV-003 | Refactor | dev.code.refactor | T0 (LSP/ast-grep) | A | T-125 | uc-dev-003 | Done |

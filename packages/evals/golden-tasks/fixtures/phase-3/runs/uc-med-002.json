@@ -1,0 +1,49 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "seek",
+        "capability": {
+          "id": "media.player.control",
+          "tier": 1,
+          "rungs": [
+            "T2"
+          ],
+          "dry_run": true,
+          "idempotency_key": "media.player.control",
+          "tier_escalation": []
+        },
+        "args": {
+          "player": "music",
+          "action": "seek",
+          "position_seconds": 150
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T2",
+        "postcondition": {
+          "field": "position_seconds",
+          "equals": 150
+        },
+        "rollback": "seek back to the previous position, which is in before"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "seek",
+      "after": {
+        "position_seconds": 150
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "seek",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

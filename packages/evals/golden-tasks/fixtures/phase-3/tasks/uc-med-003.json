@@ -1,0 +1,56 @@
+{
+  "id": "uc-med-003",
+  "uc": "UC-MED-003",
+  "phrasings": [
+    "Crop photo.png to the top-left 800 by 600",
+    "Rotate the picture 90 degrees and make it 400 pixels wide",
+    "Resize this image to half size"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "edit",
+        "capability": {
+          "id": "media.image.edit",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "media.image.edit",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "source": "/tmp/work/photo.png",
+          "operations": [
+            {
+              "op": "crop",
+              "width": 800,
+              "height": 600
+            },
+            {
+              "op": "rotate",
+              "degrees": 90
+            }
+          ],
+          "roots": [
+            "/tmp/work"
+          ]
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "width",
+          "equals": 600
+        },
+        "rollback": "delete the new file (undo handle); the source is never changed"
+      }
+    ]
+  }
+}
