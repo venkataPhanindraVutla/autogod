@@ -10,9 +10,11 @@ import {
   PREPARED_KEY,
   SETTINGS_KEY,
   createVoiceSettingsController,
-  loadSettings,
+  normalizeSettings,
+  readLegacySettings,
   type StorageLike,
 } from './localSettings'
+import { createFakeVoiceHost } from '../testing/fakeVoiceHost'
 import { VoiceSettingsPanel } from './VoiceSettings'
 import { VoicePanel } from './VoiceOrb'
 import type { HelperMessage, LocalConfig, LocalVoiceSettings, VoiceClientSurface, VoiceIo } from './types'
@@ -294,12 +296,13 @@ describe('T-308 local voice client: narration, errors and lifecycle', () => {
 
 function memoryStorage(initial: Record<string, string> = {}): StorageLike & { data: Record<string, string> } {
   const data = { ...initial }
-  return { data, getItem: (k) => data[k] ?? null, setItem: (k, v) => void (data[k] = v) }
+  return { data, getItem: (k) => data[k] ?? null, setItem: (k, v) => void (data[k] = v), removeItem: (k) => void delete data[k] }
 }
 
 describe('T-308 settings, models and audition', () => {
-  const makeController = (autoReply: Parameters<typeof fakeIo>[0], storage = memoryStorage()) => {
+  const makeController = (autoReply: Parameters<typeof fakeIo>[0], initial: Parameters<typeof createFakeVoiceHost>[0] = { voice_migrated: true }, legacy: StorageLike | null = null) => {
     const h = fakeIo(autoReply)
+    const fakeHost = createFakeVoiceHost(initial)
     const ipcCalls: Array<{ method: string; params: any }> = []
     const controller = createVoiceSettingsController({
       ipc: async (method, params) => {
@@ -307,20 +310,74 @@ describe('T-308 settings, models and audition', () => {
         return { ...CONFIG, persona: { ...CONFIG.persona, id: (params as any).persona_context.persona_id }, design_prompt: `prompt for ${(params as any).persona_context.persona_id}` }
       },
       io: h.io,
-      storage,
+      host: fakeHost.host,
+      legacyStorage: legacy,
     })
-    return { controller, h, ipcCalls, storage }
+    return { controller, h, ipcCalls, fakeHost }
   }
 
-  it('settings default to local mode and survive a storage that throws or holds junk', () => {
-    expect(loadSettings(null)).toEqual({ mode: 'local', stt_engine: 'apple', native_voice: '', strategy: 'designed' })
-    expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: '{nope' }))).toMatchObject({ mode: 'local' })
-    expect(loadSettings(memoryStorage({ [SETTINGS_KEY]: JSON.stringify({ mode: 'realtime', stt_engine: 'parakeet', strategy: 'kokoro', native_voice: 'x' }) }))).toEqual({
+  it('settings default to local mode, and junk is normalised', () => {
+    expect(normalizeSettings(null)).toEqual({ mode: 'local', stt_engine: 'apple', native_voice: '', strategy: 'designed' })
+    expect(normalizeSettings({ mode: 'cloud', stt_engine: 7, strategy: 'clone', native_voice: 'x'.repeat(300) })).toEqual({
+      mode: 'local',
+      stt_engine: 'apple',
+      native_voice: 'x'.repeat(200),
+      strategy: 'designed',
+    })
+    expect(readLegacySettings(memoryStorage({ [SETTINGS_KEY]: '{nope' }))).toBeNull()
+    expect(readLegacySettings(memoryStorage({ [SETTINGS_KEY]: JSON.stringify({ mode: 'realtime', stt_engine: 'parakeet', strategy: 'kokoro', native_voice: 'x' }) }))).toEqual({
       mode: 'realtime',
       stt_engine: 'parakeet',
       native_voice: 'x',
       strategy: 'kokoro',
     })
+  })
+
+  it('load reads the host settings; nothing is read from localStorage once migrated', async () => {
+    const legacy = memoryStorage({ [SETTINGS_KEY]: JSON.stringify({ mode: 'realtime' }) })
+    const { controller, fakeHost } = makeController(undefined, { voice_migrated: true, voice_mode: 'realtime', voice_stt_engine: 'parakeet', voice_strategy: 'native', voice_native_voice: 'abc' }, legacy)
+    expect(controller.settings().mode).toBe('local')
+    await controller.load()
+    expect(controller.settings()).toEqual({ mode: 'realtime', stt_engine: 'parakeet', strategy: 'native', native_voice: 'abc' })
+    expect(fakeHost.patches).toEqual([])
+    expect(legacy.getItem(SETTINGS_KEY)).not.toBeNull()
+  })
+
+  it('migrates old localStorage values into the host once, then clears them', async () => {
+    const legacy = memoryStorage({
+      [SETTINGS_KEY]: JSON.stringify({ mode: 'realtime', stt_engine: 'parakeet', strategy: 'kokoro', native_voice: 'voice-1' }),
+      [PREPARED_KEY]: JSON.stringify({
+        velvet: { ref_voice: '/v/velvet.wav', hash: 'abc123' },
+        bold: { ref_voice: '/v/../etc/bold.wav', hash: 'abc123' },
+        soft: { ref_voice: 'relative.wav', hash: 'abc123' },
+        cute: { ref_voice: '/v/cute.mp3', hash: 'abc123' },
+      }),
+    })
+    const { controller, fakeHost } = makeController(undefined, {}, legacy)
+    await controller.load()
+    expect(fakeHost.patches).toEqual([
+      {
+        voice_migrated: true,
+        voice_mode: 'realtime',
+        voice_stt_engine: 'parakeet',
+        voice_strategy: 'kokoro',
+        voice_native_voice: 'voice-1',
+        // Only the clip with an absolute .wav path and no `..` is carried over.
+        voice_prepared: { velvet: { ref_voice: '/v/velvet.wav', hash: 'abc123' } },
+      },
+    ])
+    expect(controller.settings()).toEqual({ mode: 'realtime', stt_engine: 'parakeet', strategy: 'kokoro', native_voice: 'voice-1' })
+    expect(controller.preparedVoice('velvet', 'abc123')).toBe('/v/velvet.wav')
+    expect(legacy.data).toEqual({})
+    // A second load (or a second controller) does not migrate again.
+    await controller.load()
+    expect(fakeHost.patches).toHaveLength(1)
+    const second = makeController(undefined, fakeHost.values(), legacy)
+    await second.controller.load()
+    expect(second.fakeHost.patches).toEqual([])
+  })
+
+  it('with nothing to migrate it only marks the migration done, and a blocked storage is harmless', async () => {
     const throwing: StorageLike = {
       getItem() {
         throw new Error('blocked')
@@ -328,18 +385,53 @@ describe('T-308 settings, models and audition', () => {
       setItem() {
         throw new Error('blocked')
       },
+      removeItem() {
+        throw new Error('blocked')
+      },
     }
-    const { controller } = makeController(undefined, throwing as never)
-    expect(controller.update({ mode: 'realtime' }).mode).toBe('realtime')
+    const { controller, fakeHost } = makeController(undefined, {}, throwing)
+    await controller.load()
+    expect(fakeHost.patches).toEqual([{ voice_migrated: true }])
+    expect(controller.settings().mode).toBe('local')
+    expect(controller.error()).toBeNull()
   })
 
-  it('update persists and notifies', () => {
-    const { controller, storage } = makeController(undefined)
+  it('a refused migration keeps the old values for the session and tries again next start', async () => {
+    const legacy = memoryStorage({ [SETTINGS_KEY]: JSON.stringify({ mode: 'realtime' }) })
+    const h = fakeIo()
+    const fakeHost = createFakeVoiceHost({}, { failWith: () => new Error('settings.json is invalid') })
+    const controller = createVoiceSettingsController({ ipc: async () => ({}), io: h.io, host: fakeHost.host, legacyStorage: legacy })
+    await controller.load()
+    expect(controller.settings().mode).toBe('realtime')
+    expect(controller.error()).toBe('settings.json is invalid')
+    expect(legacy.getItem(SETTINGS_KEY)).not.toBeNull()
+  })
+
+  it('update applies at once, saves through the host in order and notifies', async () => {
+    const { controller, fakeHost } = makeController(undefined)
+    await controller.load()
     let notified = 0
     controller.subscribe(() => (notified += 1))
     controller.update({ stt_engine: 'parakeet', strategy: 'native' })
-    expect(notified).toBe(1)
-    expect(JSON.parse(storage.data[SETTINGS_KEY]!)).toMatchObject({ stt_engine: 'parakeet', strategy: 'native' })
+    controller.update({ mode: 'realtime' })
+    expect(controller.settings()).toMatchObject({ stt_engine: 'parakeet', strategy: 'native', mode: 'realtime' })
+    expect(notified).toBe(2)
+    await settle()
+    expect(fakeHost.patches).toEqual([{ voice_stt_engine: 'parakeet', voice_strategy: 'native' }, { voice_mode: 'realtime' }])
+  })
+
+  it('a refused save puts the old value back and shows the error', async () => {
+    let refuse = false
+    const h = fakeIo()
+    const fakeHost = createFakeVoiceHost({ voice_migrated: true }, { failWith: () => (refuse ? new Error('unknown listening engine') : null) })
+    const controller = createVoiceSettingsController({ ipc: async () => ({}), io: h.io, host: fakeHost.host })
+    await controller.load()
+    refuse = true
+    controller.update({ stt_engine: 'parakeet' })
+    expect(controller.settings().stt_engine).toBe('parakeet')
+    await settle()
+    expect(controller.settings().stt_engine).toBe('apple')
+    expect(controller.error()).toBe('unknown listening engine')
   })
 
   it('lists native voices with their quality from voices.native', async () => {
@@ -365,7 +457,7 @@ describe('T-308 settings, models and audition', () => {
   })
 
   it('Prepare voices runs persona.prepare for each persona and remembers the clip by prompt hash', async () => {
-    const { controller, h, storage } = makeController((cmd, emit) => {
+    const { controller, h, fakeHost } = makeController((cmd, emit) => {
       if (cmd.cmd === 'persona.prepare') emit({ id: cmd.id, event: 'prepare.done', ref_voice: `/v/${cmd.persona_id}.wav` })
     })
     const progress: number[] = []
@@ -375,7 +467,9 @@ describe('T-308 settings, models and audition', () => {
     expect(progress.at(-1)).toBe(AUDITION_PERSONAS.length)
     expect(controller.preparedVoice('velvet', 'abc123')).toBe('/v/velvet.wav')
     expect(controller.preparedVoice('velvet', 'changed')).toBeUndefined()
-    expect(JSON.parse(storage.data[PREPARED_KEY]!).velvet.ref_voice).toBe('/v/velvet.wav')
+    await settle()
+    expect(fakeHost.values().voice_prepared?.velvet?.ref_voice).toBe('/v/velvet.wav')
+    expect(Object.keys(fakeHost.values().voice_prepared ?? {})).toEqual([...AUDITION_PERSONAS])
   })
 
   it('audition plays three fixed persona lines then one neutral line', async () => {

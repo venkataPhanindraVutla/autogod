@@ -2,10 +2,20 @@
 //! (override `OMNIS_DATA_DIR`), the same default as `omnisd`.
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub const MAX_ROOTS: usize = 100;
 pub const LAST_ONBOARDING_STEP: u64 = 4;
+pub const MAX_PREPARED_VOICES: usize = 32;
+
+/// A persona's prepared reference clip (T-308): where it is and which design prompt it was made from.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PreparedVoice {
+    pub ref_voice: String,
+    pub hash: String,
+}
 
 #[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default)]
@@ -20,6 +30,15 @@ pub struct Settings {
     pub onboarding_step: u8,
     /// The one-time "Omnis listens only while you hold the key" explainer was acknowledged.
     pub mic_explained: bool,
+    /// Voice preferences (T-308), moved here from the webview's localStorage so the shell and the
+    /// daemon read one source. `None` means "not chosen yet": the UI applies its defaults.
+    pub voice_mode: Option<String>,
+    pub voice_stt_engine: Option<String>,
+    pub voice_strategy: Option<String>,
+    pub voice_native_voice: Option<String>,
+    pub voice_prepared: Option<BTreeMap<String, PreparedVoice>>,
+    /// The one-time move of any old localStorage values has run.
+    pub voice_migrated: bool,
 }
 
 /// The keys the webview may change. Everything else in `settings.json` is left as it is.
@@ -30,6 +49,75 @@ pub struct SettingsPatch {
     pub onboarded: Option<bool>,
     pub onboarding_step: Option<u64>,
     pub mic_explained: Option<bool>,
+    pub voice_mode: Option<String>,
+    pub voice_stt_engine: Option<String>,
+    pub voice_strategy: Option<String>,
+    pub voice_native_voice: Option<String>,
+    pub voice_prepared: Option<BTreeMap<String, PreparedVoice>>,
+    pub voice_migrated: Option<bool>,
+}
+
+fn one_of(value: &str, allowed: &[&str]) -> bool {
+    allowed.contains(&value)
+}
+
+/// A prepared clip is an absolute `.wav` path without `..` or control characters.
+fn valid_ref_voice(path: &str) -> bool {
+    path.starts_with('/')
+        && path.ends_with(".wav")
+        && path.chars().count() <= 1000
+        && !path.chars().any(|c| c.is_control())
+        && !path.split('/').any(|part| part == "..")
+}
+
+fn valid_persona_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 40
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+}
+
+fn valid_hash(hash: &str) -> bool {
+    !hash.is_empty() && hash.len() <= 128 && hash.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
+/// Checks the voice keys of a patch before anything is written.
+fn validate_voice(patch: &SettingsPatch) -> Result<(), String> {
+    if let Some(mode) = &patch.voice_mode {
+        if !one_of(mode, &["local", "realtime"]) {
+            return Err("unknown voice mode".into());
+        }
+    }
+    if let Some(engine) = &patch.voice_stt_engine {
+        if !one_of(engine, &["apple", "parakeet"]) {
+            return Err("unknown listening engine".into());
+        }
+    }
+    if let Some(strategy) = &patch.voice_strategy {
+        if !one_of(strategy, &["designed", "instruct", "kokoro", "native"]) {
+            return Err("unknown persona voice strategy".into());
+        }
+    }
+    if let Some(voice) = &patch.voice_native_voice {
+        if voice.chars().count() > 200 || voice.chars().any(|c| c.is_control()) {
+            return Err("the system voice id is too long".into());
+        }
+    }
+    if let Some(prepared) = &patch.voice_prepared {
+        if prepared.len() > MAX_PREPARED_VOICES {
+            return Err("too many prepared voices".into());
+        }
+        for (id, entry) in prepared {
+            if !valid_persona_id(id)
+                || !valid_hash(&entry.hash)
+                || !valid_ref_voice(&entry.ref_voice)
+            {
+                return Err("a prepared voice must be an absolute .wav path".into());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// A granted folder is an absolute path without `..` or control characters.
@@ -74,6 +162,7 @@ impl Settings {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Map::new(),
             Err(e) => return Err(format!("settings.json is unreadable: {e}")),
         };
+        validate_voice(patch)?;
         if let Some(roots) = &patch.roots {
             if roots.len() > MAX_ROOTS || roots.iter().any(|r| !valid_root(r)) {
                 return Err("a granted folder must be an absolute path".into());
@@ -97,6 +186,26 @@ impl Settings {
         }
         if let Some(explained) = patch.mic_explained {
             object.insert("mic_explained".into(), Value::Bool(explained));
+        }
+        for (key, value) in [
+            ("voice_mode", &patch.voice_mode),
+            ("voice_stt_engine", &patch.voice_stt_engine),
+            ("voice_strategy", &patch.voice_strategy),
+            ("voice_native_voice", &patch.voice_native_voice),
+        ] {
+            if let Some(value) = value {
+                object.insert(key.into(), Value::String(value.clone()));
+            }
+        }
+        if let Some(prepared) = &patch.voice_prepared {
+            object.insert(
+                "voice_prepared".into(),
+                serde_json::to_value(prepared)
+                    .map_err(|e| format!("settings could not be written: {e}"))?,
+            );
+        }
+        if let Some(done) = patch.voice_migrated {
+            object.insert("voice_migrated".into(), Value::Bool(done));
         }
         let text = serde_json::to_string_pretty(&Value::Object(object))
             .map_err(|e| format!("settings could not be written: {e}"))?;
@@ -294,5 +403,139 @@ mod tests {
     fn the_webview_cannot_patch_other_keys() {
         assert!(serde_json::from_str::<SettingsPatch>(r#"{"tier2_mode":"notify"}"#).is_err());
         assert!(serde_json::from_str::<SettingsPatch>(r#"{"org_domains":["x"]}"#).is_err());
+    }
+
+    fn voice_patch() -> SettingsPatch {
+        SettingsPatch {
+            voice_mode: Some("realtime".into()),
+            voice_stt_engine: Some("parakeet".into()),
+            voice_strategy: Some("kokoro".into()),
+            voice_native_voice: Some("com.apple.voice.premium.en-US.Zoe".into()),
+            voice_prepared: Some(BTreeMap::from([(
+                "velvet".to_string(),
+                PreparedVoice {
+                    ref_voice: "/Users/a/.omnis/voices/velvet.wav".into(),
+                    hash: "abc123".into(),
+                },
+            )])),
+            voice_migrated: Some(true),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn voice_keys_persist_and_other_keys_survive() {
+        let dir = temp("voice");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("settings.json"),
+            r#"{"tier2_mode":"ask","roots":["/r"]}"#,
+        )
+        .unwrap();
+        let after = Settings::patch(&dir, &voice_patch()).unwrap();
+        assert_eq!(after.voice_mode.as_deref(), Some("realtime"));
+        assert_eq!(after.voice_stt_engine.as_deref(), Some("parakeet"));
+        assert_eq!(after.voice_strategy.as_deref(), Some("kokoro"));
+        assert!(after.voice_migrated);
+        assert_eq!(after.voice_prepared.unwrap()["velvet"].hash, "abc123");
+        assert_eq!(after.tier2_mode, "ask");
+        assert_eq!(after.roots, vec!["/r".to_string()]);
+        let fresh = Settings::load(&temp("voice-fresh")).unwrap();
+        assert!(fresh.voice_mode.is_none() && !fresh.voice_migrated);
+    }
+
+    #[test]
+    fn voice_keys_are_validated_and_a_rejected_patch_changes_nothing() {
+        let dir = temp("voice-bad");
+        Settings::patch(&dir, &voice_patch()).unwrap();
+        let bad = |patch: SettingsPatch| assert!(Settings::patch(&dir, &patch).is_err());
+        for mode in ["", "cloud", "Local"] {
+            bad(SettingsPatch {
+                voice_mode: Some(mode.into()),
+                ..Default::default()
+            });
+        }
+        for engine in ["", "whisper"] {
+            bad(SettingsPatch {
+                voice_stt_engine: Some(engine.into()),
+                ..Default::default()
+            });
+        }
+        for strategy in ["", "clone", "Native"] {
+            bad(SettingsPatch {
+                voice_strategy: Some(strategy.into()),
+                ..Default::default()
+            });
+        }
+        bad(SettingsPatch {
+            voice_native_voice: Some("x".repeat(201)),
+            ..Default::default()
+        });
+        bad(SettingsPatch {
+            voice_native_voice: Some("a\u{0}b".into()),
+            ..Default::default()
+        });
+        let ok = SettingsPatch {
+            voice_native_voice: Some("x".repeat(200)),
+            ..Default::default()
+        };
+        assert!(Settings::patch(&dir, &ok).is_ok());
+        for path in [
+            "relative.wav",
+            "/a/../b.wav",
+            "/a/b.mp3",
+            "/a/b",
+            "/a\u{0}b.wav",
+            "~/b.wav",
+        ] {
+            let prepared = BTreeMap::from([(
+                "velvet".to_string(),
+                PreparedVoice {
+                    ref_voice: path.into(),
+                    hash: "h".into(),
+                },
+            )]);
+            bad(SettingsPatch {
+                voice_prepared: Some(prepared),
+                ..Default::default()
+            });
+        }
+        let odd_id = BTreeMap::from([(
+            "../x".to_string(),
+            PreparedVoice {
+                ref_voice: "/a/b.wav".into(),
+                hash: "h".into(),
+            },
+        )]);
+        bad(SettingsPatch {
+            voice_prepared: Some(odd_id),
+            ..Default::default()
+        });
+        let odd_hash = BTreeMap::from([(
+            "velvet".to_string(),
+            PreparedVoice {
+                ref_voice: "/a/b.wav".into(),
+                hash: "a b".into(),
+            },
+        )]);
+        bad(SettingsPatch {
+            voice_prepared: Some(odd_hash),
+            ..Default::default()
+        });
+        let loaded = Settings::load(&dir).unwrap();
+        assert_eq!(loaded.voice_mode.as_deref(), Some("realtime"));
+        assert_eq!(
+            loaded.voice_prepared.unwrap()["velvet"].ref_voice,
+            "/Users/a/.omnis/voices/velvet.wav"
+        );
+    }
+
+    #[test]
+    fn the_webview_patch_accepts_voice_keys_only_with_valid_shapes() {
+        let ok = r#"{"voice_mode":"local","voice_prepared":{"velvet":{"ref_voice":"/a.wav","hash":"h"}}}"#;
+        assert!(serde_json::from_str::<SettingsPatch>(ok).is_ok());
+        let extra = r#"{"voice_prepared":{"velvet":{"ref_voice":"/a.wav","hash":"h","x":1}}}"#;
+        assert!(serde_json::from_str::<SettingsPatch>(extra).is_err());
+        assert!(serde_json::from_str::<SettingsPatch>(r#"{"voice_approval":"voice"}"#).is_err());
     }
 }

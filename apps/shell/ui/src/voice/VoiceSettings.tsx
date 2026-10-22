@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useId, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Button } from '../components/ui/button'
 import {
   AUDITION_PERSONAS,
@@ -10,7 +10,7 @@ import {
 } from './localSettings'
 import type { LocalVoiceSettings } from './types'
 
-const selectClass = 'h-8 rounded-md border border-border bg-background px-2 text-sm'
+const selectClass = 'h-8 rounded-md border border-control bg-background px-2 text-sm'
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -27,9 +27,15 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
  */
 export function VoiceSettingsPanel({ controller }: { controller: VoiceSettingsController }) {
   const settings = useSyncExternalStore(controller.subscribe, controller.settings, controller.settings)
+  const saveError = useSyncExternalStore(controller.subscribe, controller.error, controller.error)
   const [voices, setVoices] = useState<NativeVoice[]>([])
   const [status, setStatus] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const titleId = useId()
+
+  useEffect(() => {
+    void controller.load()
+  }, [controller])
 
   useEffect(() => {
     let live = true
@@ -58,8 +64,8 @@ export function VoiceSettingsPanel({ controller }: { controller: VoiceSettingsCo
   const set = <K extends keyof LocalVoiceSettings>(key: K, value: LocalVoiceSettings[K]) => controller.update({ [key]: value })
 
   return (
-    <section data-panel="voice-settings" className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 text-card-foreground">
-      <h2 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Voice</h2>
+    <section data-panel="voice-settings" aria-labelledby={titleId} className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 text-card-foreground">
+      <h2 id={titleId} className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Voice</h2>
 
       <Row label="Voice mode">
         <select aria-label="Voice mode" className={selectClass} value={settings.mode} onChange={(e) => set('mode', e.target.value as LocalVoiceSettings['mode'])}>
@@ -142,9 +148,14 @@ export function VoiceSettingsPanel({ controller }: { controller: VoiceSettingsCo
           </Button>
         </div>
       </div>
-      <span className="text-xs text-muted-foreground" aria-live="polite">
+      <span className="text-xs text-muted-foreground" role="status" aria-live="polite">
         {status ?? ''}
       </span>
+      {saveError ? (
+        <p role="alert" data-notice className="text-xs text-destructive">
+          {saveError}
+        </p>
+      ) : null}
     </section>
   )
 }

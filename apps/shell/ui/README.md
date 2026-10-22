@@ -37,7 +37,7 @@ Without `?mock=1` the page expects the Tauri host (it calls `invoke`). shadcn pi
 
 ## Local voice (T-308)
 
-`src/voice/localClient.ts` is `createLocalVoiceClient`, the same surface as `createVoiceClient`; `VoicePanel` picks it by `voice.mode` (`local` or `realtime`, from Voice settings, kept in `localStorage` with a try/catch fallback). Press sends `stop`, reads `voice.local_config`, then `listen.start`; release sends `listen.stop`. On `listen.final`: a stop phrase cancels; a pending voice approval relays `voice.tool_call {tool:'approve'}` and speaks the reply neutrally; anything else goes to `voice.turn` and the returned segments are spoken. Narration is spoken directly, with no model call. `helperLink.ts` frames the helper's lines (`event` names, replies carry no `event`), `localSettings.ts` holds settings, models, prepare and audition, and `VoiceSettings.tsx` is the panel (mode, engine, persona voice, system voice with quality and a Premium/Enhanced hint, model sizes with an explicit Install, Prepare voices, Audition). The bridge gained `voiceIoSend` (Tauri command `voice_io_send`) and `onVoiceIo` (event `voice-io`).
+`src/voice/localClient.ts` is `createLocalVoiceClient`, the same surface as `createVoiceClient`; `VoicePanel` picks it by `voice.mode` (`local` or `realtime`, from Voice settings, kept in the host's `settings.json` since T-504). Press sends `stop`, reads `voice.local_config`, then `listen.start`; release sends `listen.stop`. On `listen.final`: a stop phrase cancels; a pending voice approval relays `voice.tool_call {tool:'approve'}` and speaks the reply neutrally; anything else goes to `voice.turn` and the returned segments are spoken. Narration is spoken directly, with no model call. `helperLink.ts` frames the helper's lines (`event` names, replies carry no `event`), `localSettings.ts` holds settings, models, prepare and audition, and `VoiceSettings.tsx` is the panel (mode, engine, persona voice, system voice with quality and a Premium/Enhanced hint, model sizes with an explicit Install, Prepare voices, Audition). The bridge gained `voiceIoSend` (Tauri command `voice_io_send`) and `onVoiceIo` (event `voice-io`).
 
 ## Onboarding and permissions (T-501)
 
@@ -51,3 +51,26 @@ Without `?mock=1` the page expects the Tauri host (it calls `invoke`). shadcn pi
 | `OnboardingHost.tsx` | Wires the controllers to daemon task events and window focus (one status read, no loop). |
 
 `VoiceHost` takes an optional `micGate`: the first press shows the explainer instead of starting capture, and a press is held back while the microphone is known denied. `onboarding.test.ts` covers the flow, resume, the probe taking no arguments, the cards, the gate and a source scan that every capability id in `native-os`, `gui-automation` and `media` is mapped or listed as needing none.
+
+## Settings, accessibility and the VoiceOver check (T-504)
+
+`src/settings` is the one Settings window (a view of the shell, opened from the header button). Sections: General (granted folders, the tier-2 mode as read-only text), Voice, Permissions, Privacy (diagnostics), Activity (ledger), Shortcuts (read-only chords from `shortcut_config`) and API key. They are the existing panels moved here, built by `createSettingsSections`; the main view keeps only the command bar, the voice control and the timeline. Settings is a tab strip: Left/Right/Up/Down, Home and End move between sections, Tab enters the section.
+
+Voice settings now live in `settings.json` (keys `voice_mode`, `voice_stt_engine`, `voice_strategy`, `voice_native_voice`, `voice_prepared`, `voice_migrated`), written through `settings_patch`, which validates every one of them. On first load the controller moves any old `omnis.voice.settings` and `omnis.voice.prepared` values from `localStorage` into the host once (`voice_migrated` marks it done) and removes them. Nothing the voice clients import can call `patchSettings`; `a11y/contrast.test.ts` scans for that.
+
+Keyboard: Command-K (Control-K elsewhere) jumps to the command bar from anywhere and closes Settings; the global chord does the same. The confirm sheet is modal (focus is trapped), Escape closes it and leaves the task waiting, "Review confirmation" reopens it, and focus returns to where it was. Hold to talk also works with Space or Enter held on the button. Tier-3 confirmations are announced with `aria-live="assertive"`, tier 2 politely. The voice state (Idle, Listening, Thinking, Speaking) is a polite live region. Timeline steps are a list with "Status: ..." text. Motion stops under `prefers-reduced-motion`.
+
+Tests (jsdom, one docblock per file, in `src/a11y`): `audit.test.ts` runs axe-core over the real `App` in every state (idle, running, confirm tier 2 and 3 with and without an untrusted source, dismissed confirm, takeover, each onboarding step, permission card and microphone explainer, each Settings section, ledger with a broken chain, diagnostics on) and requires zero serious or critical violations; `keyboard.test.ts` has the keyboard-only walkthroughs; `contrast.test.ts` computes WCAG AA ratios from the tokens in `index.css` (jsdom has no layout, so axe's own contrast rule is off) and checks reduced motion.
+
+### Manual VoiceOver check
+
+Run before a release, with the packaged app and VoiceOver on (Command-F5).
+
+1. Open the window. VoiceOver reads the "Omnis" heading, then Tray, Command, Voice, Timeline as regions.
+2. Press Command-K. Focus lands on the Command field, which is announced as "Command, edit text".
+3. Press the push-to-talk chord or hold Space on "Hold to talk". VoiceOver says "Listening", then "Thinking" on release, then "Speaking" while it replies.
+4. Start a task that needs a tier-3 confirmation (for example "empty the trash"). VoiceOver interrupts with "Confirmation needed, tier 3" and the title, and focus is on Reject. VO-Right walks the targets; Tab stays inside the sheet. Escape closes it and "Review confirmation" appears; Enter reopens it. Confirm with VO-Space.
+5. Each timeline step is read as "title, Status: state" inside a list.
+6. Open Settings. Focus moves to the "Settings" heading. Tab to the section list, use the arrow keys to read each section name ("tab, 2 of 7"), then Tab into the content. Check the Voice selects, the diagnostics switch ("on/off, switch"), the ledger table (column headers are announced) and the Shortcuts list.
+7. Press Done. Focus returns to the Settings button.
+8. Turn on System Settings, Accessibility, Display, Reduce motion: the orb stops pulsing.

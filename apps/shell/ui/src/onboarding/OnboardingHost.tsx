@@ -1,5 +1,4 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Button } from '../components/ui/button'
 import type { IpcBridge } from '../ipc/bridge'
 import { createOnboardingFlow, type OnboardingFlow } from './flow'
 import type { OnboardingHost as HostApi } from './hostApi'
@@ -35,7 +34,7 @@ export function OnboardingHost({
   voice: ReactNode
 }) {
   const { flow, permissions } = onboarding
-  const { shortcuts, open, ready } = useStore(flow.store)
+  const { shortcuts } = useStore(flow.store)
   const [started, setStarted] = useState(false)
 
   useEffect(() => {
@@ -70,13 +69,6 @@ export function OnboardingHost({
       <OnboardingPanel flow={flow} permissions={permissions} apiKey={apiKey} voice={voice} />
       <MicExplainer controller={permissions} chord={shortcuts?.push_to_talk ?? null} />
       <PermissionCard controller={permissions} />
-      {ready && !open ? (
-        <div>
-          <Button type="button" size="sm" variant="outline" onClick={() => flow.reopen()}>
-            Setup and permissions
-          </Button>
-        </div>
-      ) : null}
     </div>
   )
 }

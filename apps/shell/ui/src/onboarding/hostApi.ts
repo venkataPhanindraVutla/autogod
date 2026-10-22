@@ -16,9 +16,25 @@ export interface HostSettings {
   onboarded: boolean
   onboarding_step: number
   mic_explained: boolean
+  /** Read-only here: `notify` or `ask`. The webview cannot change it; the daemon reads it at start. */
+  tier2_mode?: string
+  /** Voice preferences (T-308, T-504). Null or missing means "not chosen yet". */
+  voice_mode?: string | null
+  voice_stt_engine?: string | null
+  voice_strategy?: string | null
+  voice_native_voice?: string | null
+  voice_prepared?: Record<string, { ref_voice: string; hash: string }> | null
+  voice_migrated?: boolean
 }
 
-export type SettingsPatch = Partial<HostSettings>
+/** The keys `settings_patch` accepts. The host validates every one of them again. */
+export type SettingsPatch = Partial<Omit<HostSettings, 'tier2_mode' | 'voice_mode' | 'voice_stt_engine' | 'voice_strategy' | 'voice_native_voice' | 'voice_prepared'>> & {
+  voice_mode?: 'local' | 'realtime'
+  voice_stt_engine?: 'apple' | 'parakeet'
+  voice_strategy?: 'designed' | 'instruct' | 'kokoro' | 'native'
+  voice_native_voice?: string
+  voice_prepared?: Record<string, { ref_voice: string; hash: string }>
+}
 
 export interface ShortcutConfig {
   command_bar: string

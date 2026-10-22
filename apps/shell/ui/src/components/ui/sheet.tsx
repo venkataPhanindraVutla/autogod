@@ -1,5 +1,5 @@
 /**
- * The skeleton keeps the confirm sheet in the document instead of a portal.
+ * The sheet keeps its content in the document instead of a portal.
  * renderToStaticMarkup would otherwise drop the target list, and a mock
  * confirm that hides its targets is the failure this panel exists to avoid.
  */
@@ -7,25 +7,26 @@ import * as Dialog from '@radix-ui/react-dialog'
 import type { ComponentProps, ReactNode } from 'react'
 import { cn } from '../../lib/utils'
 
+/** Modal by default: focus is trapped inside and everything behind it is hidden from assistive technology. */
 export function Sheet({ children, ...props }: ComponentProps<typeof Dialog.Root>) {
-  // The mock confirm stays on screen. A modal dialog would set pointer-events:
-  // none on the rest of the shell, so the theme controls could not be used.
-  return (
-    <Dialog.Root modal={false} {...props}>
-      {children}
-    </Dialog.Root>
-  )
+  return <Dialog.Root {...props}>{children}</Dialog.Root>
 }
 
 export function SheetContent({ className, children, ...props }: ComponentProps<typeof Dialog.Content>) {
   return (
-    <Dialog.Content
-      data-slot="sheet-content"
-      className={cn('rounded-xl border border-border bg-card p-4 text-card-foreground shadow-sm', className)}
-      {...props}
-    >
-      {children}
-    </Dialog.Content>
+    <>
+      <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/30" />
+      <Dialog.Content
+        data-slot="sheet-content"
+        className={cn(
+          'fixed top-1/2 left-1/2 z-50 max-h-[85vh] w-[min(36rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-auto rounded-xl border border-border bg-card p-4 text-card-foreground shadow-sm',
+          className,
+        )}
+        {...props}
+      >
+        {children}
+      </Dialog.Content>
+    </>
   )
 }
 

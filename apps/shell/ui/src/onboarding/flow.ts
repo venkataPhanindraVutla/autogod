@@ -1,4 +1,4 @@
-import type { HostSettings, OnboardingHost, ShortcutConfig } from './hostApi'
+import type { HostSettings, OnboardingHost, SettingsPatch, ShortcutConfig } from './hostApi'
 import type { PermissionsController } from './permissions'
 import { createStore, type Store } from './store'
 
@@ -43,7 +43,7 @@ const clampStep = (step: number) => Math.min(STEPS.length - 1, Math.max(0, Math.
 export function createOnboardingFlow(host: OnboardingHost, permissions: Pick<PermissionsController, 'refresh'>): OnboardingFlow {
   const store = createStore<FlowState>({ ready: false, open: false, step: 0, settings: null, shortcuts: null, error: null })
 
-  async function save(patch: Partial<HostSettings>): Promise<boolean> {
+  async function save(patch: SettingsPatch): Promise<boolean> {
     try {
       store.set({ settings: await host.patchSettings(patch), error: null })
       return true

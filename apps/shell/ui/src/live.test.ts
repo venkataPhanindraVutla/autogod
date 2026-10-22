@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { createShellController } from './ipc/controller'
 import { reduceEvent, emptyLive, toView } from './ipc/liveState'
-import { Shell, handleApiKeySubmit } from './panels/Shell'
+import { ApiKeyPanel, Shell, handleApiKeySubmit } from './panels/Shell'
 import { created, finished, needsConfirmation, needsHuman, nodeFinished, nodeStarted, plan } from './testing/events'
 import { createFakeBridge } from './testing/fakeBridge'
 
@@ -82,7 +82,7 @@ describe('T-305 live shell on a fake daemon', () => {
     const fake = createFakeBridge({ 'task.list': () => ({ tasks: [] }), 'settings.set_api_key': () => ({ stored: true }) })
     const controller = createShellController(fake.bridge)
     await controller.start()
-    const page = renderToStaticMarkup(createElement(Shell, { view: controller.getView(), theme: 'light', actions: controller.actions }))
+    const page = renderToStaticMarkup(createElement(ApiKeyPanel, { actions: controller.actions }))
     expect(page).toContain('data-panel="api-key"')
     expect(page).toContain('type="password"')
     expect(html(controller.getView())).not.toContain('data-panel="api-key"')

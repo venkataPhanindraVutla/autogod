@@ -2,12 +2,40 @@ import { createHelperLink, eventName, type HelperLink } from './helperLink'
 import { DEFAULT_LOCAL_SETTINGS } from './localClient'
 import type { IpcCall, LocalConfig, LocalVoiceSettings, VoiceIo } from './types'
 
+/** The webview's old storage keys (T-308). Read once to migrate into the host's settings, then removed. */
 export const SETTINGS_KEY = 'omnis.voice.settings'
 export const PREPARED_KEY = 'omnis.voice.prepared'
 
 export interface StorageLike {
   getItem(key: string): string | null
   setItem(key: string, value: string): void
+  removeItem?(key: string): void
+}
+
+type Prepared = Record<string, { ref_voice: string; hash: string }>
+
+/** The voice keys of the host's `settings.json` (`settings_get`). */
+export interface VoiceHostValues {
+  voice_mode?: string | null
+  voice_stt_engine?: string | null
+  voice_strategy?: string | null
+  voice_native_voice?: string | null
+  voice_prepared?: Prepared | null
+  voice_migrated?: boolean
+}
+/** The voice keys `settings_patch` accepts. The host validates them again. */
+export interface VoiceHostPatch {
+  voice_mode?: LocalVoiceSettings['mode']
+  voice_stt_engine?: LocalVoiceSettings['stt_engine']
+  voice_strategy?: LocalVoiceSettings['strategy']
+  voice_native_voice?: string
+  voice_prepared?: Prepared
+  voice_migrated?: boolean
+}
+/** The slice of the shell's host commands the controller needs. */
+export interface VoiceSettingsHost {
+  getSettings(): Promise<VoiceHostValues>
+  patchSettings(patch: VoiceHostPatch): Promise<VoiceHostValues>
 }
 
 export const NATIVE_VOICE_HINT =
@@ -44,43 +72,76 @@ export function describeVoice(voice: NativeVoice): string {
   return `${voice.name} (${voice.language}, ${voice.quality})`
 }
 
-export function loadSettings(storage: StorageLike | null): LocalVoiceSettings {
+/** Any value, including junk, becomes a valid settings object. */
+export function normalizeSettings(value: Partial<Record<keyof LocalVoiceSettings, unknown>> | null | undefined): LocalVoiceSettings {
+  const v = value ?? {}
+  return {
+    mode: v.mode === 'realtime' ? 'realtime' : 'local',
+    stt_engine: v.stt_engine === 'parakeet' ? 'parakeet' : 'apple',
+    native_voice: typeof v.native_voice === 'string' ? v.native_voice.slice(0, 200) : '',
+    strategy: v.strategy === 'instruct' || v.strategy === 'kokoro' || v.strategy === 'native' ? v.strategy : 'designed',
+  }
+}
+
+const fromHost = (values: VoiceHostValues): LocalVoiceSettings =>
+  normalizeSettings({ mode: values.voice_mode, stt_engine: values.voice_stt_engine, native_voice: values.voice_native_voice, strategy: values.voice_strategy })
+
+const toHostPatch = (patch: Partial<LocalVoiceSettings>): VoiceHostPatch => ({
+  ...(patch.mode !== undefined ? { voice_mode: patch.mode } : {}),
+  ...(patch.stt_engine !== undefined ? { voice_stt_engine: patch.stt_engine } : {}),
+  ...(patch.strategy !== undefined ? { voice_strategy: patch.strategy } : {}),
+  ...(patch.native_voice !== undefined ? { voice_native_voice: patch.native_voice } : {}),
+})
+
+/** Same rule the host enforces: an absolute .wav path without `..` or control characters. */
+const validClip = (path: string) => path.startsWith('/') && path.endsWith('.wav') && path.length <= 1000 && !path.split('/').includes('..') && !/[\u0000-\u001f\u007f]/.test(path)
+
+function sanitizePrepared(value: unknown): Prepared {
+  if (typeof value !== 'object' || value === null) return {}
+  const out: Prepared = {}
+  for (const [id, entry] of Object.entries(value)) {
+    const e = entry as { ref_voice?: unknown; hash?: unknown } | null
+    if (/^[a-z0-9_-]{1,40}$/.test(id) && typeof e?.ref_voice === 'string' && typeof e.hash === 'string' && validClip(e.ref_voice) && /^[A-Za-z0-9]{1,128}$/.test(e.hash)) {
+      out[id] = { ref_voice: e.ref_voice, hash: e.hash }
+    }
+  }
+  return out
+}
+
+/** Old localStorage values, or null when there are none. Used once, by the migration. */
+export function readLegacySettings(storage: StorageLike | null): LocalVoiceSettings | null {
   try {
     const raw = storage?.getItem(SETTINGS_KEY)
-    if (!raw) return { ...DEFAULT_LOCAL_SETTINGS }
-    const value = JSON.parse(raw) as Partial<LocalVoiceSettings>
-    return {
-      mode: value.mode === 'realtime' ? 'realtime' : 'local',
-      stt_engine: value.stt_engine === 'parakeet' ? 'parakeet' : 'apple',
-      native_voice: typeof value.native_voice === 'string' ? value.native_voice.slice(0, 200) : '',
-      strategy: value.strategy === 'instruct' || value.strategy === 'kokoro' || value.strategy === 'native' ? value.strategy : 'designed',
-    }
+    return raw ? normalizeSettings(JSON.parse(raw) as Partial<LocalVoiceSettings>) : null
   } catch {
-    return { ...DEFAULT_LOCAL_SETTINGS }
+    return null
   }
 }
 
-export function saveSettings(storage: StorageLike | null, settings: LocalVoiceSettings): void {
-  try {
-    storage?.setItem(SETTINGS_KEY, JSON.stringify(settings))
-  } catch {
-    // Settings still apply for this session when storage is blocked.
-  }
-}
-
-type Prepared = Record<string, { ref_voice: string; hash: string }>
-
-function loadPrepared(storage: StorageLike | null): Prepared {
+function readLegacyPrepared(storage: StorageLike | null): Prepared {
   try {
     const raw = storage?.getItem(PREPARED_KEY)
-    return raw ? (JSON.parse(raw) as Prepared) : {}
+    return raw ? sanitizePrepared(JSON.parse(raw)) : {}
   } catch {
     return {}
   }
 }
 
+function clearLegacy(storage: StorageLike | null): void {
+  try {
+    storage?.removeItem?.(SETTINGS_KEY)
+    storage?.removeItem?.(PREPARED_KEY)
+  } catch {
+    // A blocked storage keeps its stale copy; the migration flag in the host stops it being read again.
+  }
+}
+
 export interface VoiceSettingsController {
+  /** Reads the host's settings once, moving any old localStorage values into them the first time. Safe to call again. */
+  load(): Promise<void>
   settings(): LocalVoiceSettings
+  /** The last save failure, or null. A failed save puts the previous value back. */
+  error(): string | null
   update(patch: Partial<LocalVoiceSettings>): LocalVoiceSettings
   subscribe(listener: () => void): () => void
   preparedVoice(personaId: string, hash: string): string | undefined
@@ -93,12 +154,83 @@ export interface VoiceSettingsController {
   dispose(): void
 }
 
-export function createVoiceSettingsController(options: { ipc: IpcCall; io: VoiceIo; storage: StorageLike | null }): VoiceSettingsController {
-  const { ipc, storage } = options
+export function createVoiceSettingsController(options: {
+  ipc: IpcCall
+  io: VoiceIo
+  host: VoiceSettingsHost
+  /** The webview's old storage, read once for the migration. */
+  legacyStorage?: StorageLike | null
+}): VoiceSettingsController {
+  const { ipc, host } = options
+  const legacy = options.legacyStorage ?? null
   const link: HelperLink = createHelperLink(options.io)
-  let current = loadSettings(storage)
-  let prepared = loadPrepared(storage)
+  let current: LocalVoiceSettings = { ...DEFAULT_LOCAL_SETTINGS }
+  let prepared: Prepared = {}
+  let lastError: string | null = null
+  let loading: Promise<void> | null = null
+  /** Saves run one after another, so the last choice is the one on disk. */
+  let saves: Promise<unknown> = Promise.resolve()
   const listeners = new Set<() => void>()
+  const notify = () => {
+    for (const listener of [...listeners]) listener()
+  }
+  const describe = (error: unknown) => (error instanceof Error && error.message ? error.message : 'Voice settings could not be saved.')
+
+  function apply(values: VoiceHostValues): void {
+    current = fromHost(values)
+    prepared = sanitizePrepared(values.voice_prepared)
+  }
+
+  async function loadOnce(): Promise<void> {
+    try {
+      let saved = await host.getSettings()
+      if (!saved.voice_migrated) {
+        // Once: move what the old build kept in localStorage, then mark it done either way.
+        const old = readLegacySettings(legacy)
+        const oldPrepared = readLegacyPrepared(legacy)
+        const patch: VoiceHostPatch = {
+          voice_migrated: true,
+          ...(old ? toHostPatch(old) : {}),
+          ...(Object.keys(oldPrepared).length > 0 ? { voice_prepared: oldPrepared } : {}),
+        }
+        try {
+          saved = await host.patchSettings(patch)
+          clearLegacy(legacy)
+        } catch (error) {
+          // Keep the old values for this session and try again next start; nothing is dropped.
+          saved = {
+            ...saved,
+            ...(old ? { voice_mode: old.mode, voice_stt_engine: old.stt_engine, voice_strategy: old.strategy, voice_native_voice: old.native_voice } : {}),
+            voice_prepared: oldPrepared,
+          }
+          lastError = describe(error)
+        }
+      }
+      apply(saved)
+    } catch (error) {
+      lastError = describe(error)
+    }
+    notify()
+  }
+
+  function save(patch: VoiceHostPatch, revert: () => void): void {
+    saves = saves
+      .then(() => loading)
+      .then(() => host.patchSettings(patch))
+      .then(
+        () => {
+          if (lastError !== null) {
+            lastError = null
+            notify()
+          }
+        },
+        (error: unknown) => {
+          revert()
+          lastError = describe(error)
+          notify()
+        },
+      )
+  }
 
   async function configFor(personaId: string): Promise<LocalConfig> {
     return (await ipc('voice.local_config', {
@@ -112,11 +244,22 @@ export function createVoiceSettingsController(options: { ipc: IpcCall; io: Voice
   }
 
   return {
+    load() {
+      loading ??= loadOnce()
+      return loading
+    },
     settings: () => current,
+    error: () => lastError,
     update(patch) {
+      const before = current
       current = { ...current, ...patch }
-      saveSettings(storage, current)
-      for (const listener of [...listeners]) listener()
+      const keys = Object.keys(patch) as Array<keyof LocalVoiceSettings>
+      save(toHostPatch(patch), () => {
+        const restored: Record<string, unknown> = { ...current }
+        for (const key of keys) restored[key] = before[key]
+        current = restored as unknown as LocalVoiceSettings
+      })
+      notify()
       return current
     },
     subscribe(listener) {
@@ -152,12 +295,10 @@ export function createVoiceSettingsController(options: { ipc: IpcCall; io: Voice
           { until: (m) => eventName(m) === 'prepare.done' },
         )
         if (typeof result.ref_voice === 'string') {
-          prepared = { ...prepared, [id]: { ref_voice: result.ref_voice, hash: config.design_prompt_hash } }
-          try {
-            storage?.setItem(PREPARED_KEY, JSON.stringify(prepared))
-          } catch {
-            // The clip exists on disk; it just is not remembered after a restart.
-          }
+          const next: Prepared = { ...prepared, [id]: { ref_voice: result.ref_voice, hash: config.design_prompt_hash } }
+          prepared = next
+          // The clip exists on disk either way; if the host refuses to remember it the error shows and the clip is used this session.
+          save({ voice_prepared: next }, () => {})
         }
         done += 1
         onProgress?.(done, AUDITION_PERSONAS.length)
