@@ -401,6 +401,12 @@ pub fn run() {
             }
             tray.build(app)?;
 
+            // Launching opens the window (the tray icon can sit behind the notch); closing it keeps Omnis in the tray.
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
+
             // Daemon events go to the webview; the ones that need the user also notify while the window is hidden.
             let events_handle = handle.clone();
             tauri::async_runtime::spawn(ipc::stream_events(stream_address, stream_token, move |event: Value| {
