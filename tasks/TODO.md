@@ -126,6 +126,9 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 - [ ] Linux screen capture and recording: add an xdg-desktop-portal Screenshot method (`media.screen.capture`) to the Linux helper. Until then capture is `E_UNSUPPORTED` on Linux (T-411).
 - [ ] Player on Linux: `music` maps to the active MPRIS player, because the player enum is Apple Music and Spotify only. A generic player value needs a schema change.
 - [ ] Windows helper build flag: `cargo build --release -p omnis-helper-windows --features bin --target x86_64-pc-windows-msvc`, because the binary name is shared with the Linux helper. Put this in the packaging scripts (T-502), or rename the binaries.
+- [ ] Credential Manager limits a blob to 2560 bytes, so large Gmail or Graph OAuth bundles may be refused on Windows. Split the item or store less (T-402).
+- [ ] Wire a caller for `installBridge`: a settings flow that installs the browser bridge on each platform. Nothing calls it yet (T-402).
+- [ ] The browser tool server now starts without `OMNIS_CHROMIUM_PATH` and answers `E_UNSUPPORTED`. Consider per-platform `requiredEnv` in the launcher.
 - [ ] Planner: add an instructions slot for specialist hints (`agents/README.md`).
 - [ ] Commit `SDKROOT` handling into the build scripts, or document it in the root README, so builds work without remembering it.
 
