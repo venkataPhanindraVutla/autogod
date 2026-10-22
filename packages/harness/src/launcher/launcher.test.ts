@@ -462,6 +462,8 @@ describe('T-403 platform handling (ADR-0010)', () => {
     const server = { id: 'a', command: 'node', enabled: true }
     expect(parseManifest({ version: 1, servers: [{ ...server, grantedRoots: ['known:documents', 'known:downloads', 'known:desktop', '~/x'] }] }).servers).toHaveLength(1)
     expect(() => parseManifest({ version: 1, servers: [{ ...server, grantedRoots: ['known:music'] }] })).toThrow(/absolute/)
+    expect(parseManifest({ version: 1, servers: [{ ...server, grantedRoots: ['data:browser'] }] }).servers).toHaveLength(1)
+    expect(() => parseManifest({ version: 1, servers: [{ ...server, grantedRoots: ['data:../x'] }] })).toThrow(/absolute/)
     expect(() => parseManifest({ version: 1, servers: [{ ...server, platforms: ['plan9'] }] })).toThrow(LauncherError)
   })
 
@@ -481,6 +483,17 @@ describe('T-403 platform handling (ADR-0010)', () => {
       JSON.parse(buildChildEnv(docs, runtime, {}, platform).OMNIS_GRANTED_ROOTS!) as string[]
     expect(roots(winInfo)).toEqual(['C:\\Users\\Ana\\Documents', 'C:\\Users\\Ana\\Downloads', 'C:\\Users\\Ana\\Desktop'])
     expect(roots(linuxInfo)).toHaveLength(3)
+  })
+
+  it('the browser root is a data: token resolved under the data directory of each OS', () => {
+    const manifest = parseManifest(JSON.parse(readFileSync(path.join(REPO, 'config/tool-servers.json'), 'utf8')))
+    const browser = manifest.servers.find((server) => server.id === 'browser')!
+    expect(browser.grantedRoots).toEqual(['data:browser'])
+    const runtime = ensureRuntimeDir({ baseDir: tempDir() })
+    const roots = (platform: typeof winInfo | typeof linuxInfo) =>
+      JSON.parse(buildChildEnv(browser, runtime, {}, platform).OMNIS_GRANTED_ROOTS!) as string[]
+    expect(roots(linuxInfo)).toEqual(['/home/ana/.local/share/omnis/browser'])
+    expect(roots(winInfo)).toEqual(['C:\\Users\\Ana\\AppData\\Local\\Omnis\\browser'])
   })
 
   it('a server whose platforms exclude this OS is skipped, with the reason in status', async () => {

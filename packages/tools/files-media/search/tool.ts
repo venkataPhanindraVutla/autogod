@@ -10,7 +10,7 @@ export function createFilesSearch(
   return defineTool({
     id: filesSearchCapability.id,
     description:
-      'Search a directory with Spotlight metadata filters and ripgrep or ripgrep-all content search. Read-only.',
+      'Search a directory with Spotlight metadata filters (macOS) or plocate, locate and fd (Linux), plus ripgrep or ripgrep-all content search. Read-only.',
     tier: filesSearchCapability.tier,
     rungs: filesSearchCapability.rungs,
     dry_run: filesSearchCapability.dry_run,

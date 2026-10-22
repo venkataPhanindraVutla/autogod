@@ -6,6 +6,8 @@ import { appliedResult } from '../../convert/src/result.js'
 import { writeOutput } from '../../convert/src/support.js'
 import { defineMediaTool } from './common.js'
 import type { Logger, ToolResult } from './common.js'
+import { currentPlatform } from '../../../../shared/src/platform/index.js'
+import type { PlatformOs } from '../../../../shared/src/platform/index.js'
 import { createSpawnExecutor } from './executor.js'
 import type { CommandExecutor } from './executor.js'
 import type { HelperClient } from './helper-client.js'
@@ -24,6 +26,8 @@ const TYPES: Record<string, string> = { '.png': 'png', '.jpg': 'jpg', '.jpeg': '
 
 export interface CaptureDeps {
   helper: HelperClient
+  /** Test seam: the OS to behave as. Default: the running one. */
+  os?: PlatformOs
   executor?: CommandExecutor
   logger?: Logger
   roots?: readonly string[]
@@ -59,6 +63,14 @@ export function createCaptureTool(deps: CaptureDeps) {
     schema: CaptureArgsSchema,
     logger: deps.logger,
     async run(args, ctx): Promise<ToolResult> {
+      const os = deps.os ?? currentPlatform().os
+      if (os === 'linux') {
+        throw new OmnisError(
+          'E_UNSUPPORTED',
+          'screen capture on Linux needs the xdg-desktop-portal Screenshot method of the native helper, which is not available yet',
+        )
+      }
+      if (os !== 'darwin') throw new OmnisError('E_UNSUPPORTED', 'screen capture is not available on this system yet')
       let dest: string | null = null
       if (args.target === 'file' && args.dest) {
         dest = await confined(args.dest, roots)

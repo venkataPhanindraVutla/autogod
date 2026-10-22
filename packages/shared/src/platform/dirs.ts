@@ -1,6 +1,6 @@
 import { chmodSync, lstatSync, mkdirSync } from 'node:fs'
 import { currentPlatform, pathFor, type PlatformInfo } from './info.js'
-import { isAbsolutePath } from './paths.js'
+import { dataTokenName, expandHome, isAbsolutePath, knownFolders, knownTokenName, type KnownFolderDeps } from './paths.js'
 
 /** The per-user runtime directory could not be created or is not ours alone. */
 export class RuntimeDirError extends Error {
@@ -109,4 +109,17 @@ export function ipcAddress(name: string, info: PlatformInfo = currentPlatform(),
 /** A binary's file name on this OS (`.exe` on Windows). */
 export function executableName(name: string, info: PlatformInfo = currentPlatform()): string {
   return info.os === 'win32' && !name.toLowerCase().endsWith('.exe') ? `${name}.exe` : name
+}
+
+/**
+ * Resolves a manifest root: `known:` (Desktop, Documents, Downloads), `data:<name>` (a folder under
+ * `dataDir()`, so no `~/.omnis` literal is needed on Linux and Windows), `~`, `~/x`, or an absolute
+ * path (returned as is).
+ */
+export function resolveRoot(value: string, info: PlatformInfo = currentPlatform(), deps: KnownFolderDeps = {}): string {
+  const known = knownTokenName(value)
+  if (known) return knownFolders(info, deps)[known]
+  const data = dataTokenName(value)
+  if (data) return pathFor(info).join(dataDir(info), data)
+  return expandHome(value, info)
 }

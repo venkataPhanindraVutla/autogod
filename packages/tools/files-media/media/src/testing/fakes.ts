@@ -4,6 +4,7 @@ import path from 'node:path'
 import { OmnisError } from '../../../../../shared/src/index.js'
 import type { ToolContext } from '../../../../../shared/src/index.js'
 import type { CommandExecutor, ExecRequest, ExecResult } from '../executor.js'
+import type { ApplyRequest, ImageEngine } from '../sharp-engine.js'
 import type { HelperClient, HelperReply } from '../helper-client.js'
 import type { RecorderAdapter, RecordingHandle } from '../record.js'
 
@@ -92,30 +93,33 @@ export function fakeOsascript(player: FakePlayerState): CommandExecutor & { call
   })
 }
 
-/** sips: `-g` reads dimensions from a table, an edit writes the output and records its size. */
-export function fakeSips(sizes: Map<string, { width: number; height: number }>, options: { skewOutput?: boolean } = {}): CommandExecutor & { calls: ExecRequest[] } {
-  return fakeExecutor(async (request) => {
-    if (request.command !== 'sips') return { status: 1, stdout: '', stderr: 'unexpected command' }
-    const args = request.args
-    if (args[0] === '-g') {
-      const file = args[args.length - 1] as string
+/** An image engine over a size table: `read` looks a file up, `apply` replays the ops on the size and writes the output. */
+export function fakeImageEngine(
+  sizes: Map<string, { width: number; height: number }>,
+  options: { skewOutput?: boolean } = {},
+): ImageEngine & { applied: ApplyRequest[]; reads: string[] } {
+  const applied: ApplyRequest[] = []
+  const reads: string[] = []
+  return {
+    applied,
+    reads,
+    async read(file) {
+      reads.push(file)
       const size = sizes.get(file)
-      if (!size) return { status: 1, stdout: '', stderr: 'not an image' }
-      return ok(`${file}\n  pixelWidth: ${size.width}\n  pixelHeight: ${size.height}\n`)
-    }
-    const out = args.indexOf('--out')
-    const source = args[out - 1] as string
-    const dest = args[out + 1] as string
-    let size = { ...(sizes.get(source) ?? { width: 1, height: 1 }) }
-    for (let i = 0; i < out - 1; i += 1) {
-      if (args[i] === '-c') size = { height: Number(args[i + 1]), width: Number(args[i + 2]) }
-      if (args[i] === '-r' && args[i + 1] !== '180') size = { width: size.height, height: size.width }
-      if (args[i] === '--resampleHeightWidth') size = { height: Number(args[i + 1]), width: Number(args[i + 2]) }
-    }
-    await writeFile(dest, `EDITED:${args.join(' ')}`)
-    sizes.set(dest, options.skewOutput ? { width: size.width + 1, height: size.height } : size)
-    return ok()
-  })
+      if (!size) throw new OmnisError('E_UNSUPPORTED', 'the image could not be read: the file is not an image the engine understands')
+      return { ...size }
+    },
+    async apply(request) {
+      applied.push(request)
+      let size = { ...(sizes.get(request.source) ?? { width: 1, height: 1 }) }
+      for (const step of request.ops) {
+        if (step.op === 'crop' || step.op === 'resize') size = { width: step.width, height: step.height }
+        if (step.op === 'rotate' && step.degrees !== 180) size = { width: size.height, height: size.width }
+      }
+      await writeFile(request.dest, `EDITED:${JSON.stringify(request.ops)}`)
+      sizes.set(request.dest, options.skewOutput ? { width: size.width + 1, height: size.height } : size)
+    },
+  }
 }
 
 export function fakeRecorder(options: { diesAtOnce?: boolean; writeOnStop?: string } = {}): RecorderAdapter & { started: string[][]; stops: number } {

@@ -224,11 +224,10 @@ describe('T-121 dev environment', () => {
     expect(fake.commands).toEqual([])
   })
 
-  // Homebrew is the only system installer so far; apt, dnf and winget arrive with T-411 and T-401.
-  it.skipIf(process.platform !== 'darwin')('system installs are tier 2', async () => {
+  it('homebrew system installs are tier 2', async () => {
     const dir = await scratch()
     const fake = recorder()
-    const tools = toolsWith(fake.runner)
+    const tools = toolsWith(fake.runner, 'darwin')
     const result = await tools.sys.run(
       { action: 'install', manager: 'homebrew', packages: ['postgresql'], cwd: dir, roots: [dir], timeout_ms: 1000 },
       ctx(true),
@@ -259,7 +258,7 @@ describe('T-121 dev environment', () => {
   it('dev.sys.install returns E_UNSUPPORTED for apt on macOS', async () => {
     const dir = await scratch()
     const fake = recorder()
-    const tools = toolsWith(fake.runner)
+    const tools = toolsWith(fake.runner, 'darwin')
     const result = await tools.sys.run(
       { action: 'install', manager: 'apt', packages: ['redis'], cwd: dir, roots: [dir], timeout_ms: 1000 },
       ctx(false),
@@ -308,11 +307,11 @@ describe('T-121 dev environment', () => {
     expect(JSON.stringify(confirmed)).not.toContain('stdout')
   })
 
-  it.skipIf(process.platform !== 'darwin')('a homebrew install does not return executor output', async () => {
+  it('a homebrew install does not return executor output', async () => {
     const dir = await scratch()
     const marker = 'package-log-body-not-for-the-result'
     const fake = recorder(marker)
-    const tools = toolsWith(fake.runner)
+    const tools = toolsWith(fake.runner, 'darwin')
     const installed = await tools.sys.run(
       {
         action: 'install',

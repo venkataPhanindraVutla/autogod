@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'node:crypto'
 import net from 'node:net'
 import { BridgeTimeout, BridgeUnavailable, type BridgeLink, type ExtensionReply } from './link.js'
 
@@ -6,10 +7,33 @@ import { BridgeTimeout, BridgeUnavailable, type BridgeLink, type ExtensionReply 
  * be that same process. The host serves newline-delimited JSON on a local
  * socket; the MCP server connects as a client. Only the per-user runtime
  * directory should hold the socket (mode 0600).
+ *
+ * Every connection starts with `{"jsonrpc":"2.0","method":"ipc.hello","params":{"token"}}`
+ * carrying the bridge secret (ADR-0010 §3), the same check as the daemon: a Windows named pipe is
+ * readable by Everyone, and on Unix the token is a second check after the file mode. A connection
+ * whose first line is anything else is closed without a reply.
  */
-export function serveRelay(options: { socketPath: string; link: BridgeLink }): Promise<net.Server> {
+export const RELAY_HELLO_METHOD = 'ipc.hello'
+
+function sameToken(a: string, b: string): boolean {
+  const left = Buffer.from(a)
+  const right = Buffer.from(b)
+  return left.length === right.length && timingSafeEqual(left, right)
+}
+
+function isHello(line: string, token: string): boolean {
+  try {
+    const msg = JSON.parse(line) as { method?: unknown; params?: { token?: unknown } }
+    return msg.method === RELAY_HELLO_METHOD && typeof msg.params?.token === 'string' && sameToken(msg.params.token, token)
+  } catch {
+    return false
+  }
+}
+
+export function serveRelay(options: { socketPath: string; link: BridgeLink; token: string }): Promise<net.Server> {
   const server = net.createServer((socket) => {
     let buffer = ''
+    let authenticated = false
     socket.setEncoding('utf8')
     socket.on('data', (chunk: string) => {
       buffer += chunk
@@ -17,7 +41,15 @@ export function serveRelay(options: { socketPath: string; link: BridgeLink }): P
       while (nl !== -1) {
         const line = buffer.slice(0, nl)
         buffer = buffer.slice(nl + 1)
-        void answer(line)
+        if (!authenticated) {
+          if (!isHello(line, options.token)) {
+            socket.destroy()
+            return
+          }
+          authenticated = true
+        } else {
+          void answer(line)
+        }
         nl = buffer.indexOf('\n')
       }
     })
@@ -45,7 +77,10 @@ export function serveRelay(options: { socketPath: string; link: BridgeLink }): P
 
 /** A BridgeLink over the relay socket. Connects per request, so a restarted host is picked up. */
 export class SocketLink implements BridgeLink {
-  constructor(private readonly socketPath: string) {}
+  constructor(
+    private readonly socketPath: string,
+    private readonly token: string,
+  ) {}
 
   request(method: string, params: unknown, timeoutMs = 10_000): Promise<ExtensionReply> {
     return new Promise((resolve, reject) => {
@@ -61,7 +96,10 @@ export class SocketLink implements BridgeLink {
       }
       const timer = setTimeout(() => finish(() => reject(new BridgeTimeout())), timeoutMs + 1000)
       socket.setEncoding('utf8')
-      socket.on('connect', () => socket.write(`${JSON.stringify({ id: 1, method, params, timeoutMs })}\n`))
+      socket.on('connect', () => {
+        const hello = { jsonrpc: '2.0', method: RELAY_HELLO_METHOD, params: { token: this.token } }
+        socket.write(`${JSON.stringify(hello)}\n${JSON.stringify({ id: 1, method, params, timeoutMs })}\n`)
+      })
       socket.on('error', () => finish(() => reject(new BridgeUnavailable())))
       socket.on('close', () => finish(() => reject(new BridgeUnavailable())))
       socket.on('data', (chunk: string) => {

@@ -1,3 +1,4 @@
+import net from 'node:net'
 import { mkdtemp, readFile, stat, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -17,6 +18,7 @@ import { createUserBridgeTools, tabCloseManyCapability, tabOpenCapability, incog
 
 const SECRET = 'f'.repeat(64)
 const EXT_ID = 'a'.repeat(32)
+const TOKEN = 'b'.repeat(64)
 const cleanups: (() => void)[] = []
 afterEach(() => {
   while (cleanups.length) cleanups.pop()!()
@@ -273,7 +275,7 @@ describe('Extension missing returns E_UNSUPPORTED with install instructions', ()
 
   it('an unreachable relay socket (host not registered) is E_UNSUPPORTED', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'omnis-bridge-'))
-    const t = createUserBridgeTools({ link: new SocketLink(path.join(dir, 'none.sock')) })
+    const t = createUserBridgeTools({ link: new SocketLink(path.join(dir, 'none.sock'), TOKEN) })
     expect((await by(t, 'browser.tab.list').run({}, live)).error?.code).toBe('E_UNSUPPORTED')
   })
 })
@@ -309,9 +311,33 @@ describe('Host manifest install writes only to the given directories', () => {
     expect(await readdir(home)).toEqual(['Library'])
   })
 
+  it('on Linux writes manifests for all four browsers', async () => {
+    const home = await mkdtemp(path.join(tmpdir(), 'omnis-home-'))
+    const extDir = await mkdtemp(path.join(tmpdir(), 'omnis-ext-'))
+    const result = await installBridge({
+      homeDir: home,
+      platform: 'linux',
+      browsers: ['chrome', 'edge', 'chromium', 'brave'],
+      hostPath: '/opt/omnis/bridge-host',
+      extensionId: EXT_ID,
+      extensionDir: extDir,
+      storeSecret: async () => undefined,
+    })
+    expect(result.manifests.map((file) => path.relative(home, path.dirname(file)))).toEqual([
+      '.config/google-chrome/NativeMessagingHosts',
+      '.config/microsoft-edge/NativeMessagingHosts',
+      '.config/chromium/NativeMessagingHosts',
+      '.config/BraveSoftware/Brave-Browser/NativeMessagingHosts',
+    ])
+    for (const file of result.manifests) expect(JSON.parse(await readFile(file, 'utf8')).name).toBe(HOST_NAME)
+  })
+
   it('knows the Linux directories, rejects a bad extension id, and reports Windows as unsupported', () => {
     expect(hostManifestDir('chrome', 'linux', '/h')).toBe('/h/.config/google-chrome/NativeMessagingHosts')
     expect(hostManifestDir('edge', 'linux', '/h')).toBe('/h/.config/microsoft-edge/NativeMessagingHosts')
+    expect(hostManifestDir('chromium', 'linux', '/h')).toBe('/h/.config/chromium/NativeMessagingHosts')
+    expect(hostManifestDir('brave', 'linux', '/h')).toBe('/h/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts')
+    expect(() => hostManifestDir('brave', 'darwin', '/h')).toThrow(/Linux only/)
     expect(() => hostManifest({ hostPath: '/x', extensionId: '*' })).toThrow()
     expect(() => hostManifestDir('chrome', 'win32', 'C:\\h')).toThrow(/E_UNSUPPORTED/)
   })
@@ -323,11 +349,11 @@ describe('MCP entry and relay', () => {
     const { link } = rig(chrome)
     const dir = await mkdtemp(path.join(tmpdir(), 'omnis-relay-'))
     const socketPath = path.join(dir, 'b.sock')
-    const server = await serveRelay({ socketPath, link })
+    const server = await serveRelay({ socketPath, link, token: TOKEN })
     cleanups.push(() => server.close())
     const input = new PassThrough()
     const output = new PassThrough()
-    const attached = attachToolServer({ tools: createUserBridgeTools({ link: new SocketLink(socketPath) }).tools, input, output })
+    const attached = attachToolServer({ tools: createUserBridgeTools({ link: new SocketLink(socketPath, TOKEN) }).tools, input, output })
     cleanups.push(() => attached.close())
     const lines: Record<string, any>[] = []
     output.setEncoding('utf8')
@@ -339,6 +365,52 @@ describe('MCP entry and relay', () => {
     await new Promise((r) => setTimeout(r, 300))
     expect(lines.find((l) => l.id === 2)!.result.tools).toHaveLength(8)
     expect(lines.find((l) => l.id === 3)!.result.structuredContent.ok).toBe(true)
+  })
+})
+
+describe('relay ipc.hello token (ADR-0010 §3)', () => {
+  const probe = (socketPath: string, payload: string): Promise<string> =>
+    new Promise((resolve) => {
+      const socket = net.connect({ path: socketPath })
+      let received = ''
+      socket.setEncoding('utf8')
+      socket.on('connect', () => socket.write(payload))
+      socket.on('data', (chunk: string) => (received += chunk))
+      socket.on('close', () => resolve(received))
+      socket.on('error', () => resolve(received))
+      setTimeout(() => socket.destroy(), 400)
+    })
+  const hello = (token: string) => `${JSON.stringify({ jsonrpc: '2.0', method: 'ipc.hello', params: { token } })}\n`
+  const request = `${JSON.stringify({ id: 1, method: 'browser.tab.list', params: {} })}\n`
+
+  async function relay() {
+    const { link } = rig(seeded())
+    const dir = await mkdtemp(path.join(tmpdir(), 'omnis-relay-'))
+    const socketPath = path.join(dir, 'b.sock')
+    const server = await serveRelay({ socketPath, link, token: TOKEN })
+    cleanups.push(() => server.close())
+    return socketPath
+  }
+
+  it('answers after a correct hello', async () => {
+    const socketPath = await relay()
+    const reply = await probe(socketPath, hello(TOKEN) + request)
+    expect(JSON.parse(reply.split('\n')[0]!)).toMatchObject({ id: 1 })
+  })
+
+  it('closes without a reply when the hello is missing, wrong or late', async () => {
+    const socketPath = await relay()
+    expect(await probe(socketPath, request)).toBe('')
+    expect(await probe(socketPath, hello('x'.repeat(TOKEN.length)) + request)).toBe('')
+    expect(await probe(socketPath, hello('') + request)).toBe('')
+    expect(await probe(socketPath, '{"jsonrpc":"2.0","method":"ipc.hello"}\n' + request)).toBe('')
+    expect(await probe(socketPath, 'not json\n' + request)).toBe('')
+  })
+
+  it('the token never appears in an answer or a failure', async () => {
+    const socketPath = await relay()
+    const reply = await probe(socketPath, hello(TOKEN) + request)
+    expect(reply).not.toContain(TOKEN)
   })
 })
 

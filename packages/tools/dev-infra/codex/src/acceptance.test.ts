@@ -28,12 +28,12 @@ import {
 import { lspRename } from './lsp.js'
 import { symbolAt } from './refactor-apply.js'
 import type { RgRunner } from './ripgrep.js'
-import { useHelperPty } from '../../shell/src/testing/helper-binary.js'
+import { PTY_TESTS, useHelperPty } from '../../shell/src/testing/helper-binary.js'
 
 // T-127: the PTY comes from the compiled helper, not /usr/bin/python3.
 // ADR-0010 §10: this suite compiles the Swift helper or drives the macOS-only dev shell, so it runs on macOS only.
 beforeAll(async () => {
-  if (process.platform !== 'darwin') return
+  if (!PTY_TESTS) return
   await useHelperPty()
 }, 240_000)
 
@@ -167,6 +167,8 @@ function rgOnPath(): boolean {
 
 /** Shared by the fake-executor test and the opt-in real-`rg` test, so both assert the same behaviour. */
 async function previewApplyUndo(runner: RgRunner | undefined): Promise<void> {
+  // A fresh key per run: the tool's idempotency cache is process-wide and this helper runs twice.
+  const applyKey = createId('search-apply')
   const root = scratch()
   const proj = path.join(root, 'proj')
   const journal = path.join(root, 'journal')
@@ -195,8 +197,8 @@ async function previewApplyUndo(runner: RgRunner | undefined): Promise<void> {
   expect(JSON.stringify(preview)).not.toContain('FILEBODYMARKER')
   expect(JSON.stringify(preview)).not.toContain('oldXAPI')
   expect(JSON.stringify(preview)).not.toContain('newAPI')
-  const applied = await tool.run(args, live('search-apply'))
-  expect(applied.ok).toBe(true)
+  const applied = await tool.run(args, live(applyKey))
+  expect(applied.ok, JSON.stringify(applied.error)).toBe(true)
   expect(applied.undo_handle).toMatch(/^undo_/)
   expect(readFileSync(path.join(proj, 'src.ts'), 'utf8')).toBe('alpha newAPI beta\nnewAPI\n')
   expect(readFileSync(path.join(proj, 'other.ts'), 'utf8')).toBe('newAPI\n')
@@ -204,7 +206,7 @@ async function previewApplyUndo(runner: RgRunner | undefined): Promise<void> {
   expect(JSON.stringify(applied)).not.toContain('FILEBODYMARKER')
   expect(lines.join('\n')).not.toContain('FILEBODYMARKER')
   expect(lines.join('\n')).not.toContain('oldXAPI')
-  const replay = await tool.run(args, live('search-apply'))
+  const replay = await tool.run(args, live(applyKey))
   expect(replay.undo_handle).toBe(applied.undo_handle)
   expect(readFileSync(path.join(proj, 'src.ts'), 'utf8')).toBe('alpha newAPI beta\nnewAPI\n')
   const undoArgs = tool.args.parse({
@@ -213,7 +215,7 @@ async function previewApplyUndo(runner: RgRunner | undefined): Promise<void> {
     journal_dir: journal,
     undo_handle: applied.undo_handle,
   })
-  const restored = await tool.run(undoArgs, live('search-undo'))
+  const restored = await tool.run(undoArgs, live(createId('search-undo')))
   expect(restored.ok).toBe(true)
   expect(readFileSync(path.join(proj, 'src.ts'), 'utf8')).toBe('alpha oldXAPI beta\noldXAPI\n')
 }
@@ -221,7 +223,7 @@ async function previewApplyUndo(runner: RgRunner | undefined): Promise<void> {
 const SOURCE = 'function calculateTax() {\n  return "calculateTax"\n}\ncalculateTax()\n'
 const RENAMED = 'function computeTax() {\n  return "calculateTax"\n}\ncomputeTax()\n'
 
-describe.skipIf(process.platform !== 'darwin')('T-125 IDE refactor and Codex worker', () => {
+describe.skipIf(!PTY_TESTS)('T-125 IDE refactor and Codex worker', () => {
   it('dev.ide.open keeps the capability contract', () => {
     expect(ideOpenCapability.id).toBe('dev.ide.open')
     expect(ideOpenCapability.tier).toBe(1)

@@ -13,6 +13,6 @@ if (secret.length < 32 || runtime.length === 0) process.exit(1)
 
 const link = new NativeHostLink({ input: process.stdin, output: process.stdout, secret })
 const socketPath = process.env.OMNIS_BRIDGE_SOCKET ?? ipcAddress('bridge')
-void serveRelay({ socketPath, link }).then((server) => {
+void serveRelay({ socketPath, link, token: secret }).then((server) => {
   process.stdin.once('close', () => server.close())
 })

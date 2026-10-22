@@ -7,6 +7,10 @@
 #   docker/linux-test.sh                          # lint + typecheck + test
 #   docker/linux-test.sh test                     # just the vitest suite
 #   docker/linux-test.sh vitest run packages/shared   # any pnpm command (after the install)
+#
+# T-411: unless OMNIS_LINUX_LIVE=0, the Rust Linux helper is built first (in the helper test image, the way
+# docker/linux-helper-test.sh does) and handed to the suite as OMNIS_NATIVE_HELPER. With OMNIS_LINUX_LIVE=1
+# the suites that drive real tools run: bash through the helper's --pty, plocate, fd, rg, soffice, sharp.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -22,6 +26,27 @@ tar -C "$root" \
   --exclude='.turbo' --exclude='.claude' --exclude='coverage' --exclude='*.tsbuildinfo' \
   -cf - . | tar -C "$copy" -xf -
 
+live="${OMNIS_LINUX_LIVE:-1}"
+helper_src="packages/tools/native-os/helpers/rust"
+if [ "$live" = "1" ]; then
+  helper_image="omnis-linux-helper-test"
+  docker build -q -f "$root/docker/linux-helper-test.Dockerfile" -t "$helper_image" "$root/docker" >/dev/null
+  mkdir -p "$copy/.linux-helper"
+  # Only the helper workspace (read-only) and the output directory are mounted. Cargo's registry and the
+  # build output live in the same named volumes as docker/linux-helper-test.sh, so the two share a cache.
+  docker run --rm \
+    -v "$root/$helper_src":/src:ro \
+    -v "$copy/.linux-helper":/out \
+    -v omnis-helper-cargo:/usr/local/cargo/registry \
+    -v omnis-helper-target:/work/target \
+    "$helper_image" bash -c '
+      set -euo pipefail
+      mkdir -p /work && cd /work
+      tar -C /src --exclude=./target -cf - . | tar -xf -
+      CARGO_TARGET_DIR=/work/target CARGO_TERM_COLOR=never cargo build --locked -p omnis-helper-linux
+      install -m 755 /work/target/debug/omnis-native-helper /out/omnis-native-helper'
+fi
+
 # packages/tools/native-os/server is left out until T-405: its tests compile the Swift helper and
 # are not skipped on Linux yet. T-405 removes this exclude together with adding its skips.
 test_cmd="pnpm test --exclude 'packages/tools/native-os/server/**'"
@@ -34,16 +59,22 @@ else
   steps="pnpm lint && pnpm typecheck && $test_cmd"
 fi
 
+live_env=""
+if [ "$live" = "1" ]; then
+  live_env="export OMNIS_LINUX_LIVE=1 OMNIS_NATIVE_HELPER=/repo/.linux-helper/omnis-native-helper"
+fi
+
 cat >"$copy/.linux-test-inner.sh" <<INNER
 set -euo pipefail
 cd /repo
+$live_env
 pnpm install --frozen-lockfile
 $steps
 INNER
 
 # The named volume caches the pnpm store between runs; it holds downloaded packages only.
 # /tmp is a tmpfs, as on a CI runner: sqlite-heavy tests are an order of magnitude slower on the VM's overlay disk.
-docker run --rm \
+docker run --rm --init \
   --tmpfs /tmp:rw,exec,mode=1777 \
   --volume "$copy:/repo" \
   --volume omnis-linux-test-pnpm-store:/home/omnis/.local/share/pnpm \

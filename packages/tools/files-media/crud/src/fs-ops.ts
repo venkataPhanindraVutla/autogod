@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { chmod, copyFile, cp, lstat, rename, rm } from 'node:fs/promises'
 import path from 'node:path'
 import { createId } from '@omnis/shared'
+import { currentPlatform } from '@omnis/shared/platform'
 
 const UF_HIDDEN = 0x8000
 
@@ -45,20 +46,49 @@ function exec(command: string, args: readonly string[], signal: AbortSignal | un
 }
 
 export async function readHidden(file: string, signal: AbortSignal | undefined): Promise<boolean | null> {
-  if (process.platform !== 'darwin') return null
+  const os = currentPlatform().os
+  if (os === 'linux') return path.basename(file).startsWith('.')
+  if (os !== 'darwin') return null
   const stdout = await exec('stat', ['-f', '%f', file], signal)
   const flags = Number.parseInt(stdout.trim(), 10)
   if (!Number.isFinite(flags)) return null
   return (flags & UF_HIDDEN) !== 0
 }
 
-export async function writeHidden(file: string, hidden: boolean, signal: AbortSignal | undefined): Promise<void> {
-  if (process.platform !== 'darwin') {
+/**
+ * Sets the hidden flag and returns the path the file has afterwards. macOS flips `UF_HIDDEN` in
+ * place. Linux has no flag: hidden means a leading dot, so the file is renamed, and refuses to
+ * replace a file that already has the target name.
+ */
+export async function writeHidden(file: string, hidden: boolean, signal: AbortSignal | undefined): Promise<string> {
+  const os = currentPlatform().os
+  if (os === 'linux') {
+    const base = path.basename(file)
+    if (base.startsWith('.') === hidden) return file
+    const target = path.join(path.dirname(file), hidden ? `.${base}` : base.slice(1))
+    if (path.basename(target) === '') {
+      const error = new Error('hidden flag cannot name this file')
+      ;(error as { code?: string }).code = 'ENOTSUP'
+      throw error
+    }
+    try {
+      await lstat(target)
+      const error = new Error('a file with the target name exists')
+      ;(error as { code?: string }).code = 'EEXIST'
+      throw error
+    } catch (error) {
+      if (!isMissing(error)) throw error
+    }
+    await rename(file, target)
+    return target
+  }
+  if (os !== 'darwin') {
     const error = new Error('hidden flag is not available on this system')
     ;(error as { code?: string }).code = 'ENOTSUP'
     throw error
   }
   await exec('chflags', [hidden ? 'hidden' : 'nohidden', file], signal)
+  return file
 }
 
 /**

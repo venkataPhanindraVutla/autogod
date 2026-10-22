@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { access } from 'node:fs/promises'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 export interface SofficeRequest {
   inputPath: string
@@ -63,13 +64,18 @@ function execute(binary: string, args: string[], request: SofficeRequest): Promi
   })
 }
 
+/** `-env:UserInstallation=` takes a file URL; `pathToFileURL` builds a correct one on every OS (spaces, drive letters). */
+export function userInstallationArg(profile: string): string {
+  return `-env:UserInstallation=${pathToFileURL(profile).href}`
+}
+
 export function createSofficeExecutor(): SofficeExecutor {
   return {
     async run(request) {
       // A throwaway profile keeps the run from touching or locking the user's LibreOffice profile.
       const profile = path.join(path.dirname(request.outDir), 'lo-profile')
       const args = [
-        `-env:UserInstallation=file://${profile}`,
+        userInstallationArg(profile),
         '--headless',
         '--norestore',
         '--convert-to',

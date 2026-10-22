@@ -4,6 +4,8 @@ import { defineMediaTool, withUntrusted } from './common.js'
 import type { Logger, ToolContext, ToolResult } from './common.js'
 import { createSpawnExecutor } from './executor.js'
 import type { CommandExecutor } from './executor.js'
+import { currentPlatform } from '../../../../shared/src/platform/index.js'
+import type { PlatformOs } from '../../../../shared/src/platform/index.js'
 import { PlayerControlArgsSchema, PlayerStateArgsSchema } from './schema.js'
 import type { Player, PlayerControlArgs } from './schema.js'
 
@@ -73,6 +75,8 @@ export interface PlayerState {
 
 export interface PlayerDeps {
   executor?: CommandExecutor
+  /** Test seam: which OS's backend to use. Default: the running one. */
+  os?: PlatformOs
   logger?: Logger
   /** Pause between read-back attempts; tests pass a no-op. */
   sleep?: (ms: number) => Promise<void>
@@ -81,7 +85,61 @@ export interface PlayerDeps {
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
-async function drive(
+type Drive = (player: Player, verb: string, amount: string, ctx: ToolContext) => Promise<PlayerState>
+
+/**
+ * macOS drives Music and Spotify through AppleScript. Linux speaks MPRIS through `playerctl`:
+ * `spotify` addresses that player by name, `music` means whichever MPRIS player is active (there is
+ * no Apple Music). Windows has no backend yet (T-401).
+ */
+function driverFor(executor: CommandExecutor, os: PlatformOs): Drive {
+  if (os === 'darwin') return (player, verb, amount, ctx) => driveAppleScript(executor, player, verb, amount, ctx)
+  if (os === 'linux') return (player, verb, amount, ctx) => driveMpris(executor, player, verb, amount, ctx)
+  return async () => {
+    throw new OmnisError('E_UNSUPPORTED', 'media player control is not available on Windows yet')
+  }
+}
+
+const FIELD = '\u001f'
+const MPRIS_FORMAT = ['status', 'position', 'volume', 'title', 'artist', 'mpris:length'].map((name) => `{{${name}}}`).join(FIELD)
+
+function mprisFailure(player: Player, stderr: string): OmnisError {
+  if (/no players? found|no player could handle/i.test(stderr)) {
+    return new OmnisError('E_UNSUPPORTED', `${player === 'spotify' ? 'Spotify' : 'no MPRIS media player'} is not running and is not launched automatically`)
+  }
+  return new OmnisError('E_UNSUPPORTED', 'the media player did not accept the command')
+}
+
+async function driveMpris(executor: CommandExecutor, player: Player, verb: string, amount: string, ctx: ToolContext): Promise<PlayerState> {
+  const target = player === 'spotify' ? ['-p', 'spotify'] : []
+  if (verb !== 'state') {
+    const command = verb === 'seek' ? ['position', amount] : verb === 'volume' ? ['volume', String(Number(amount) / 100)] : [verb]
+    const sent = await executor.run({ command: 'playerctl', args: [...target, ...command], signal: ctx.signal, timeoutMs: 10_000 })
+    if (sent.status !== 0) throw mprisFailure(player, sent.stderr)
+  }
+  const run = await executor.run({
+    command: 'playerctl',
+    args: [...target, 'metadata', '--format', MPRIS_FORMAT],
+    signal: ctx.signal,
+    timeoutMs: 10_000,
+  })
+  if (run.status !== 0) throw mprisFailure(player, run.stderr)
+  const [status = '', position = '', volume = '', name = '', artist = '', length = ''] = run.stdout.replace(/\r?\n$/, '').split(FIELD)
+  const lower = status.toLowerCase()
+  const state = lower === 'playing' ? 'playing' : lower === 'paused' ? 'paused' : lower === 'stopped' ? 'stopped' : 'unknown'
+  if (state === 'unknown') throw new OmnisError('E_UNSUPPORTED', 'the media player returned a state that was not understood')
+  const micros = (text: string): number | null => (/^\d+$/.test(text) ? Math.round(Number(text) / 1_000_000) : null)
+  const fraction = Number(volume)
+  return {
+    player,
+    state,
+    position_seconds: micros(position),
+    volume: volume !== '' && Number.isFinite(fraction) ? Math.round(fraction * 100) : null,
+    track: name === '' ? null : { name, artist, duration_seconds: micros(length) },
+  }
+}
+
+async function driveAppleScript(
   executor: CommandExecutor,
   player: Player,
   verb: string,
@@ -128,9 +186,10 @@ function parseState(player: Player, output: string): PlayerState {
 
 export function createPlayerStateTool(deps: PlayerDeps = {}) {
   const executor = deps.executor ?? createSpawnExecutor()
+  const drive = driverFor(executor, deps.os ?? currentPlatform().os)
   return defineMediaTool({
     id: 'media.player.state',
-    description: 'Read the transport state of Music or Spotify: playing, position, volume and current track. A player that is not running is E_UNSUPPORTED.',
+    description: 'Read the transport state of Music or Spotify (macOS) or an MPRIS player through playerctl (Linux): playing, position, volume and current track. A player that is not running is E_UNSUPPORTED.',
     tier: 0,
     rungs: ['T2'],
     mutating: false,
@@ -138,7 +197,7 @@ export function createPlayerStateTool(deps: PlayerDeps = {}) {
     schema: PlayerStateArgsSchema,
     logger: deps.logger,
     async run(args, ctx) {
-      const state = await drive(executor, args.player, 'state', '0', ctx)
+      const state = await drive(args.player, 'state', '0', ctx)
       return withUntrusted(
         appliedResult({ dryRun: ctx.dryRun, before: state, after: state, undo: null, reason: 'a read changes nothing' }),
       )
@@ -149,6 +208,7 @@ export function createPlayerStateTool(deps: PlayerDeps = {}) {
 export function createPlayerControlTool(deps: PlayerDeps = {}) {
   const executor = deps.executor ?? createSpawnExecutor()
   const sleep = deps.sleep ?? wait
+  const drive = driverFor(executor, deps.os ?? currentPlatform().os)
   const attempts = deps.readBackAttempts ?? 4
   return defineMediaTool({
     id: 'media.player.control',
@@ -160,7 +220,7 @@ export function createPlayerControlTool(deps: PlayerDeps = {}) {
     schema: PlayerControlArgsSchema,
     logger: deps.logger,
     async run(args, ctx): Promise<ToolResult> {
-      const before = await drive(executor, args.player, 'state', '0', ctx)
+      const before = await drive(args.player, 'state', '0', ctx)
       if (ctx.dryRun) {
         return withUntrusted(
           appliedResult({
@@ -174,10 +234,10 @@ export function createPlayerControlTool(deps: PlayerDeps = {}) {
       }
       const verb = args.action
       const amount = args.action === 'seek' ? String(Math.round(args.position_seconds)) : args.action === 'volume' ? String(args.volume) : '0'
-      let after = await drive(executor, args.player, verb, amount, ctx)
+      let after = await drive(args.player, verb, amount, ctx)
       for (let attempt = 1; !confirmed(args, before, after) && attempt < attempts; attempt += 1) {
         await sleep(250)
-        after = await drive(executor, args.player, 'state', '0', ctx)
+        after = await drive(args.player, 'state', '0', ctx)
       }
       if (!confirmed(args, before, after)) {
         return withUntrusted(

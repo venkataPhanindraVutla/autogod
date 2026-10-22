@@ -4,12 +4,12 @@
 
 | Capability | Tier | Rungs | Engine |
 |---|---|---|---|
-| `media.player.state` | 0 | T2 | `osascript` (Music, Spotify) |
+| `media.player.state` | 0 | T2 | `osascript` (Music, Spotify); Linux: MPRIS through `playerctl` (`spotify` by name, `music` means the active player) |
 | `media.player.control` | 1 | T2 | `osascript`: play, pause, next, previous, seek, volume; state read back |
-| `media.image.edit` | 1 | T0 | `sips`: crop, rotate, resize, flip, grayscale |
+| `media.image.edit` | 1 | T0 | `sharp` (libvips, every OS; it replaced `sips`): crop, rotate, resize, flip, grayscale. png, jpeg, tiff and gif; bmp is `E_UNSUPPORTED` |
 | `media.image.remove_background` | 1 | T0 | macOS helper `vision.background.remove` (Vision foreground mask, macOS 14+) |
-| `media.screen.capture` | 1 | T0 | `screencapture` (full, window, region; file or clipboard) |
-| `media.screen.record` | 2 | T0 | `screencapture -v -V` (start, stop; 300 s cap) |
+| `media.screen.capture` | 1 | T0 | `screencapture` (full, window, region; file or clipboard). Linux: `E_UNSUPPORTED` until the helper has the xdg-desktop-portal Screenshot method |
+| `media.screen.record` | 2 | T0 | `screencapture -v -V` (start, stop; 300 s cap). Linux: `E_UNSUPPORTED` |
 
 **Server entry.** The tools are part of the existing `files-media` server (`../server.ts`), not a separate `media` entry: they share its granted roots, and the only extra need is the helper binary, declared as `optionalEnv: OMNIS_MACOS_HELPER` on that entry. Without the helper, background removal, capture and recording answer E_UNSUPPORTED with the reason, and the rest of files-media is unaffected.
 
@@ -26,7 +26,7 @@
 **Limits (documented, not faked).**
 - System audio is not recorded: `screencapture` cannot, and ScreenCaptureKit would be a separate helper capability. Asking for it is E_UNSUPPORTED.
 - Playback speed is not scriptable in Music or Spotify, so UC-MED-002 covers seek and volume. Browser media is out of scope here.
-- Filters: grayscale only, because `sips` has no others. Output formats: png, jpeg, tiff, bmp, gif.
+- Filters: grayscale only. Output formats: png, jpeg, tiff, gif (libvips has no BMP codec in the prebuilt `sharp`).
 - Background removal needs macOS 14 or later, and an image with a clear subject. There is no network fallback.
 - `media.screen.record` is tier 2 and does not declare `media_capture_on`: nothing is broadcast (ADR-0007). One recording runs at a time and is held in the server process, so a recording does not survive a server restart (the movie file stays, and its undo handle deletes it).
 

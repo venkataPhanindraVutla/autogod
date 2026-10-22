@@ -3,7 +3,7 @@ import { existsSync, statSync } from 'node:fs'
 import type { Readable } from 'node:stream'
 import { ToolResultSchema, type ToolResult } from '@omnis/capability-spec'
 import { createLogger, defineTool, type Logger } from '@omnis/shared'
-import { helperBinary, killTree } from '@omnis/shared/platform'
+import { currentPlatform, helperBinary, killTree, type PlatformOs } from '@omnis/shared/platform'
 import { ShellArgsSchema, shellCapability, type ShellArgs } from './capability.js'
 import { assessCommand } from './decide.js'
 
@@ -95,6 +95,26 @@ export interface ShellCall {
   helper?: string
   /** Test seam: the python fallback. Defaults to /usr/bin/python3. */
   python?: string
+  /** Test seam: the OS to behave as. Defaults to the running one. */
+  os?: PlatformOs
+  /** Test seam: the shell binary. Defaults to /bin/zsh on macOS and bash on Linux. */
+  shell?: string
+}
+
+/**
+ * The shell and its flags per OS. macOS runs `zsh -f` (no rc files). Linux runs bash with no
+ * profile and no rc, so the parsed bash policy is what executes (ADR-0010 §6). Windows waits for T-401.
+ */
+function shellFor(os: PlatformOs, override: string | undefined): { path: string; argv(command: string): string[] } | null {
+  if (os === 'darwin') return { path: override ?? ZSH, argv: (command) => ['-f', '-c', command] }
+  if (os === 'linux') {
+    const found = override ?? ['/bin/bash', '/usr/bin/bash'].find((candidate) => existsSync(candidate)) ?? '/bin/bash'
+    // Linux ends a session leader's background jobs with SIGHUP when it exits, which macOS does not
+    // (the drain-grace contract keeps a backgrounded child alive). Ignoring SIGHUP is inherited by
+    // those jobs, as `nohup` does, without redirecting their output. `eval` runs the parsed command as is.
+    return { path: found, argv: (command) => ['--noprofile', '--norc', '-c', 'trap "" HUP; eval "$1"', 'bash', command] }
+  }
+  return null
 }
 
 interface Cached {
@@ -239,22 +259,31 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
     return finish(rejected('the call was aborted', false, before), true)
   }
 
-  if (process.platform !== 'darwin') {
-    return finish(rejected('the dev shell PTY executor supports macOS in this build', false, before, 'E_UNSUPPORTED'), true)
+  const os = call.os ?? currentPlatform().os
+  const shell = shellFor(os, call.shell)
+  if (!shell) {
+    return finish(
+      rejected('the dev shell is not available on Windows in this build: it needs Git Bash through ConPTY', false, before, 'E_UNSUPPORTED'),
+      true,
+    )
   }
-  if (!existsSync(ZSH)) {
-    return finish(rejected('/bin/zsh is not available', false, before, 'E_UNSUPPORTED'), true)
+  if (!existsSync(shell.path)) {
+    return finish(rejected(`${shell.path} is not available`, false, before, 'E_UNSUPPORTED'), true)
   }
-  // The signed Omnis helper provides the PTY; python is only a fallback for when it is not configured.
+  // The Omnis helper provides the PTY. Only macOS has a python fallback for when it is not configured.
   const helperPath = call.helper ?? helperBinary()
   const pythonPath = call.python ?? PYTHON
   const useHelper = Boolean(helperPath) && existsSync(helperPath as string)
-  if (!useHelper && !existsSync(pythonPath)) {
+  if (!useHelper && (os !== 'darwin' || !existsSync(pythonPath))) {
     return finish(
       rejected(
-        helperPath
-          ? `the PTY helper ${helperPath} does not exist and /usr/bin/python3 is not available; reinstall Omnis or install the Xcode Command Line Tools (xcode-select --install)`
-          : 'no PTY bridge is available: set OMNIS_NATIVE_HELPER (or the alias OMNIS_MACOS_HELPER) to the Omnis native helper binary, or install the Xcode Command Line Tools (xcode-select --install) for /usr/bin/python3',
+        os === 'linux'
+          ? helperPath
+            ? `the PTY helper ${helperPath} does not exist: reinstall Omnis`
+            : 'no PTY bridge is available: set OMNIS_NATIVE_HELPER to the Omnis native helper binary'
+          : helperPath
+            ? `the PTY helper ${helperPath} does not exist and /usr/bin/python3 is not available; reinstall Omnis or install the Xcode Command Line Tools (xcode-select --install)`
+            : 'no PTY bridge is available: set OMNIS_NATIVE_HELPER (or the alias OMNIS_MACOS_HELPER) to the Omnis native helper binary, or install the Xcode Command Line Tools (xcode-select --install) for /usr/bin/python3',
         false,
         before,
         'E_UNSUPPORTED',
@@ -273,7 +302,7 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
   }
 
   const [bridge, bridgeArgs] = useHelper
-    ? [helperPath as string, ['--pty', '--', ZSH, '-f', '-c', args.command]]
+    ? [helperPath as string, ['--pty', '--', shell.path, ...shell.argv(args.command)]]
     : [pythonPath, ['-c', PTY_BRIDGE, args.command]]
   const child = spawn(bridge, bridgeArgs, {
     cwd: args.cwd,

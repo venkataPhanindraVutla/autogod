@@ -1,6 +1,7 @@
 import { chmod, readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ToolContext, ToolResultBody } from '@omnis/shared'
+import { currentPlatform, type PlatformOs } from '@omnis/shared/platform'
 import type { EnvArgs } from './schema.js'
 import { confirmTier, place } from './gate.js'
 import { handleId, openJournal, readSnapshot, restoreSnapshot, writeSnapshot, type JournalEntry } from './journal.js'
@@ -11,7 +12,16 @@ const BEGIN = '# >>> omnis env >>>'
 const END = '# <<< omnis env <<<'
 const PROFILES = new Set(['.zshrc', '.bashrc', '.bash_profile', '.zprofile', '.profile', '.zshenv', '.bash_login'])
 const LITERAL = /^[A-Za-z0-9_./:+-]+$/
-const PATH_ENTRY = /^\/(?:[A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)*)(?:\/[A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)*)*$/
+const SEGMENT = '[A-Za-z0-9_+-]+(?:\\.[A-Za-z0-9_+-]+)*'
+/** What bash and zsh read in a profile: an absolute path with `/` separators on every OS (Git Bash too: `/c/tools`). */
+const PATH_ENTRY = new RegExp(`^/${SEGMENT}(?:/${SEGMENT})*$`)
+/** Windows profiles may also name a drive directly, with forward slashes: `C:/tools/bin`. */
+const WINDOWS_DRIVE_ENTRY = new RegExp(`^[A-Za-z]:/${SEGMENT}(?:/${SEGMENT})*$`)
+
+/** The profile is a bash or zsh file, so the separator is `/` everywhere; Windows adds the drive-letter spelling. */
+export function isPathEntry(value: string, os: PlatformOs = currentPlatform().os): boolean {
+  return PATH_ENTRY.test(value) || (os === 'win32' && WINDOWS_DRIVE_ENTRY.test(value))
+}
 const MAX_BYTES = 1_048_576
 
 type Binding =
@@ -43,7 +53,7 @@ function parseLine(line: string): Binding | null {
   const suffix = `:\$${key}`
   if (!body.endsWith(suffix)) return null
   const entries = body.slice(0, -suffix.length).split(':')
-  if (entries.length === 0 || entries.some((entry) => !PATH_ENTRY.test(entry))) return null
+  if (entries.length === 0 || entries.some((entry) => !isPathEntry(entry))) return null
   return { key, kind: 'path', entries }
 }
 
@@ -142,7 +152,7 @@ function edit(bindings: readonly Binding[], args: EnvArgs, dryRun: boolean): Bin
     return next
   }
   if (!pathKey(args.key)) return failed(dryRun, 'E_UNSUPPORTED', 'append is only supported for PATH variables')
-  if (!PATH_ENTRY.test(args.value)) return failed(dryRun, 'E_DENIED', 'the value is not a single absolute path')
+  if (!isPathEntry(args.value)) return failed(dryRun, 'E_DENIED', 'the value is not a single absolute path')
   const current = index >= 0 ? next[index] : undefined
   if (current?.kind === 'literal') return failed(dryRun, 'E_DENIED', 'PATH is a literal in the managed block')
   if (current?.kind === 'path' && current.entries.includes(args.value)) return 'unchanged'

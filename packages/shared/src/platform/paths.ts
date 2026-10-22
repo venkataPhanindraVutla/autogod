@@ -109,9 +109,19 @@ export function isKnownFolderToken(value: string): boolean {
   return KNOWN_TOKEN.test(value)
 }
 
-/** Resolves a manifest root: a `known:` token, `~`, `~/x`, or an absolute path (returned as is). */
-export function resolveRoot(value: string, info: PlatformInfo = currentPlatform(), deps: KnownFolderDeps = {}): string {
-  const token = KNOWN_TOKEN.exec(value)
-  if (token) return knownFolders(info, deps)[token[1] as KnownFolderName]
-  return expandHome(value, info)
+/** `data:browser`: a folder named under the per-user data directory (`dirs.ts` resolves it). */
+const DATA_TOKEN = /^data:([A-Za-z0-9][A-Za-z0-9._-]*)$/
+
+export function isDataToken(value: string): boolean {
+  return DATA_TOKEN.test(value)
+}
+
+/** The folder name of a `data:` token, or undefined. */
+export function dataTokenName(value: string): string | undefined {
+  return DATA_TOKEN.exec(value)?.[1]
+}
+
+/** The folder of a `known:` token, or undefined. */
+export function knownTokenName(value: string): KnownFolderName | undefined {
+  return KNOWN_TOKEN.exec(value)?.[1] as KnownFolderName | undefined
 }

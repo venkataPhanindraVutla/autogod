@@ -52,7 +52,7 @@ export async function executePermissions(args: PermissionArgs, ctx: ToolContext)
         undo_unavailable_reason: 'a permission query changes nothing',
       }
     }
-    if (args.hidden !== undefined && process.platform !== 'darwin') {
+    if (args.hidden !== undefined && before.hidden === null) {
       return failed(ctx.dryRun, 'E_UNSUPPORTED', 'the hidden flag is not available on this system')
     }
     const after: ModeSnapshot = {
@@ -63,8 +63,10 @@ export async function executePermissions(args: PermissionArgs, ctx: ToolContext)
     if (!args.journal_dir) return failed(false, 'E_DENIED', 'a journal directory is required')
     const journalDir = await resolveInside(args.roots, args.journal_dir, 'follow')
     if (args.mode !== undefined) await chmod(path.resolve(file), parseMode(args.mode))
-    if (args.hidden !== undefined) await writeHidden(file, args.hidden, ctx.signal)
-    const confirmed = await snapshot(file, ctx.signal)
+    // Linux hides by renaming, so the file may now live under another name: read back from there.
+    const current = args.hidden !== undefined ? await writeHidden(file, args.hidden, ctx.signal) : file
+    const confirmed: ModeSnapshot & { path?: string } = await snapshot(current, ctx.signal)
+    if (current !== file) confirmed.path = current
     if (confirmed.mode !== after.mode || (args.hidden !== undefined && confirmed.hidden !== args.hidden)) {
       return { ...failed(false, 'E_PARTIAL', 'the file system did not confirm the change', before), after: confirmed }
     }
@@ -73,7 +75,7 @@ export async function executePermissions(args: PermissionArgs, ctx: ToolContext)
       id: handle,
       kind: 'permissions',
       consumed: false,
-      items: [{ op: 'mode', path: file, mode: parseMode(before.mode), hidden: before.hidden }],
+      items: [{ op: 'mode', path: current, mode: parseMode(before.mode), hidden: before.hidden }],
     })
     return applied(before, confirmed, handle)
   } catch (error) {

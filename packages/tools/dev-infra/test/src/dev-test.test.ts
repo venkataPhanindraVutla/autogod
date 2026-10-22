@@ -27,12 +27,12 @@ import {
   type PortKillArgs,
   type TestRunArgs,
 } from './index.js'
-import { useHelperPty } from '../../shell/src/testing/helper-binary.js'
+import { PTY_TESTS, useHelperPty } from '../../shell/src/testing/helper-binary.js'
 
 // T-127: the PTY comes from the compiled helper, not /usr/bin/python3.
-// ADR-0010 §10: this suite compiles the Swift helper or drives the macOS-only dev shell, so it runs on macOS only.
+// ADR-0010 §10: the PTY helper is Swift on macOS and the Rust helper in the Linux live container (T-411).
 beforeAll(async () => {
-  if (process.platform !== 'darwin') return
+  if (!PTY_TESTS) return
   await useHelperPty()
 }, 240_000)
 
@@ -105,6 +105,7 @@ function killArgs(dir: string, over: Partial<PortKillArgs> = {}): PortKillArgs {
 function host(execute: PortHost['execute'], over: Partial<PortHost> = {}): PortHost {
   return {
     execute,
+    os: 'darwin',
     uid: 501,
     selfPid: 88888,
     signal() {
@@ -133,7 +134,7 @@ function scripted(lsof: string[], ps = TABLE): { execute: PortHost['execute']; c
   return { execute, commands }
 }
 
-describe.skipIf(process.platform !== 'darwin')('T-123 test parsers and ports', () => {
+describe('T-123 test parsers and ports', () => {
   it('capabilities keep the contract', () => {
     expect(testRunCapability.id).toBe('dev.test.run')
     expect(testRunCapability.tier).toBe(1)

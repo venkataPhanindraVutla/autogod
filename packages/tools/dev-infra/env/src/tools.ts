@@ -1,5 +1,6 @@
 import { defineCapability, type DefinedCapability } from '@omnis/capability-spec'
 import { defineTool, type ToolContext, type ToolDefinition, type ToolResultBody } from '@omnis/shared'
+import type { PlatformOs } from '@omnis/shared/platform'
 import type { z } from 'zod'
 import { commandRunner, type CommandRunner } from './invoke.js'
 import { withIdempotency } from './idempotency.js'
@@ -73,7 +74,7 @@ export interface EnvToolSet {
   tools: readonly ToolDefinition[]
 }
 
-export function toolsWith(runner: CommandRunner): EnvToolSet {
+export function toolsWith(runner: CommandRunner, os?: PlatformOs): EnvToolSet {
   const envSet = publish({
     id: 'dev.env.set',
     description: 'Read or edit environment variables inside a managed block of a zsh or bash profile. The rest of the file is left untouched and the previous bytes are journaled.',
@@ -97,10 +98,10 @@ export function toolsWith(runner: CommandRunner): EnvToolSet {
   })
   const sys = publish({
     id: 'dev.sys.install',
-    description: 'Query or install Homebrew formulas. A curl-pipe-to-shell installer is tier 3 and does not run without confirmation.',
+    description: 'Query or install system packages: Homebrew formulas on macOS; apt-get or dnf through pkexec on Linux (tier 3, root). A curl-pipe-to-shell installer is tier 3 and does not run without confirmation.',
     tier: 2,
     args: SysArgsSchema,
-    execute: (args: SysArgs, ctx) => executeSys(args, ctx, runner),
+    execute: (args: SysArgs, ctx) => executeSys(args, ctx, runner, os),
   })
   return {
     envSet: envSet.tool,

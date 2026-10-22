@@ -1,10 +1,13 @@
 # Linux test image for ADR-0010 (T-403). Build context is this directory only; the repo is mounted at run time.
 # The suite expects: git (worktree and clone tests), ripgrep (file search), python3 (PTY fallback and fixtures),
 # zip/unzip (archive tests), and a C toolchain is NOT needed (no native add-ons are compiled).
+# T-411 adds the Linux tool backends the live suite drives for real: plocate and fd (file search), bsdtar
+# (archives), poppler (PDF text), xdg-open (meeting links) and LibreOffice Calc (`soffice`, recalculation).
 FROM node:22-bookworm
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ripgrep git python3 zip unzip ca-certificates procps \
+      plocate fd-find libarchive-tools poppler-utils xdg-utils libreoffice-calc \
  && rm -rf /var/lib/apt/lists/*
 
 # Same pnpm as the repo's packageManager field.

@@ -6,12 +6,12 @@ import { ESCALATION_TRIGGERS, ToolResultSchema } from '@omnis/capability-spec'
 import { createId, createLogger } from '@omnis/shared'
 import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { assessCommand, executeShell, parseBash, shellCapability, shellTool, type ShellArgs, type ShellCall } from './index.js'
-import { useHelperPty } from './testing/helper-binary.js'
+import { PTY_TESTS, useHelperPty } from './testing/helper-binary.js'
 
 // T-127: the PTY comes from the compiled helper, not /usr/bin/python3.
 // ADR-0010 §10: this suite compiles the Swift helper or drives the macOS-only dev shell, so it runs on macOS only.
 beforeAll(async () => {
-  if (process.platform !== 'darwin') return
+  if (!PTY_TESTS) return
   await useHelperPty()
 }, 240_000)
 
@@ -91,7 +91,7 @@ afterEach(() => {
   }
 })
 
-describe.skipIf(process.platform !== 'darwin')('T-120 dev shell', () => {
+describe.skipIf(!PTY_TESTS)('T-120 dev shell', () => {
   it('dev.shell.run keeps the capability contract', () => {
     expect(shellCapability.id).toBe('dev.shell.run')
     expect(shellCapability.tier).toBe(2)
@@ -285,8 +285,12 @@ describe.skipIf(process.platform !== 'darwin')('T-120 dev shell', () => {
     const result = await executeShell(args(dir, 'echo hi'), call({ helper: '', python: path.join(dir, 'no-python') }))
     expect(result.ok).toBe(false)
     expect(result.error?.code).toBe('E_UNSUPPORTED')
-    expect(result.error?.explanation).toContain('OMNIS_MACOS_HELPER')
-    expect(result.error?.explanation).toContain('xcode-select --install')
+    expect(result.error?.explanation).toContain('OMNIS_NATIVE_HELPER')
+    // Only macOS has the python fallback and the Xcode hint; Linux needs the helper.
+    if (process.platform === 'darwin') {
+      expect(result.error?.explanation).toContain('OMNIS_MACOS_HELPER')
+      expect(result.error?.explanation).toContain('xcode-select --install')
+    }
   })
 
   it('T-127 a missing helper path with no python is E_UNSUPPORTED naming the path', async () => {
