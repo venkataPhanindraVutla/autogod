@@ -37,7 +37,8 @@ const owned = Object.fromEntries(
 )
 
 const called: Record<string, string[]> = {
-  audio: [...literals(path.join(groupsDir, 'audio.ts'), TS_METHOD)],
+  // `audio.apps.*` is the Linux and Windows per-app volume (T-405); the Swift helper has no such methods.
+  audio: [...literals(path.join(groupsDir, 'audio.ts'), TS_METHOD)].filter((method) => !method.startsWith('audio.apps.')),
   display: [...DISPLAY_HELPER_METHODS],
   power: [...POWER_HELPER_METHODS],
   connectivity: Object.values(CONNECTIVITY_HELPER_METHODS),

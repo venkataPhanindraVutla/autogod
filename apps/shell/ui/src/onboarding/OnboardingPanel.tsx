@@ -121,14 +121,17 @@ export function Folders({ flow }: { flow: OnboardingFlow }) {
 /** Also the Permissions section of Settings (T-504). */
 export function Overview({ permissions }: { permissions: PermissionsController }) {
   const { status, statusError } = useStore(permissions.store)
+  // A permission this system has no equivalent for gets no row: there is nothing to grant.
+  const shown = PERMISSION_NAMES.filter((name) => status?.[name] !== 'not_applicable')
   return (
     <div data-step-body="permissions" className="flex flex-col gap-2 text-sm">
       <p className="text-muted-foreground">
-        This is only a status check. Omnis asks macOS for each permission the first time a feature needs it, and explains why then.
+        This is only a status check. Omnis asks the system for each permission the first time a feature needs it, and explains why then.
       </p>
       {statusError ? <p data-probe-error>{statusError}</p> : null}
+      {status && shown.length === 0 ? <p data-none-needed>No permissions are needed on this system.</p> : null}
       <ul role="list" className="flex flex-col gap-1">
-        {PERMISSION_NAMES.map((name) => (
+        {shown.map((name) => (
           <li key={name} data-permission={name} data-state={status?.[name] ?? 'unknown'} className="flex items-center justify-between gap-2 rounded-lg bg-muted px-3 py-2">
             <span>
               {PERMISSION_INFO[name].label}

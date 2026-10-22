@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { currentPlatform, type PlatformOs } from '@omnis/shared/platform'
 import type { HelperSession, HelperToolResult } from '../bridge.js'
 import { liveHelperSession } from '../helper-session.js'
 import type { NativeOsServer, NativeOsTool } from '../registry.js'
@@ -34,9 +35,11 @@ interface Logger {
  */
 const TRANSITION_TIER = 3 as const
 
-const LIVE_ACTIONS = ['sleep', 'restart', 'shutdown'] as const
+const LIVE_ACTIONS = ['sleep', 'restart', 'shutdown', 'hibernate'] as const
 type LiveAction = (typeof LIVE_ACTIONS)[number]
-type ProfileName = 'low_power' | 'balanced'
+type ProfileName = 'low_power' | 'balanced' | 'high_performance'
+
+const OS_NAMES: Record<PlatformOs, string> = { darwin: 'macOS', linux: 'Linux', win32: 'Windows' }
 
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/
 
@@ -121,11 +124,13 @@ export const resourcesCapability = {
 export const POWER_HELPER_METHODS = ['power.transition', 'power.profile', 'power.battery', 'power.resources'] as const
 
 const SAFE_NAME = /^[A-Za-z0-9._-]{1,32}$/
-const PROFILE_UNDO = /^power\.profile:(low_power|balanced)$/
+const PROFILE_UNDO = /^power\.profile:(low_power|balanced|high_performance)$/
 
 export interface PowerReading {
-  profile: ProfileName
+  /** Null when the system reports no profile (a desktop without a power-profile service). */
+  profile: ProfileName | null
   privileged: boolean
+  /** Null when the system has no battery (a desktop): the resources reading is still valid. */
   battery: {
     percent: number
     source: 'ac' | 'battery'
@@ -133,7 +138,9 @@ export interface PowerReading {
     minutes_remaining: number | null
     health: 'normal' | 'service' | 'unknown'
     cycles: number | null
-  }
+  } | null
+  /** Why `battery` or `profile` is null, as the helper said it. */
+  unavailable?: { battery?: string; profile?: string }
   consumers: readonly { name: string; watts: number }[]
   cpu_percent: number
   per_core: readonly number[]
@@ -148,7 +155,7 @@ export interface PowerReading {
   raw?: string
 }
 
-type HostResult<T> = { ok: true; value: T } | { ok: false; code: ErrorCode }
+type HostResult<T> = { ok: true; value: T } | { ok: false; code: ErrorCode; reason?: string }
 
 /**
  * Seam for tests and the helper. `applyTransition` and `setProfile` return ok
@@ -163,6 +170,8 @@ export interface PowerHost {
 
 export interface PowerDeps {
   host?: PowerHost
+  /** The OS the tools describe; defaults to this machine. Tests inject one. */
+  os?: PlatformOs
   now?: () => number
   logger?: Logger
 }
@@ -176,13 +185,13 @@ export type CommandRunner = (argv: readonly string[]) => Promise<CommandResult>
 
 const OUTPUT_CAP = 200_000
 
-export function transitionCommand(action: LiveAction): readonly string[] {
+export function transitionCommand(action: Exclude<LiveAction, 'hibernate'>): readonly string[] {
   if (action === 'sleep') return ['/usr/bin/pmset', 'sleepnow']
   if (action === 'restart') return ['/sbin/shutdown', '-r', 'now']
   return ['/sbin/shutdown', '-h', 'now']
 }
 
-export function profileCommand(profile: ProfileName): readonly string[] {
+export function profileCommand(profile: Exclude<ProfileName, 'high_performance'>): readonly string[] {
   return ['/usr/bin/pmset', '-a', 'lowpowermode', profile === 'low_power' ? '1' : '0']
 }
 
@@ -329,11 +338,13 @@ export function createLiveHost(run: CommandRunner = spawnCommand): PowerHost {
       }
     },
     async setProfile(profile) {
+      if (profile === 'high_performance') return { ok: false, code: 'E_UNSUPPORTED' }
       const result = await run(profileCommand(profile))
       if (result.status !== 0) return { ok: false, code: commandFailure(result.status) }
       return { ok: true, value: true }
     },
     async applyTransition(action) {
+      if (action === 'hibernate') return { ok: false, code: 'E_UNSUPPORTED' }
       const result = await run(transitionCommand(action))
       if (result.status !== 0) return { ok: false, code: commandFailure(result.status) }
       return { ok: true, value: true }
@@ -341,12 +352,21 @@ export function createLiveHost(run: CommandRunner = spawnCommand): PowerHost {
   }
 }
 
+function noLocalHost(os: PlatformOs): PowerHost {
+  const result = { ok: false, code: 'E_UNSUPPORTED', reason: `no native helper is configured on ${OS_NAMES[os]}` } as const
+  return {
+    read: async () => result,
+    setProfile: async () => result,
+    applyTransition: async () => result,
+  }
+}
+
 /**
- * Follows `OMNIS_MACOS_HELPER` on every call: set routes through the live helper session,
- * unset keeps the local command host that existed before T-106.
+ * Follows `OMNIS_NATIVE_HELPER` on every call: set routes through the live helper session. Unset
+ * keeps the local `pmset` host on macOS only; elsewhere there is nothing local to fall back to.
  */
-export function defaultPowerHost(run: CommandRunner = spawnCommand): PowerHost {
-  const local = createLiveHost(run)
+export function defaultPowerHost(run: CommandRunner = spawnCommand, os: PlatformOs = currentPlatform().os): PowerHost {
+  const local = os === 'darwin' ? createLiveHost(run) : noLocalHost(os)
   let bound: { session: HelperSession; host: PowerHost } | undefined
   function current(): PowerHost {
     const session = liveHelperSession()
@@ -376,7 +396,12 @@ async function powerCall(
   } catch {
     return { ok: false, code: 'E_UNSUPPORTED' }
   }
-  if (!result.ok) return { ok: false, code: result.error?.code ?? 'E_UNSUPPORTED' }
+  if (!result.ok) {
+    const explanation = result.error?.explanation
+    const reason = typeof explanation === 'string' && explanation.length > 0 && explanation.length <= 200 ? explanation : undefined
+    const code = result.error?.code ?? 'E_UNSUPPORTED'
+    return reason ? { ok: false, code, reason } : { ok: false, code }
+  }
   return { ok: true, value: result }
 }
 
@@ -391,13 +416,28 @@ export function createHelperPowerHost(session: HelperSession): PowerHost {
         privileged = false
         battery = await powerCall(session, 'power.battery', {}, true)
       }
-      if (!battery.ok) return battery
+      // A desktop has no battery and may have no profile service: that is a reading with those parts
+      // absent, not a failed read. Any other failure still fails the read.
+      const unavailable: { battery?: string; profile?: string } = {}
+      if (!battery.ok) {
+        if (battery.code !== 'E_UNSUPPORTED') return battery
+        unavailable.battery = battery.reason ?? 'this system has no battery'
+      }
       const resources = await powerCall(session, 'power.resources', {}, true)
       if (!resources.ok) return resources
       const profile = await powerCall(session, 'power.profile', {}, true)
-      if (!profile.ok) return profile
-      const reading = readingFromHelper(battery.value.after, resources.value.after, profile.value.after, privileged)
+      if (!profile.ok) {
+        if (profile.code !== 'E_UNSUPPORTED') return profile
+        unavailable.profile = profile.reason ?? 'this system reports no power profile'
+      }
+      const reading = readingFromHelper(
+        battery.ok ? battery.value.after : null,
+        resources.value.after,
+        profile.ok ? profile.value.after : null,
+        privileged,
+      )
       if (!reading) return { ok: false, code: 'E_UNSUPPORTED' }
+      if (unavailable.battery !== undefined || unavailable.profile !== undefined) reading.unavailable = unavailable
       return { ok: true, value: reading }
     },
     async setProfile(profile) {
@@ -418,19 +458,24 @@ export function createHelperPowerHost(session: HelperSession): PowerHost {
   }
 }
 
+/** `battery` and `profile` are null when the helper said the system has none. */
 function readingFromHelper(battery: unknown, resources: unknown, profile: unknown, privileged: boolean): PowerReading | undefined {
-  if (!isRecord(battery) || !isRecord(resources) || !isRecord(profile)) return undefined
+  if (!isRecord(resources)) return undefined
+  if (battery !== null && !isRecord(battery)) return undefined
+  if (profile !== null && !isRecord(profile)) return undefined
   const memory = resources.memory
   const disk = resources.disk
   if (!isRecord(memory) || !isRecord(disk)) return undefined
-  if (profile.profile !== 'low_power' && profile.profile !== 'balanced') return undefined
-  if (battery.source !== 'ac' && battery.source !== 'battery') return undefined
-  if (battery.health !== 'normal' && battery.health !== 'service' && battery.health !== 'unknown') return undefined
-  const numbers = [battery.percent, resources.cpu_percent, memory.used_bytes, memory.cached_bytes, memory.free_bytes, disk.read_bytes_per_sec, disk.write_bytes_per_sec]
+  if (profile !== null && profile.profile !== 'low_power' && profile.profile !== 'balanced' && profile.profile !== 'high_performance') return undefined
+  if (battery !== null) {
+    if (battery.source !== 'ac' && battery.source !== 'battery') return undefined
+    if (battery.health !== 'normal' && battery.health !== 'service' && battery.health !== 'unknown') return undefined
+    if (typeof battery.percent !== 'number' || typeof battery.charging !== 'boolean') return undefined
+    if (battery.minutes_remaining !== null && typeof battery.minutes_remaining !== 'number') return undefined
+    if (battery.cycles !== null && typeof battery.cycles !== 'number') return undefined
+  }
+  const numbers = [resources.cpu_percent, memory.used_bytes, memory.cached_bytes, memory.free_bytes, disk.read_bytes_per_sec, disk.write_bytes_per_sec]
   if (numbers.some((value) => typeof value !== 'number')) return undefined
-  if (typeof battery.charging !== 'boolean') return undefined
-  if (battery.minutes_remaining !== null && typeof battery.minutes_remaining !== 'number') return undefined
-  if (battery.cycles !== null && typeof battery.cycles !== 'number') return undefined
   if (resources.gpu_percent !== null && typeof resources.gpu_percent !== 'number') return undefined
   if (!Array.isArray(resources.per_core) || !resources.per_core.every((value) => typeof value === 'number')) return undefined
   if (!Array.isArray(resources.anomalies)) return undefined
@@ -442,7 +487,7 @@ function readingFromHelper(battery: unknown, resources: unknown, profile: unknow
     anomalies.push({ name: item.name, cpu_percent: item.cpu_percent, memory_bytes: item.memory_bytes })
   }
   const consumers: PowerReading['consumers'][number][] = []
-  if (privileged) {
+  if (privileged && battery !== null) {
     if (!Array.isArray(battery.consumers)) return undefined
     for (const item of battery.consumers) {
       if (!isRecord(item) || typeof item.name !== 'string' || typeof item.watts !== 'number') return undefined
@@ -450,16 +495,19 @@ function readingFromHelper(battery: unknown, resources: unknown, profile: unknow
     }
   }
   return {
-    profile: profile.profile,
+    profile: profile === null ? null : (profile.profile as ProfileName),
     privileged,
-    battery: {
-      percent: battery.percent as number,
-      source: battery.source,
-      charging: battery.charging,
-      minutes_remaining: battery.minutes_remaining as number | null,
-      health: battery.health,
-      cycles: battery.cycles as number | null,
-    },
+    battery:
+      battery === null
+        ? null
+        : {
+            percent: battery.percent as number,
+            source: battery.source as 'ac' | 'battery',
+            charging: battery.charging as boolean,
+            minutes_remaining: battery.minutes_remaining as number | null,
+            health: battery.health as 'normal' | 'service' | 'unknown',
+            cycles: battery.cycles as number | null,
+          },
     consumers,
     cpu_percent: resources.cpu_percent as number,
     per_core: resources.per_core as number[],
@@ -508,9 +556,11 @@ function badArgs(dryRun: boolean): ToolResultBody {
   return failed(dryRun, 'E_UNSUPPORTED', 'arguments do not match the schema')
 }
 
-function hostFailure(dryRun: boolean, code: ErrorCode): ToolResultBody {
+function hostFailure(dryRun: boolean, code: ErrorCode, reason?: string): ToolResultBody {
   const explanation =
-    code === 'E_DENIED'
+    code === 'E_UNSUPPORTED' && reason !== undefined
+      ? reason
+      : code === 'E_DENIED'
       ? 'permission was refused'
       : code === 'E_TIMEOUT'
         ? 'the deadline elapsed before the helper responded'
@@ -635,22 +685,24 @@ interface BatterySummary {
 }
 
 function summarizeBattery(reading: PowerReading, includeProcesses: boolean): BatterySummary | undefined {
-  const level = percent(reading.battery.percent)
+  const battery = reading.battery
+  if (battery === null) return undefined
+  const level = percent(battery.percent)
   const minutes =
-    reading.battery.minutes_remaining === null ? null : whole(reading.battery.minutes_remaining, 100_000)
-  const cycles = reading.battery.cycles === null ? null : whole(reading.battery.cycles, 100_000)
+    battery.minutes_remaining === null ? null : whole(battery.minutes_remaining, 100_000)
+  const cycles = battery.cycles === null ? null : whole(battery.cycles, 100_000)
   if (level === undefined || minutes === undefined || cycles === undefined) return undefined
-  if (reading.battery.source !== 'ac' && reading.battery.source !== 'battery') return undefined
-  if (reading.battery.health !== 'normal' && reading.battery.health !== 'service' && reading.battery.health !== 'unknown') {
+  if (battery.source !== 'ac' && battery.source !== 'battery') return undefined
+  if (battery.health !== 'normal' && battery.health !== 'service' && battery.health !== 'unknown') {
     return undefined
   }
-  if (typeof reading.battery.charging !== 'boolean') return undefined
+  if (typeof battery.charging !== 'boolean') return undefined
   const summary: BatterySummary = {
     percent: level,
-    source: reading.battery.source,
-    charging: reading.battery.charging,
+    source: battery.source,
+    charging: battery.charging,
     minutes_remaining: minutes,
-    health: reading.battery.health,
+    health: battery.health,
     cycles,
   }
   if (!includeProcesses) return summary
@@ -746,7 +798,8 @@ function bind(
 }
 
 export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
-  const host = deps?.host ?? defaultPowerHost()
+  const os = deps?.os ?? currentPlatform().os
+  const host = deps?.host ?? defaultPowerHost(spawnCommand, os)
   const now = deps?.now ?? Date.now
   const logger = deps?.logger ?? { info() {}, error() {} }
   const replay = new Map<string, ToolResultBody>()
@@ -767,7 +820,7 @@ export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
     if (ctx.signal?.aborted) return failed(dryRun, 'E_TIMEOUT', 'the deadline elapsed before the helper responded')
     const args = parseTransition(input)
     if (!args) return badArgs(dryRun)
-    if (args.action === 'hibernate') {
+    if (args.action === 'hibernate' && os === 'darwin') {
       logger.error('native.power.transition', { code: 'E_UNSUPPORTED' })
       return failed(dryRun, 'E_UNSUPPORTED', 'macOS has no separate hibernate transition')
     }
@@ -811,7 +864,7 @@ export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
     const applied = await host.applyTransition(action, force)
     if (!applied.ok) {
       logger.error('native.power.transition', { code: applied.code })
-      return hostFailure(dryRun, applied.code)
+      return hostFailure(dryRun, applied.code, applied.reason)
     }
     logger.info('native.power.transition', { action, dry_run: false })
     return remember(
@@ -825,19 +878,19 @@ export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
     if (ctx.signal?.aborted) return failed(dryRun, 'E_TIMEOUT', 'the deadline elapsed before the helper responded')
     const args = parseProfile(input)
     if (!args) return badArgs(dryRun)
-    if (args.profile === 'high_performance') {
+    if (args.profile === 'high_performance' && os === 'darwin') {
       logger.error('native.power.profile', { code: 'E_UNSUPPORTED' })
       return failed(dryRun, 'E_UNSUPPORTED', 'macOS exposes Low Power Mode and the balanced default, not a High Performance profile')
     }
     let target: ProfileName
     if (args.undo_handle !== undefined) {
       const restored = PROFILE_UNDO.exec(args.undo_handle)?.[1]
-      if (restored !== 'low_power' && restored !== 'balanced') {
+      if (restored !== 'low_power' && restored !== 'balanced' && restored !== 'high_performance') {
         logger.error('native.power.profile', { code: 'E_UNSUPPORTED' })
         return failed(dryRun, 'E_UNSUPPORTED', 'undo handle is not a power profile')
       }
       target = restored
-    } else if (args.profile === 'low_power' || args.profile === 'balanced') {
+    } else if (args.profile === 'low_power' || args.profile === 'balanced' || args.profile === 'high_performance') {
       target = args.profile
     } else {
       return badArgs(dryRun)
@@ -845,10 +898,10 @@ export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
     const current = await host.read()
     if (!current.ok) {
       logger.error('native.power.profile', { code: current.code })
-      return hostFailure(dryRun, current.code)
+      return hostFailure(dryRun, current.code, current.reason)
     }
-    if (current.value.profile !== 'low_power' && current.value.profile !== 'balanced') {
-      return failed(dryRun, 'E_UNSUPPORTED', 'power profile reading was not a summary')
+    if (current.value.profile === null) {
+      return failed(dryRun, 'E_UNSUPPORTED', current.value.unavailable?.profile ?? `a power profile is not available on ${OS_NAMES[os]}`)
     }
     const before = { profile: current.value.profile }
     const after = { profile: target }
@@ -862,7 +915,7 @@ export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
     const wrote = await host.setProfile(target)
     if (!wrote.ok) {
       logger.error('native.power.profile', { code: wrote.code })
-      return hostFailure(dryRun, wrote.code)
+      return hostFailure(dryRun, wrote.code, wrote.reason)
     }
     logger.info('native.power.profile', { dry_run: false })
     return remember(ctx.idempotencyKey, done(false, before, after, { handle: `power.profile:${before.profile}` }))
@@ -877,11 +930,15 @@ export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
     const current = await host.read()
     if (!current.ok) {
       logger.error('native.power.battery', { code: current.code })
-      return hostFailure(dryRun, current.code)
+      return hostFailure(dryRun, current.code, current.reason)
     }
     if (include && current.value.privileged !== true) {
       logger.error('native.power.battery', { code: 'E_DENIED' })
       return failed(dryRun, 'E_DENIED', 'per-process energy needs a privileged reading')
+    }
+    if (current.value.battery === null) {
+      logger.error('native.power.battery', { code: 'E_UNSUPPORTED' })
+      return failed(dryRun, 'E_UNSUPPORTED', current.value.unavailable?.battery ?? 'this system has no battery')
     }
     const summary = summarizeBattery(current.value, include)
     if (!summary) {
@@ -900,7 +957,7 @@ export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
     const current = await host.read()
     if (!current.ok) {
       logger.error('native.diag.resources', { code: current.code })
-      return hostFailure(dryRun, current.code)
+      return hostFailure(dryRun, current.code, current.reason)
     }
     const summary = summarizeResources(current.value, parsed.anomaly_limit)
     if (!summary) {
@@ -922,7 +979,7 @@ export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
     ),
     bind(
       profileCapability.id,
-      'Switch between Low Power Mode and the balanced default. High Performance is not a macOS profile.',
+      'Switch the power profile: Low Power Mode and the balanced default everywhere, High Performance where the system has it (not macOS).',
       profileCapability,
       parseProfile,
       profileSchema,

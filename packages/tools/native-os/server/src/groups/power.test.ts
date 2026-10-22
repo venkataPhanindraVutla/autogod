@@ -108,7 +108,7 @@ function scriptedRunner(calls: string[][]): CommandRunner {
 }
 
 function tool(id: string, host?: PowerHost, now?: () => number, logger?: ReturnType<typeof createLogger>) {
-  const found = createPowerTools({ host, now, logger }).find((item) => item.id === id)
+  const found = createPowerTools({ host, now, logger, os: 'darwin' }).find((item) => item.id === id)
   if (!found) throw new Error(`missing ${id}`)
   return found
 }
@@ -355,7 +355,7 @@ describe('T-104 native power and diagnostics', () => {
     expect(text).not.toContain('sk-')
   })
 
-  it('swift helper refuses live power changes and drops raw metrics', async () => {
+  it.skipIf(process.platform !== 'darwin')('swift helper refuses live power changes and drops raw metrics', async () => {
     const work = mkdtempSync(path.join(tmpdir(), 'omnis-t104-'))
     try {
       const helper = path.resolve(import.meta.dirname, '../../../helpers/macos-swift')

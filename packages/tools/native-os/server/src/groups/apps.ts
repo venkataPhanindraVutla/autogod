@@ -34,8 +34,8 @@ const NOT_APPLIED = 'the change was not applied'
 const NO_PRIOR_FOCUS = 'there was no previous focused window to restore'
 const SCREEN_SMALL = 'the screen is too small for that tile'
 const PARTIAL_MINIMIZE = 'some windows were minimized and then the change stopped'
-const SPACE_READ = 'a virtual desktop read is not available on macOS'
-const SPACE_CHANGE = 'a virtual desktop change is not available on macOS'
+const SPACE_READ = 'a virtual desktop read is not available on this system'
+const SPACE_CHANGE = 'a virtual desktop change is not available on this system'
 
 /** ADR-0001. No public Spaces API, and shortcut synthesis would pretend success. */
 export const VIRTUAL_DESKTOP_LIMIT =
@@ -141,7 +141,7 @@ function unconfigured(request: { dry_run?: boolean }): NativeOsToolResult {
 }
 
 /**
- * Default bridge. With OMNIS_MACOS_HELPER unset it returns E_UNSUPPORTED and spawns nothing.
+ * Default bridge. With OMNIS_NATIVE_HELPER unset it returns E_UNSUPPORTED and spawns nothing.
  * With it set, calls go to the shared helper session (helper-session.ts).
  */
 const disconnected: AppsBridge = {
@@ -1146,42 +1146,42 @@ function spaceTool(spec: {
 
 const spaceList = spaceTool({
   id: 'native.space.list',
-  description: 'Enumerate virtual desktops. macOS has no public Spaces API; this returns the documented limitation.',
+  description: 'Enumerate virtual desktops. Virtual desktops are not available through the helper on this system; this returns the documented limitation.',
   tier: 0,
   kind: 'list',
 })
 
 const spaceCreate = spaceTool({
   id: 'native.space.create',
-  description: 'Create a virtual desktop. macOS has no public Spaces API; this returns the documented limitation.',
+  description: 'Create a virtual desktop. Virtual desktops are not available through the helper on this system; this returns the documented limitation.',
   tier: 1,
   kind: 'create',
 })
 
 const spaceDelete = spaceTool({
   id: 'native.space.delete',
-  description: 'Delete a virtual desktop. macOS has no public Spaces API; this returns the documented limitation.',
+  description: 'Delete a virtual desktop. Virtual desktops are not available through the helper on this system; this returns the documented limitation.',
   tier: 1,
   kind: 'delete',
 })
 
 const spaceLabel = spaceTool({
   id: 'native.space.label',
-  description: 'Label a virtual desktop. macOS has no public Spaces API; this returns the documented limitation.',
+  description: 'Label a virtual desktop. Virtual desktops are not available through the helper on this system; this returns the documented limitation.',
   tier: 1,
   kind: 'label',
 })
 
 const spaceSwitch = spaceTool({
   id: 'native.space.switch',
-  description: 'Switch virtual desktops. macOS has no public Spaces API; this returns the documented limitation.',
+  description: 'Switch virtual desktops. Virtual desktops are not available through the helper on this system; this returns the documented limitation.',
   tier: 1,
   kind: 'switch',
 })
 
 const spaceMove = spaceTool({
   id: 'native.space.move_window',
-  description: 'Move a window across virtual desktops. macOS has no public Spaces API; this returns the documented limitation.',
+  description: 'Move a window across virtual desktops. Virtual desktops are not available through the helper on this system; this returns the documented limitation.',
   tier: 1,
   kind: 'move',
 })

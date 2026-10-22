@@ -22,9 +22,27 @@ tar -C "$root" \
   --exclude='.turbo' --exclude='.claude' --exclude='coverage' --exclude='*.tsbuildinfo' \
   -cf - . | tar -C "$copy" -xf -
 
-# packages/tools/native-os/server is left out until T-405: its tests compile the Swift helper and
-# are not skipped on Linux yet. T-405 removes this exclude together with adding its skips.
-test_cmd="pnpm test --exclude 'packages/tools/native-os/server/**'"
+test_cmd="pnpm test"
+
+# T-405: the native-os contract suite runs the server against the real Linux helper. Build it first,
+# in the Rust image of linux-helper-test.sh (same cargo cache volumes), from the same repo copy the
+# node container gets. Only the binary comes out: a read-only mount in the node container.
+helper_dir="packages/tools/native-os/helpers/rust"
+helper_out="$(mktemp -d "${TMPDIR:-/tmp}/omnis-linux-helper.XXXXXX")"
+trap 'rm -rf "$copy" "$helper_out"' EXIT
+docker build -q -t omnis-linux-helper-test -f "$root/docker/linux-helper-test.Dockerfile" "$root/docker" >/dev/null
+docker run --rm \
+  -v "$copy/$helper_dir":/src:ro \
+  -v omnis-helper-cargo:/usr/local/cargo/registry \
+  -v omnis-helper-target:/work/target \
+  -v "$helper_out":/out \
+  omnis-linux-helper-test bash -c '
+    set -euo pipefail
+    mkdir -p /work && cd /work
+    tar -C /src --exclude=./target -cf - . | tar -xf -
+    CARGO_TARGET_DIR=/work/target CARGO_TERM_COLOR=never cargo build --locked --bin omnis-native-helper
+    install -m 755 /work/target/debug/omnis-native-helper /out/omnis-native-helper
+    chmod 755 /out'
 
 if [ "${1:-}" = "test" ]; then
   steps="$test_cmd"
@@ -46,6 +64,8 @@ INNER
 docker run --rm \
   --tmpfs /tmp:rw,exec,mode=1777 \
   --volume "$copy:/repo" \
+  --volume "$helper_out:/helper:ro" \
+  --env OMNIS_LINUX_HELPER_BIN=/helper/omnis-native-helper \
   --volume omnis-linux-test-pnpm-store:/home/omnis/.local/share/pnpm \
   --user root "$image" \
   bash -c 'chown -R omnis:omnis /repo /home/omnis/.local 2>/dev/null; exec su omnis -c "bash /repo/.linux-test-inner.sh"'

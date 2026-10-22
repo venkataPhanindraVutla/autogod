@@ -1,5 +1,6 @@
 import type { HelperSession, HelperToolResult } from '../bridge.js'
-import { liveHelperSession } from '../helper-session.js'
+import { currentPlatform } from '@omnis/shared/platform'
+import { isGateReason, liveHelperSession } from '../helper-session.js'
 import type { NativeOsServer, NativeOsTool, NativeOsToolResult } from '../registry.js'
 
 /**
@@ -73,6 +74,7 @@ export type DisplayLimitation =
   | 'denied'
   | 'timeout'
   | 'unconfigured'
+  | 'unavailable'
   | 'rejected'
   | 'contract'
 
@@ -165,8 +167,10 @@ const BRIGHTNESS_DENIED = 'display brightness change was denied'
 const NIGHT_DENIED = 'Night Shift change was denied'
 const MODE_DENIED = 'display mode change was denied'
 const TIMEOUT = 'the deadline elapsed before the display change was confirmed'
-const UNCONFIGURED = 'the macOS display helper is not configured'
+const UNCONFIGURED = 'the display helper is not configured'
 const REJECTED = 'the display helper rejected the request'
+const OS_LABEL = { darwin: 'macOS', linux: 'Linux', win32: 'Windows' } as const
+const UNAVAILABLE = Object.values(OS_LABEL).map((name) => `this display feature is not available on ${name}`)
 const CONTRACT = 'the display helper response does not match the contract'
 const NEEDS_KEY = 'a mutation requires an idempotency key on the call'
 const KEY_REUSED = 'idempotency key was already used with different arguments'
@@ -191,6 +195,7 @@ const EXPLANATIONS = new Set<string>([
   TIMEOUT,
   UNCONFIGURED,
   REJECTED,
+  ...UNAVAILABLE,
   CONTRACT,
   NEEDS_KEY,
   KEY_REUSED,
@@ -557,6 +562,7 @@ function explain(kind: 'brightness' | 'night' | 'mode', limitation: DisplayLimit
   if (limitation === 'spaces') return SPACES
   if (limitation === 'timeout') return TIMEOUT
   if (limitation === 'unconfigured') return UNCONFIGURED
+  if (limitation === 'unavailable') return `this display feature is not available on ${OS_LABEL[currentPlatform().os]}`
   if (limitation === 'contract') return CONTRACT
   if (limitation === 'denied') {
     if (kind === 'brightness') return BRIGHTNESS_DENIED
@@ -967,7 +973,7 @@ function unconfigured(limitation: DisplayLimitation = 'unconfigured'): DisplayVa
 }
 
 /**
- * The default host follows `OMNIS_MACOS_HELPER` on every call: set binds to the live helper
+ * The default host follows `OMNIS_NATIVE_HELPER` on every call: set binds to the live helper
  * session, unset keeps the unconfigured E_UNSUPPORTED host.
  */
 export function defaultDisplayHost(): DisplayHost {
@@ -1010,6 +1016,7 @@ function limitationFrom(error: { code: string; explanation: string } | undefined
   if (explanation === SPACES) return 'spaces'
   if (explanation === UNCONFIGURED) return 'unconfigured'
   if (explanation === CONTRACT) return 'contract'
+  if (isGateReason(explanation)) return 'unavailable'
   if (error?.code === 'E_DENIED') return 'denied'
   if (error?.code === 'E_TIMEOUT') return 'timeout'
   return 'rejected'

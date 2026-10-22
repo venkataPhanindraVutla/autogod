@@ -1,5 +1,6 @@
+import { currentPlatform, isAbsolutePath } from '@omnis/shared/platform'
 import type { HelperSession, HelperToolResult } from '../bridge.js'
-import { liveHelperSession } from '../helper-session.js'
+import { isGateReason, liveHelperSession } from '../helper-session.js'
 import type { NativeOsServer, NativeOsTool, NativeOsToolResult } from '../registry.js'
 
 /**
@@ -15,7 +16,7 @@ export const HOTSPOT_EXPLANATION =
 export const PAIRING_EXPLANATION = 'first-time pairing of an unknown device needs the T4 rung'
 
 export const BACKLIGHT_EXPLANATION =
-  'Keyboard backlight has no public macOS API on this machine and needs the T4 rung.'
+  'Keyboard backlight has no public API on this system and needs the T4 rung.'
 
 export const CREDENTIAL_EXPLANATION = 'Wi-Fi credentials must be a {{cred:name}} reference'
 
@@ -184,13 +185,13 @@ const unconfigured: HelperSession = {
       after: null,
       undo_handle: null,
       undo_unavailable_reason: 'the helper is not configured',
-      error: { code: 'E_UNSUPPORTED', explanation: 'the macOS helper is not configured' },
+      error: { code: 'E_UNSUPPORTED', explanation: 'the native helper is not configured' },
     }
   },
   close() {},
 }
 
-/** T-106. Shared live session when `OMNIS_MACOS_HELPER` is set (read per call); otherwise `unconfigured`. */
+/** T-106. Shared live session when `OMNIS_NATIVE_HELPER` is set (read per call); otherwise `unconfigured`. */
 const sharedSession: HelperSession = {
   call(request) {
     const session = liveHelperSession()
@@ -407,7 +408,9 @@ async function callHelper<T>(
   }
   if (!result.ok) {
     const code = result.error && isCode(result.error.code) ? result.error.code : 'E_UNSUPPORTED'
-    return { ok: false, code, explanation: HELPER_EXPLANATION[code] }
+    // The capability gate's reason names the method and the OS only; every other helper text stays replaced.
+    const gate = code === 'E_UNSUPPORTED' && isGateReason(result.error?.explanation)
+    return { ok: false, code, explanation: gate ? (result.error?.explanation as string) : HELPER_EXPLANATION[code] }
   }
   const value = parse(strip(result.after, secret))
   if (value === undefined) return { ok: false, code: 'E_UNSUPPORTED', explanation: CONTRACT_REASON }
@@ -530,16 +533,29 @@ function parseInputSnapshot(after: unknown): InputSnapshot | undefined {
   }
 }
 
-function parseLabels(after: unknown): string[] | undefined {
+interface VolumeRow {
+  label: string
+  /** The mount point the helper reported, when it reported one. */
+  mount?: string
+}
+
+function parseMount(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value.length < 1 || value.length > 512) return undefined
+  for (const char of value) if ((char.codePointAt(0) ?? 0) < 0x20) return undefined
+  return isAbsolutePath(value) ? value : undefined
+}
+
+function parseLabels(after: unknown): VolumeRow[] | undefined {
   const body = record(after)
   if (!body || !Array.isArray(body.volumes)) return undefined
-  const labels: string[] = []
+  const labels: VolumeRow[] = []
   for (const item of body.volumes) {
     const row = record(item)
     if (!row) return undefined
     const label = parseVolume(row.label)
     if (!label) return undefined
-    labels.push(label)
+    const mount = parseMount(row.mount)
+    labels.push(mount ? { label, mount } : { label })
   }
   return labels
 }
@@ -1198,10 +1214,14 @@ async function runEject(env: Env, input: unknown, ctx: Ctx): Promise<NativeOsToo
   const listed = await callHelper(env, ctx, CONNECTIVITY_HELPER_METHODS.volumes, undefined, parseLabels)
   if (!listed.ok) return finish(env, EJECT, failure(ctx.dryRun, listed.code, listed.explanation))
   if (args.action === 'list') {
-    const volumes = listed.value.map((label) => ({ label, mount: `/Volumes/${label}` }))
+    // The helper's mount point wins. Only macOS has a fixed place to fall back to.
+    const volumes = listed.value.map(({ label, mount }) => ({
+      label,
+      mount: mount ?? (currentPlatform().os === 'darwin' ? `/Volumes/${label}` : null),
+    }))
     return finish(env, EJECT, success(ctx.dryRun, null, { volumes }, null, READ_REASON))
   }
-  if (!listed.value.includes(args.volume)) {
+  if (!listed.value.some((row) => row.label === args.volume)) {
     return finish(env, EJECT, failure(ctx.dryRun, 'E_UNSUPPORTED', 'that volume is not mounted', { volume: args.volume }))
   }
   const blockers = await callHelper(
@@ -1323,7 +1343,7 @@ export function createConnectivityTools(deps?: ConnectivityDeps): ConnectivityTo
   })
   const hotspot = defineTool(env, {
     id: HOTSPOT,
-    description: 'Personal hotspot. macOS has no public API; the call returns E_UNSUPPORTED.',
+    description: 'Personal hotspot. There is no public API for it on this system; the call returns E_UNSUPPORTED.',
     rungs: ['T4'],
     schema: schema(['status', 'enable', 'disable']),
     parse: parseHotspotArgs,
@@ -1347,7 +1367,7 @@ export function createConnectivityTools(deps?: ConnectivityDeps): ConnectivityTo
   })
   const eject = defineTool(env, {
     id: EJECT,
-    description: 'Eject a volume under /Volumes. Lists processes that block the eject and does not eject while any remain.',
+    description: 'Eject a removable volume. Lists processes that block the eject and does not eject while any remain.',
     rungs: ['T0'],
     schema: schema(['list', 'eject', 'undo']),
     parse: parseEjectArgs,

@@ -12,6 +12,9 @@ import { spawn } from 'node:child_process'
 import { spawnHelper, type HelperSession } from './bridge.js'
 import { buildHelperBinary } from './test-helper-binary.js'
 
+// These suites compile or drive the Swift helper, which only exists on macOS (ADR-0010 §10).
+const notDarwin = process.platform !== 'darwin'
+
 /**
  * T-107: the Wi-Fi password never reaches a command line. The real compiled helper runs its live
  * Wi-Fi code with OMNIS_CONNECTIVITY_FIXTURE carrying `spawn_log` and `commands`: every command the
@@ -26,6 +29,7 @@ let binary: string
 let counter = 0
 
 beforeAll(async () => {
+  if (notDarwin) return
   work = mkdtempSync(path.join(tmpdir(), 'omnis-t107-'))
   binary = await buildHelperBinary()
 }, 180_000)
@@ -75,7 +79,7 @@ const logged = (log: string): string[][] =>
     ? readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as string[])
     : []
 
-describe('T-107 Wi-Fi join keeps the password off every command line', () => {
+describe.skipIf(notDarwin)('T-107 Wi-Fi join keeps the password off every command line', () => {
   it('a join records spawned commands, none carries the password, and the join still succeeds', async () => {
     const { file, log } = setup()
     await withHelper(file, async (session) => {

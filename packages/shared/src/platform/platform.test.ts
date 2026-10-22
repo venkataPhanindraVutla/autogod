@@ -159,6 +159,29 @@ describe('T-403 platform layer beyond the contract', () => {
     expect(env.SECRET).toBeUndefined()
   })
 
+  it('baseEnv: Linux passes the session variables the native helper needs, and nothing else', () => {
+    const session = {
+      ...linux,
+      env: {
+        HOME: '/home/ana',
+        XDG_RUNTIME_DIR: '/run/user/1000',
+        DBUS_SESSION_BUS_ADDRESS: 'unix:path=/run/user/1000/bus',
+        DISPLAY: ':0',
+        WAYLAND_DISPLAY: 'wayland-0',
+        XDG_SESSION_TYPE: 'wayland',
+        XDG_CURRENT_DESKTOP: 'GNOME',
+        XDG_DATA_DIRS: '/usr/share',
+        XDG_DATA_HOME: '/home/ana/.local/share',
+        ANTHROPIC_API_KEY: 'sk-secret',
+      },
+    }
+    const env = baseEnv({}, session)
+    expect(Object.keys(env).sort()).toEqual(
+      ['DBUS_SESSION_BUS_ADDRESS', 'DISPLAY', 'HOME', 'PATH', 'WAYLAND_DISPLAY', 'XDG_CURRENT_DESKTOP', 'XDG_DATA_DIRS', 'XDG_DATA_HOME', 'XDG_RUNTIME_DIR', 'XDG_SESSION_TYPE'],
+    )
+    expect(env.ANTHROPIC_API_KEY).toBeUndefined()
+  })
+
   it('childEnvNames never lists a secret-looking name', () => {
     for (const info of [mac, linux, win]) {
       expect(childEnvNames(info)).toContain('PATH')

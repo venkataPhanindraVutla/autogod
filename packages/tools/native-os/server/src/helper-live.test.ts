@@ -10,6 +10,9 @@ import { createPowerTools, defaultPowerHost, type CommandRunner } from './groups
 import type { NativeOsTool } from './registry.js'
 import { buildHelperBinary } from './test-helper-binary.js'
 
+// These suites compile or drive the Swift helper, which only exists on macOS (ADR-0010 §10).
+const notDarwin = process.platform !== 'darwin'
+
 /**
  * T-106 lane L1: power, audio and display through the real compiled helper, served from
  * OMNIS_<GROUP>_FIXTURE files. Nothing here opens a real audio device, display or power control.
@@ -79,6 +82,7 @@ function fixtureFile(value: unknown): string {
 }
 
 beforeAll(async () => {
+  if (notDarwin) return
   work = mkdtempSync(path.join(tmpdir(), 'omnis-t106-l1-'))
   binary = await buildHelperBinary()
   // The first exec of a freshly linked binary is slow; pay it here with a generous deadline.
@@ -128,7 +132,7 @@ function failureOf(result: HelperToolResult): { code: string; explanation: strin
   return result.error
 }
 
-describe('T-106 L1 audio helper methods', () => {
+describe.skipIf(notDarwin)('T-106 L1 audio helper methods', () => {
   it('audio.read_output returns volume and muted', async () => {
     await withHelper(audio(), async (call) => {
       const result = await call('audio.read_output', {}, true)
@@ -218,7 +222,7 @@ describe('T-106 L1 audio helper methods', () => {
   })
 })
 
-describe('T-106 L1 display helper methods', () => {
+describe.skipIf(notDarwin)('T-106 L1 display helper methods', () => {
   const builtinMode = { target: 'builtin', width: 1512, height: 982, refresh_hz: 120, rotation: 0, arrangement: 'extend', available }
 
   it('display.brightness.read returns the built-in percent', async () => {
@@ -316,7 +320,7 @@ describe('T-106 L1 display helper methods', () => {
   })
 })
 
-describe('T-106 L1 power helper methods', () => {
+describe.skipIf(notDarwin)('T-106 L1 power helper methods', () => {
   it('power.battery returns the battery summary', async () => {
     await withHelper(power(), async (call) => {
       const result = await call('power.battery', {}, true)
@@ -367,7 +371,7 @@ function tool(tools: readonly NativeOsTool[], id: string): NativeOsTool {
 
 const ctx = (dryRun: boolean, key?: string) => ({ dryRun, idempotencyKey: key, signal: undefined })
 
-describe('T-106 L1 default binding to the live helper', () => {
+describe.skipIf(notDarwin)('T-106 L1 default binding to the live helper', () => {
   it('audio set_volume reaches the helper when OMNIS_MACOS_HELPER is set', async () => {
     process.env.OMNIS_MACOS_HELPER = binary
     process.env.OMNIS_AUDIO_FIXTURE = fixtureFile(audioFixture)
@@ -389,7 +393,7 @@ describe('T-106 L1 default binding to the live helper', () => {
     register({ add: (item) => registered.push(item) })
     const result = await tool(registered, 'native.audio.set_volume').run({ action: 'set', level: 10 }, ctx(false, 'audio-unset'))
     expect(result.ok).toBe(false)
-    expect(result.error).toEqual({ code: 'E_UNSUPPORTED', explanation: 'the macOS helper binary is not configured' })
+    expect(result.error).toEqual({ code: 'E_UNSUPPORTED', explanation: 'the native helper binary is not configured' })
   })
 
   it('display brightness reaches the helper when OMNIS_MACOS_HELPER is set', async () => {
@@ -406,7 +410,7 @@ describe('T-106 L1 default binding to the live helper', () => {
     const brightness = tool(createDisplayTools(defaultDisplayHost()), 'native.display.set_brightness')
     const result = await brightness.run({ target: 'builtin', percent: 65 }, ctx(false, 'display-unset'))
     expect(result.ok).toBe(false)
-    expect(result.error).toEqual({ code: 'E_UNSUPPORTED', explanation: 'the macOS display helper is not configured' })
+    expect(result.error).toEqual({ code: 'E_UNSUPPORTED', explanation: 'the display helper is not configured' })
   })
 
   it('power battery and profile reach the helper when OMNIS_MACOS_HELPER is set', async () => {

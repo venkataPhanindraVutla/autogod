@@ -7,7 +7,7 @@ import { event, plan } from '../testing/events'
 import { createOnboardingFlow, STEPS } from './flow'
 import { PERMISSION_NAMES } from './hostApi'
 import { createFakeHost } from './fakeHost'
-import { OnboardingPanel } from './OnboardingPanel'
+import { OnboardingPanel, Overview } from './OnboardingPanel'
 import { MicExplainer, PermissionCard, formatChord } from './PermissionCard'
 import { NEEDS_NO_PERMISSION, PERMISSION_FOR_CAPABILITY, createPermissionsController, needsNoPermission, permissionForCapability } from './permissions'
 
@@ -163,6 +163,32 @@ describe('T-501 just-in-time permissions', () => {
     expect(html).toContain('Open System Settings')
     expect(html).toContain('Check again')
     expect(html).toContain('Only this feature is paused')
+  })
+
+  it('not_applicable permissions show no card and no overview row (Windows, Linux)', async () => {
+    const none = { accessibility: 'not_applicable', screen_recording: 'not_applicable', microphone: 'not_applicable', automation: 'not_applicable' } as const
+    const host = setup({ status: none })
+    await host.permissions.refresh()
+    host.permissions.handleTaskEvent(denied('t1', 'gui.ax.press'))
+    host.permissions.handleTaskEvent(denied('t2', 'media.screen.capture'))
+    expect(host.permissions.store.get().card).toBeNull()
+    const html = renderToStaticMarkup(createElement(Overview, { permissions: host.permissions }))
+    expect(html).not.toContain('data-permission=')
+    expect(html).toContain('No permissions are needed on this system')
+    expect(host.permissions.micGate.intercept('press')).toBe(true) // the one-time explainer, not a denial
+    await host.permissions.acknowledgeMic()
+    expect(host.permissions.micGate.intercept('press')).toBe(false)
+  })
+
+  it('a mixed status hides only the not_applicable rows', async () => {
+    const host = setup({ status: { accessibility: 'not_applicable', screen_recording: 'granted', microphone: 'denied', automation: 'not_applicable' } })
+    await host.permissions.refresh()
+    const html = renderToStaticMarkup(createElement(Overview, { permissions: host.permissions }))
+    expect(html).toContain('data-permission="microphone"')
+    expect(html).toContain('data-permission="screen_recording"')
+    expect(html).not.toContain('data-permission="accessibility"')
+    host.permissions.handleTaskEvent(denied('t1', 'gui.ax.press'))
+    expect(host.permissions.store.get().card).toBeNull()
   })
 
   it('maps screen recording and scripted app control', () => {

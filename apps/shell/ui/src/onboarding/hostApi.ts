@@ -5,7 +5,8 @@
  * is the one that triggers the OS prompt when its feature first runs.
  */
 export type PermissionName = 'accessibility' | 'screen_recording' | 'microphone' | 'automation'
-export type PermissionState = 'granted' | 'denied' | 'restricted' | 'not_determined'
+/** `not_applicable`: the OS has no such grant (Windows, Linux), so nothing is shown and nothing blocks. */
+export type PermissionState = 'granted' | 'denied' | 'restricted' | 'not_determined' | 'not_applicable'
 export type PermissionsStatus = Record<PermissionName, PermissionState>
 
 export const PERMISSION_NAMES: readonly PermissionName[] = ['accessibility', 'screen_recording', 'microphone', 'automation']

@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { baseEnv, currentPlatform, killTree } from '@omnis/shared/platform'
 
 /**
  * Closed set from `@omnis/capability-spec`. This package cannot depend on it
@@ -38,8 +39,8 @@ export function spawnHelper(options: {
   timeoutMs?: number
 }): HelperSession {
   const timeoutMs = options.timeoutMs ?? 5_000
-  const env: NodeJS.ProcessEnv = { PATH: '/usr/bin:/bin' }
-  Object.assign(env, options.env)
+  // The platform's base env (PATH, plus the Windows or Linux session variables), then the caller's additions.
+  const env: NodeJS.ProcessEnv = baseEnv(options.env)
   if (options.fixturePath) env.OMNIS_PERMISSION_FIXTURE = options.fixturePath
   let child: ChildProcess
   try {
@@ -47,7 +48,8 @@ export function spawnHelper(options: {
       cwd: options.cwd,
       env,
       stdio: ['pipe', 'pipe', 'pipe'],
-      detached: true,
+      // A process group to kill as a unit exists on Unix only; Windows trees go through killTree.
+      detached: currentPlatform().os !== 'win32',
     })
   } catch {
     return {
@@ -77,14 +79,11 @@ export function spawnHelper(options: {
     output.destroy()
     child.stderr?.destroy()
     if (child.pid) {
+      void killTree(child.pid)
       try {
-        process.kill(-child.pid, 'SIGKILL')
+        child.kill('SIGKILL')
       } catch {
-        try {
-          child.kill('SIGKILL')
-        } catch {
-          // The process already exited.
-        }
+        // The process already exited.
       }
     }
     child.unref()

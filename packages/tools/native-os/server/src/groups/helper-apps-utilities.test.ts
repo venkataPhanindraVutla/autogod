@@ -7,6 +7,9 @@ import { buildHelperBinary } from '../test-helper-binary.js'
 import { appTools, resetAppsForTests } from './apps.js'
 import { resetUtilities, utilCalendar, utilClipboard, utilNotify } from './utilities.js'
 
+// These suites compile or drive the Swift helper, which only exists on macOS (ADR-0010 §10).
+const notDarwin = process.platform !== 'darwin'
+
 /**
  * T-106 lane L3. Uses the real helper build shared through test-helper-binary.ts and drives every apps, windows and
  * utilities method through OMNIS_APPS_FIXTURE / OMNIS_UTILITIES_FIXTURE. No app is launched,
@@ -41,6 +44,7 @@ const utilitiesFixture = {
 }
 
 beforeAll(async () => {
+  if (notDarwin) return
   work = mkdtempSync(path.join(tmpdir(), 'omnis-t106-l3-'))
   binary = await buildHelperBinary()
 }, 240_000)
@@ -82,7 +86,7 @@ async function withHelper(
 const apps = () => ({ OMNIS_APPS_FIXTURE: fixtureFile('apps', appsFixture) })
 const utils = () => ({ OMNIS_UTILITIES_FIXTURE: fixtureFile('utils', utilitiesFixture) })
 
-describe('T-106 L3 apps and windows helper', () => {
+describe.skipIf(notDarwin)('T-106 L3 apps and windows helper', () => {
   it('apps.inspect reports installed, running, pid and windows', async () => {
     await withHelper(apps(), async (call) => {
       const notes = await call('apps.inspect', { app: 'Notes' })
@@ -217,7 +221,7 @@ describe('T-106 L3 apps and windows helper', () => {
   }, 60_000)
 })
 
-describe('T-106 L3 utilities helper', () => {
+describe.skipIf(notDarwin)('T-106 L3 utilities helper', () => {
   const event = { store: 'event', title: 'Lunch', start: '2030-02-01T12:00:00Z', end: '2030-02-01T13:00:00Z', location: 'Cafe' }
 
   it('utilities.calendar.query returns events and reminders in range', async () => {

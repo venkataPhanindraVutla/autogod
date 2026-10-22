@@ -75,7 +75,7 @@ const ACTIONS = new Set([
 ])
 
 /**
- * Default bridge. With OMNIS_MACOS_HELPER unset it returns E_UNSUPPORTED and spawns nothing.
+ * Default bridge. With OMNIS_NATIVE_HELPER unset it returns E_UNSUPPORTED and spawns nothing.
  * With it set, calls go to the shared helper session (helper-session.ts).
  */
 const defaultBridge: UtilityBridge = {
