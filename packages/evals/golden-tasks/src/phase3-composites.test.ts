@@ -92,6 +92,18 @@ describe('T-306 composite golden tasks', () => {
     expect(leaves[0]!.capability.tier).toBe(0)
   })
 
+  it('CMP-003 trims to 10 s, replaces the audio with the MP3, and stays aligned with no pending ids', () => {
+    const vertical = cmp3.graph.nodes.find((node) => node.id === 'vertical')!
+    expect(vertical.args).toMatchObject({
+      trim: { start_s: 0, duration_s: 10 },
+      audio: { replace_with: '/tmp/work/Media/soundtrack.mp3' },
+      width: 1080,
+      height: 1920,
+    })
+    expect(cmp3.pending_capabilities).toEqual([])
+    expect(alignGoldenTask(cmp3, sources)).toMatchObject({ aligned: true, pending: [] })
+  })
+
   it('CMP-003 has no publish node: no id, node id, label or phrasing asks to publish', () => {
     for (const node of cmp3.graph.nodes) {
       expect(node.id).not.toMatch(/publish|post-now|submit/i)

@@ -111,6 +111,8 @@ export async function writeOutput(options: {
   preview: unknown
   liveAfter: unknown
   apply: (signal: AbortSignal | undefined) => Promise<void>
+  /** Read-back after the output exists; a string is a mismatch and yields E_PARTIAL with the undo handle. */
+  verify?: (signal: AbortSignal | undefined) => Promise<{ mismatch: string; observed: unknown } | null>
 }): Promise<ToolResult> {
   const gated = await confine(options.output, options.roots)
   if (!gated.ok) {
@@ -185,7 +187,18 @@ export async function writeOutput(options: {
       undo,
     })
   }
+  const bad = options.verify ? await options.verify(options.ctx.signal) : null
   const undo = await commitJournal(journal)
+  if (bad) {
+    return failedResult({
+      dryRun: false,
+      code: 'E_PARTIAL',
+      explanation: bad.mismatch,
+      before: options.before,
+      after: bad.observed,
+      undo,
+    })
+  }
   return appliedResult({ dryRun: false, before: options.before, after: options.liveAfter, undo })
 }
 

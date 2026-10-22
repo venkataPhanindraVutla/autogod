@@ -193,6 +193,101 @@ describe('files.convert.image', () => {
   })
 })
 
+describe('files.convert.av trim, audio and fade (T-114)', () => {
+  async function setup() {
+    const dir = await tempDir()
+    const input = path.join(dir, 'raw.mov')
+    const music = path.join(dir, 'song.mp3')
+    await writeFile(input, SOURCE)
+    await writeFile(music, 'MP3')
+    const base = {
+      source: input,
+      dest: path.join(dir, 'post.mp4'),
+      from: 'mov' as const,
+      mode: 'transcode' as const,
+      container: 'mp4' as const,
+      video_codec: 'libx264' as const,
+      audio_codec: 'aac' as const,
+      width: 1080,
+      height: 1920,
+      trim: { start_s: 2, duration_s: 10 },
+    }
+    return { dir, input, music, base }
+  }
+
+  it('trim and audio replace build typed argv and produce the planned properties', async () => {
+    const { dir, music, base } = await setup()
+    const harness = recordingAv(probeJson({ duration: '10.02' }))
+    const tool = createConvertAvTool({ adapter: harness.adapter, roots: [dir] })
+    const args = { ...base, audio: { replace_with: music }, fade: { in_s: 1, out_s: 2 } }
+    const dry = await tool.run(args, preview('trim-dry'))
+    expect(dry.ok).toBe(true)
+    const after = dry.after as { argv: string[]; planned: unknown }
+    expect(after.planned).toEqual({ duration_s: 10, width: 1080, height: 1920, audio_streams: 1 })
+    expect(after.argv).toEqual(expect.arrayContaining(['-ss', '2', '-t', '10', '-map', '1:a:0', '-shortest']))
+    expect(after.argv).toContain('fade=t=in:st=0:d=1,fade=t=out:st=8:d=2')
+    expect(after.argv).toContain('afade=t=in:st=0:d=1,afade=t=out:st=8:d=2')
+    expect(after.argv.filter((part) => part === '-i')).toHaveLength(2)
+    expect(harness.calls).toEqual([])
+    const live = await tool.run(args, apply('trim-live'))
+    expect(live.ok).toBe(true)
+    expect(harness.calls).toHaveLength(1)
+    expect(harness.probes[0]).toContain('json')
+  })
+
+  it('audio mix adds the second input with a gain filter and one audio stream', async () => {
+    const { dir, music, base } = await setup()
+    const harness = recordingAv(probeJson())
+    const tool = createConvertAvTool({ adapter: harness.adapter, roots: [dir] })
+    const dry = await tool.run({ ...base, audio: { mix_with: music, gain_db: -12 } }, preview('mix'))
+    const argv = (dry.after as { argv: string[] }).argv
+    expect(argv.find((part) => part.includes('volume=-12dB'))).toContain('amix=inputs=2')
+    expect(argv).toEqual(expect.arrayContaining(['-map', '[aout]']))
+    expect((await tool.run({ ...base, audio: { mix_with: music, gain_db: -12 } }, apply('mix-live'))).ok).toBe(true)
+  })
+
+  it('end_s is accepted in place of duration_s; free-form and conflicting fields are rejected', () => {
+    const base = { source: '/a.mov', dest: '/b.mp4', from: 'mov', mode: 'transcode', container: 'mp4', video_codec: 'libx264' }
+    const parsed = AvArgsSchema.parse({ ...base, trim: { start_s: 1, end_s: 6 } })
+    expect(buildFfmpegArgs(parsed)).toEqual(expect.arrayContaining(['-ss', '1', '-t', '5']))
+    expect(AvArgsSchema.safeParse({ ...base, trim: { start_s: 1, end_s: 6, duration_s: 5 } }).success).toBe(false)
+    expect(AvArgsSchema.safeParse({ ...base, trim: { start_s: 1 } }).success).toBe(false)
+    expect(AvArgsSchema.safeParse({ ...base, trim: { start_s: 1, duration_s: 5, flags: '-x' } }).success).toBe(false)
+    expect(AvArgsSchema.safeParse({ ...base, audio: { replace_with: '/m.mp3', mix_with: '/n.mp3' } }).success).toBe(false)
+    expect(AvArgsSchema.safeParse({ ...base, fade: { out_s: 2 } }).success).toBe(false)
+  })
+
+  it('an audio path outside the granted roots is E_DENIED and nothing runs', async () => {
+    const { dir, base } = await setup()
+    const outside = await tempDir()
+    const stray = path.join(outside, 'song.mp3')
+    await writeFile(stray, 'MP3')
+    const harness = recordingAv()
+    const tool = createConvertAvTool({ adapter: harness.adapter, roots: [dir] })
+    for (const audio of [{ replace_with: stray }, { mix_with: stray, gain_db: -6 }]) {
+      const result = await tool.run({ ...base, audio }, apply(`deny-${Object.keys(audio)[0]}`))
+      expect(result.error?.code).toBe('E_DENIED')
+    }
+    expect(harness.calls).toEqual([])
+  })
+
+  it('a read-back mismatch is E_PARTIAL with an undo handle', async () => {
+    const { dir, music, base } = await setup()
+    for (const [label, probe] of [
+      ['duration', probeJson({ duration: '15' })],
+      ['resolution', probeJson({ width: 720, height: 1280 })],
+      ['audio', probeJson({ audio: 2 })],
+      ['unreadable', 'not json'],
+    ] as const) {
+      const harness = recordingAv(probe)
+      const tool = createConvertAvTool({ adapter: harness.adapter, roots: [dir] })
+      const result = await tool.run({ ...base, audio: { replace_with: music } }, apply(`mismatch-${label}`))
+      expect(result.error?.code, label).toBe('E_PARTIAL')
+      expect(result.undo_handle, label).toBeTruthy()
+    }
+  })
+})
+
 describe('files.convert.av', () => {
   it('Ffmpeg args built from schema, not free text', async () => {
     const dir = await tempDir()
@@ -434,11 +529,29 @@ function imageAdapter(options: { vips: boolean; magick?: boolean; fail?: 'E_DENI
   }
 }
 
-function recordingAv(): { adapter: AvAdapter; calls: string[][] } {
+function probeJson(over: { duration?: string; width?: number; height?: number; audio?: number } = {}): string {
+  const audio = Array.from({ length: over.audio ?? 1 }, () => ({ codec_type: 'audio', codec_name: 'aac' }))
+  return JSON.stringify({
+    streams: [{ codec_type: 'video', codec_name: 'h264', width: over.width ?? 1080, height: over.height ?? 1920 }, ...audio],
+    format: { duration: over.duration ?? '10.000000' },
+  })
+}
+
+function recordingAv(probeOutput: string = probeJson({ width: 1920, height: 1080 })): {
+  adapter: AvAdapter
+  calls: string[][]
+  probes: string[][]
+} {
   const calls: string[][] = []
+  const probes: string[][] = []
   return {
     calls,
+    probes,
     adapter: {
+      async probe(argv) {
+        probes.push(argv)
+        return probeOutput
+      },
       async run(argv) {
         calls.push(argv)
         const output = argv.at(-1)
