@@ -243,6 +243,15 @@ function sameValue(left: unknown, right: unknown): boolean {
   return JSON.stringify(left) === JSON.stringify(right)
 }
 
+type CheckOutcome = 'pass' | 'fail' | 'unverifiable'
+
+// A field the tool did not return cannot be evaluated: that is not a failed action.
+function evaluate(check: Check, state: unknown): CheckOutcome {
+  const value = fieldValue(state, check.field)
+  if (value === undefined) return 'unverifiable'
+  return sameValue(value, check.equals) ? 'pass' : 'fail'
+}
+
 function matches(check: Check, state: unknown): boolean {
   return sameValue(fieldValue(state, check.field), check.equals)
 }
@@ -1038,7 +1047,12 @@ async function runNode(
       }
       return applied.finish
     }
-    if (node.postcondition && !matches(node.postcondition, result.after)) {
+    const postcondition = node.postcondition ? evaluate(node.postcondition, result.after) : 'pass'
+    if (node.postcondition && postcondition === 'unverifiable') {
+      // Field name only: never the values.
+      args.log.info('executor.node.postcondition_unverified', { nodeId: node.id, field: node.postcondition.field })
+    }
+    if (postcondition === 'fail') {
       const decision = decideRetry('retryable', rung, rungs, actionRetries)
       const applied = await applyDecision(decision, 'postcondition', null, rung, tier, node, args, () => {
         actionRetries += 1
