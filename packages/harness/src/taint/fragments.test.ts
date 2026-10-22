@@ -78,3 +78,28 @@ describe('T-016 derivation-proof taint matching', () => {
     expect(tainted(resumed, { body: 'wire the quarterly refund' })).toBe(true)
   })
 })
+
+describe('T-022 whole-leaf exact match below MIN_FRAGMENT', () => {
+  const snapshot = { elements: ['Publish', 'Post', 'Buy', 'Ok', 'Search'] }
+  const make = (source: 'web' | 'email' = 'web') => {
+    const tracker = createTaintTracker({ fragments: true })
+    tracker.tag({ source, label: 'browser.page.snapshot result', text: snapshot.elements.join('\n') })
+    return tracker
+  }
+  it.each(['Publish', 'Post', 'Buy', ' publish ', 'POST'])('"%s" from an untrusted snapshot used as a label is tainted', (action_label) => {
+    expect(tainted(make(), { action_label })).toBe(true)
+  })
+  it('a 2-character value is not tainted, and a value not among the leaves is not', () => {
+    expect(tainted(make(), { action_label: 'Ok' })).toBe(false)
+    expect(tainted(make(), { action_label: 'Save' })).toBe(false)
+  })
+  it('an exact match with no tag at all (trusted source) is not tainted', () => {
+    expect(tainted(createTaintTracker({ fragments: true }), { action_label: 'Publish' })).toBe(false)
+  })
+  it('survives snapshot and restore', () => {
+    const tracker = make()
+    const restored = createTaintTracker({ fragments: true })
+    restored.restore(tracker.snapshot())
+    expect(tainted(restored, { action_label: 'Publish' })).toBe(true)
+  })
+})

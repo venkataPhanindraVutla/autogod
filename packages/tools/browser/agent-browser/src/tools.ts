@@ -42,23 +42,24 @@ import { DEFAULT_LIMITS, readPage } from './readable.js'
 import { done, failed, waiting, fromDriver, MISMATCH, NO_UNDO_FILE, NO_UNDO_PAGE, OUTSIDE_ROOT, READ_ONLY } from './result.js'
 
 const PAYMENT: TierEscalation = { trigger: 'payment_or_purchase', raise_to: 3 }
+const PUBLISH: TierEscalation = { trigger: 'publish_or_post', raise_to: 3 }
 
-function meta(id: string, tier: 0 | 1 | 2, escalate: boolean): Capability {
+function meta(id: string, tier: 0 | 1 | 2, escalate: boolean, publish = false): Capability {
   return CapabilitySchema.parse({
     id,
     tier,
     rungs: ['T3'],
     dry_run: tier >= 1,
     idempotency_key: tier >= 1 ? id : undefined,
-    tier_escalation: escalate ? [PAYMENT] : [],
+    tier_escalation: escalate ? (publish ? [PAYMENT, PUBLISH] : [PAYMENT]) : [],
   })
 }
 
 /** Navigation carries the trigger on `url`; ref actions on `page_url`, `field_purpose`, `action_label`. */
 export const navigateCapability = meta('browser.page.navigate', 1, true)
 export const snapshotCapability = meta('browser.page.snapshot', 0, false)
-export const clickCapability = meta('browser.page.click', 1, true)
-export const fillCapability = meta('browser.page.fill', 1, true)
+export const clickCapability = meta('browser.page.click', 1, true, true)
+export const fillCapability = meta('browser.page.fill', 1, true, true)
 export const selectCapability = meta('browser.page.select', 1, true)
 // Tier 0, rung T3. Output is page text, so the capability declares it untrusted.
 export const extractCapability = CapabilitySchema.parse({
