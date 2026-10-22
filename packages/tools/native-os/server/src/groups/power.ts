@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { gateByGrant, reportTier, type Grant, type TriggerId } from '@omnis/shared'
 import { currentPlatform, type PlatformOs } from '@omnis/shared/platform'
 import type { HelperSession, HelperToolResult } from '../bridge.js'
 import { liveHelperSession } from '../helper-session.js'
@@ -13,12 +14,15 @@ interface ToolResultBody {
   after: unknown
   undo_handle: string | null
   undo_unavailable_reason?: string
-  error?: { code: ErrorCode; explanation: string }
+  error?: { code: ErrorCode; explanation: string; required_tier?: 0 | 1 | 2 | 3; required_triggers?: TriggerId[] }
+  required_tier?: 0 | 1 | 2 | 3
+  required_triggers?: TriggerId[]
 }
 
 interface ToolContext {
   dryRun: boolean
   idempotencyKey: string | undefined
+  grant?: Grant | undefined
   signal: AbortSignal | undefined
 }
 
@@ -34,6 +38,13 @@ interface Logger {
  * tier 3 when the same call can also sleep.
  */
 const TRANSITION_TIER = 3 as const
+
+/** Every power transition is tier 3 with no raise: the grant must come from a click or a key press. */
+const COMPUTED = { tier: TRANSITION_TIER, triggers: [] as TriggerId[] }
+
+function report(result: ToolResultBody, dryRun: boolean): ToolResultBody {
+  return dryRun ? reportTier(result, COMPUTED) : result
+}
 
 const LIVE_ACTIONS = ['sleep', 'restart', 'shutdown', 'hibernate'] as const
 type LiveAction = (typeof LIVE_ACTIONS)[number]
@@ -52,7 +63,6 @@ type When =
 interface TransitionInput {
   action: 'sleep' | 'restart' | 'shutdown' | 'hibernate'
   force: boolean
-  confirmed: boolean
   when: When
 }
 
@@ -74,7 +84,6 @@ const transitionSchema = {
   properties: {
     action: { enum: ['sleep', 'restart', 'shutdown', 'hibernate'] },
     force: { type: 'boolean' },
-    confirmed: { type: 'boolean' },
     when: { type: 'object' },
   },
   required: ['action'],
@@ -594,13 +603,14 @@ function parseWhen(value: unknown): When | undefined {
 
 function parseTransition(input: unknown): TransitionInput | undefined {
   if (!isRecord(input)) return undefined
+  // Strict: a plan that names `confirmed`, `policy` or any other key is refused (ADR-0011).
+  if (Object.keys(input).some((key) => key !== 'action' && key !== 'force' && key !== 'when')) return undefined
   const action = input.action
   if (action !== 'sleep' && action !== 'restart' && action !== 'shutdown' && action !== 'hibernate') return undefined
   if (input.force !== undefined && typeof input.force !== 'boolean') return undefined
-  if (input.confirmed !== undefined && typeof input.confirmed !== 'boolean') return undefined
   const when = input.when === undefined ? { kind: 'now' as const } : parseWhen(input.when)
   if (!when) return undefined
-  return { action, force: input.force === true, confirmed: input.confirmed === true, when }
+  return { action, force: input.force === true, when }
 }
 
 function parseProfile(input: unknown): ProfileInput | undefined {
@@ -831,9 +841,10 @@ export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
     // The harness scheduler owns the wait. This package cannot import it, and
     // it must not block the process or build a shell delay.
     if (when.kind !== 'now') {
-      if (!dryRun && !args.confirmed) {
+      const refused = gateByGrant(ctx.grant, COMPUTED, dryRun)
+      if (refused) {
         logger.error('native.power.transition', { code: 'E_DENIED' })
-        return failed(dryRun, 'E_DENIED', 'tier 3 requires confirmation')
+        return refused
       }
       if (!dryRun && !ctx.idempotencyKey) return failed(dryRun, 'E_DENIED', 'an idempotency key is required')
       if (!dryRun) {
@@ -845,18 +856,19 @@ export function createPowerTools(deps?: PowerDeps): NativeOsTool[] {
       const reason = dryRun
         ? 'dry run applies nothing'
         : 'the harness scheduler owns cancellation of a timed power transition'
-      const result = done(dryRun, null, after, { reason })
+      const result = report(done(dryRun, null, after, { reason }), dryRun)
       logger.info('native.power.transition', { action, dry_run: dryRun })
       if (!dryRun) return remember(ctx.idempotencyKey, result)
       return result
     }
     if (dryRun) {
       logger.info('native.power.transition', { action, dry_run: true })
-      return done(true, null, { action, force, mechanism: 'preview' }, { reason: 'dry run applies nothing' })
+      return report(done(true, null, { action, force, mechanism: 'preview' }, { reason: 'dry run applies nothing' }), true)
     }
-    if (!args.confirmed) {
+    const refused = gateByGrant(ctx.grant, COMPUTED, dryRun)
+    if (refused) {
       logger.error('native.power.transition', { code: 'E_DENIED' })
-      return failed(dryRun, 'E_DENIED', 'tier 3 requires confirmation')
+      return refused
     }
     if (!ctx.idempotencyKey) return failed(dryRun, 'E_DENIED', 'an idempotency key is required')
     const prior = recalled(ctx.idempotencyKey)

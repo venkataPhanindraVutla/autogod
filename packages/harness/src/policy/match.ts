@@ -50,9 +50,33 @@ function allStrings(args: Record<string, unknown>): string[] {
   return out
 }
 
+/**
+ * A force push in a command string: a `git ... push` whose arguments carry `--force`, a short-flag
+ * cluster with `f` (`-f`, `-fu`) or a `+refspec` (`origin +main`). `--force-with-lease` is not a force
+ * push here. The same flag outside a git push (`rm -f`, `docker rm -f`) is not one either.
+ */
 function hasForceFlag(value: string): boolean {
-  return value.split(/\s+/).some((token) => token === '--force' || token === '-f')
+  for (const segment of value.split(/&&|\|\||[;&|\n(){}]/)) {
+    const tokens = segment
+      .trim()
+      .split(/\s+/)
+      .map((token) => token.replace(/^['"]+|['"]+$/g, ''))
+      .filter((token) => token.length > 0)
+    const git = tokens.findIndex((token) => token === 'git' || token.endsWith('/git'))
+    if (git < 0) continue
+    const push = tokens.indexOf('push', git + 1)
+    if (push < 0) continue
+    for (const token of tokens.slice(push + 1)) {
+      if (token === '--force') return true
+      if (/^-[A-Za-z]*f[A-Za-z]*$/.test(token)) return true
+      if (token.length > 1 && token.startsWith('+')) return true
+    }
+  }
+  return false
 }
+
+/** Every `docker <noun> prune`, with or without -f: the confirmation is the safety, not the flag. */
+const DOCKER_PRUNE = /\bdocker\b[\s\S]*\b(?:system|volume|image|container|network|builder)\b[\s\S]*\bprune\b/
 
 function isInside(candidate: string, root: string): boolean {
   const resolvedRoot = path.resolve(root)
@@ -238,7 +262,7 @@ export function triggerMatches(
   }
   if (trigger === 'docker_prune') {
     if (args.prune === true) return true
-    return allStrings(args).some((value) => /\bdocker\b[\s\S]*\bsystem\b[\s\S]*\bprune\b/.test(value))
+    return allStrings(args).some((value) => DOCKER_PRUNE.test(value))
   }
   if (trigger === 'media_capture_on') {
     // ADR-0007: turning a mic or camera on, or starting a screen or window share. Off never matches.

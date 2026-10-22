@@ -2,6 +2,7 @@ import path from 'node:path'
 import { homedir } from 'node:os'
 import { isRootedPath } from '@omnis/shared/platform'
 import type { Capability, ErrorCode, EscalationTrigger, Tier } from '@omnis/capability-spec'
+import { deniedForGrant, grantShortfall, type Grant } from '@omnis/shared'
 import type { ShellArgs } from './capability.js'
 import { triggerMatches } from './match.js'
 import { BashParseError, parseBash, type SimpleCommand } from './parse.js'
@@ -35,7 +36,17 @@ export interface ShellDecision {
   action: 'allow' | 'deny'
   tier: Tier
   escalations: EscalationTrigger[]
-  error?: { code: ErrorCode; explanation: string }
+  error?: { code: ErrorCode; explanation: string; required_tier?: Tier; required_triggers?: EscalationTrigger[] }
+}
+
+/** What the grant gives the matcher: the harness's roots and org domains, never the plan's. */
+export interface ShellContext {
+  roots: readonly string[]
+  orgDomains: readonly string[]
+}
+
+export function contextOf(grant: Grant | undefined): ShellContext {
+  return { roots: grant?.roots ?? [], orgDomains: grant?.org_domains ?? [] }
 }
 
 function under(candidate: string, prefix: string): boolean {
@@ -116,11 +127,11 @@ function deny(explanation: string, tier: Tier): ShellDecision {
 }
 
 /**
- * Hard-deny rm -rf on a system path, then apply the capability's escalation
- * list. A missing policy decision approves only the base tier: a raised
- * tier is refused. allowed_tier cannot lower the tier that was computed.
+ * The tier and triggers the capability's escalation list gives these arguments, and the hard denials
+ * that no grant can lift (an unparsable command, rm -rf on a system path). It never looks at what was
+ * approved: a dry run reports it, and `assessCommand` compares it to the grant.
  */
-export function assessCommand(capability: Capability, args: ShellArgs): ShellDecision {
+export function computeCommand(capability: Capability, args: ShellArgs, context: ShellContext): ShellDecision {
   let commands: SimpleCommand[]
   try {
     commands = parseBash(args.command)
@@ -132,7 +143,6 @@ export function assessCommand(capability: Capability, args: ShellArgs): ShellDec
   if (commands.some((command) => rmRfHitsSystem(command.argv, args.cwd))) {
     return deny('rm -rf on a system path is denied', capability.tier)
   }
-  const context = { roots: args.roots, orgDomains: args.org_domains }
   const matched = matchArgs(args.command, args.cwd, commands)
   let tier: Tier = capability.tier
   const escalations: EscalationTrigger[] = []
@@ -142,17 +152,34 @@ export function assessCommand(capability: Capability, args: ShellArgs): ShellDec
     if (rule.raise_to > tier) tier = rule.raise_to
   }
   if (tier < capability.tier) tier = capability.tier
-  const ceiling = args.policy?.allowed_tier ?? capability.tier
-  const approved = new Set(args.policy?.triggers ?? [])
-  const missing = escalations.filter((trigger) => !approved.has(trigger))
-  if (tier > ceiling || missing.length > 0) {
-    const names = missing.length > 0 ? missing.join(', ') : 'the raised tier'
-    return {
-      action: 'deny',
-      tier,
-      escalations,
-      error: { code: 'E_DENIED', explanation: `command policy refused ${names}` },
-    }
-  }
   return { action: 'allow', tier, escalations }
+}
+
+/**
+ * ADR-0011 tool rule. The computed tier must be within the grant, its triggers approved, and a tier 3
+ * must come from a click or a key press. A shortfall is E_DENIED with `required_tier` and
+ * `required_triggers`, so the executor raises the node and asks again.
+ */
+export function assessCommand(capability: Capability, args: ShellArgs, grant: Grant | undefined): ShellDecision {
+  const computed = computeCommand(capability, args, contextOf(grant))
+  if (computed.action === 'deny') return computed
+  const shortfall = grantShortfall(grant, { tier: computed.tier, triggers: computed.escalations })
+  if (!shortfall) return computed
+  const refused = deniedForGrant(shortfall, false).error!
+  return { action: 'deny', tier: computed.tier, escalations: computed.escalations, error: refused as ShellDecision['error'] }
+}
+
+/**
+ * The grant a tool gives the command it builds itself. The calling tool already checked the call's
+ * grant against its own computed tier; this is the same grant, with the working directory added to the
+ * roots (a macOS temp dir is spelled two ways) and at least the shell's own tier, so the shell's base
+ * tier is not read as a raise. It never adds a trigger and never turns a voice approval into a click.
+ */
+export function shellGrantFrom(grant: Grant | undefined, cwd: string, extraRoots: readonly string[] = []): Grant | undefined {
+  if (!grant) return undefined
+  return {
+    ...grant,
+    tier: grant.tier < 2 ? 2 : grant.tier,
+    roots: [...new Set([...grant.roots, ...extraRoots, cwd])],
+  }
 }

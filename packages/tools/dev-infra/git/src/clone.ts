@@ -1,6 +1,6 @@
 import path from 'node:path'
 import type { TierEscalation } from '../../../../capability-spec/src/index.js'
-import { createId, type ToolContext, type ToolResultBody } from '../../../../shared/src/index.js'
+import { createId, gateByGrant, type ToolContext, type ToolResultBody } from '../../../../shared/src/index.js'
 import { mapOutput } from './command.js'
 import { markCreated, remember } from './journal.js'
 import { activeTriggers, evaluate, inside } from './policy.js'
@@ -30,8 +30,9 @@ export async function executeClone(args: CloneArgs, ctx: ToolContext, deps: Clon
   if (base === '.' || base === '..' || base.startsWith('-') || base.includes('..')) {
     return failed(ctx.dryRun, 'E_UNSUPPORTED', 'the destination path is not usable', null)
   }
-  const outside = !inside(dest, args.roots) || !inside(parent, args.roots)
-  const gate = evaluate(1, RULES, activeTriggers({ outside }), args.policy)
+  const roots = ctx.grant?.roots ?? []
+  const outside = !inside(dest, roots) || !inside(parent, roots)
+  const gate = evaluate(1, RULES, activeTriggers({ outside }))
   const before: PublicBefore = {
     action: args.action,
     tier: gate.tier,
@@ -39,7 +40,8 @@ export async function executeClone(args: CloneArgs, ctx: ToolContext, deps: Clon
     rung: args.action === 'init' ? 'T0' : 'T1',
   }
   if (args.url && textIsSecret(args.url)) return failed(ctx.dryRun, 'E_DENIED', SECRET_BLOCKED, before)
-  if (gate.refusal) return failed(ctx.dryRun, 'E_DENIED', gate.refusal, before)
+  const refused = gateByGrant(ctx.grant, { tier: gate.tier, triggers: gate.escalations }, ctx.dryRun, before)
+  if (refused) return refused
   if (args.action === 'clone' && !args.url) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'the url is not a plain git remote', null)
   if (ctx.dryRun) return preview(before, { command_kind: args.action, via: args.via })
   if (args.action === 'clone') {
@@ -59,8 +61,7 @@ export async function executeClone(args: CloneArgs, ctx: ToolContext, deps: Clon
   } else {
     const output = await deps.runner.run(`git init -- ${shQuote(base)}`, parent, {
       timeoutMs: args.timeout_ms,
-      roots: args.roots,
-      policy: args.policy,
+      grant: ctx.grant,
       signal: ctx.signal,
     })
     const failure = mapOutput(output, 'git', before)
@@ -69,6 +70,6 @@ export async function executeClone(args: CloneArgs, ctx: ToolContext, deps: Clon
   const handle = createId('git')
   const marked = await markCreated(dest, handle)
   if (!marked) return applied(before, { created: true }, null, 'the clone did not create a git directory to mark')
-  remember({ kind: 'remove', dir: dest, roots: args.roots }, handle)
+  remember({ kind: 'remove', dir: dest }, handle)
   return applied(before, { created: true }, handle)
 }

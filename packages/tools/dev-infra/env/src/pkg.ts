@@ -1,7 +1,7 @@
 import path from 'node:path'
 import type { ToolContext, ToolResultBody } from '@omnis/shared'
 import type { PkgArgs } from './schema.js'
-import { confirmTier, place, projectDir } from './gate.js'
+import { confirmTier, grantedRoots, place, projectDir } from './gate.js'
 import { isErrno, resolveInside } from './paths.js'
 import { captureFile, handleId, openJournal, readSnapshot, restoreSnapshot, saveCaptures, type JournalEntry } from './journal.js'
 import { joinArgv, nonZero, runPlanned, type CommandRunner } from './invoke.js'
@@ -21,19 +21,17 @@ export async function executePkg(args: PkgArgs, ctx: ToolContext, runner: Comman
   if (REFUSED[args.manager]) return failed(ctx.dryRun, 'E_UNSUPPORTED', REFUSED[args.manager]!)
   if (args.action === 'undo') return undo(args, ctx)
   const mutating = args.action !== 'audit'
-  const project = await projectDir(args.roots, args.cwd, args.journal_dir, ctx.dryRun, 1, args.policy, !ctx.dryRun && mutating)
+  const project = await projectDir(ctx, args.cwd, args.journal_dir, 1, !ctx.dryRun && mutating)
   if ('result' in project) return project.result
   const denied = confirmTier(
-    ctx.dryRun,
+    ctx,
     1,
     project.tier,
-    args.policy,
     project.tier > 1 ? ['path_outside_root'] : [],
     { tier: project.tier, manager: args.manager, action: args.action },
-    'command policy refused path_outside_root',
   )
   if (denied) return denied
-  const command = await argvFor(args, ctx.dryRun)
+  const command = await argvFor(args, ctx)
   if (typeof command !== 'string') return command
   const summary: Record<string, unknown> = {
     tier: project.tier,
@@ -45,10 +43,9 @@ export async function executePkg(args: PkgArgs, ctx: ToolContext, runner: Comman
     command,
     cwd: project.cwd,
     timeout_ms: args.timeout_ms,
-    roots: args.roots,
     baseTier: 1 as const,
     tier: project.tier,
-    policy: args.policy,
+    triggers: project.tier > 1 ? (['path_outside_root'] as const) : [],
     summary,
   }
   if (ctx.dryRun || args.action === 'audit') {
@@ -79,12 +76,13 @@ export async function executePkg(args: PkgArgs, ctx: ToolContext, runner: Comman
   return applied(summary, { ...summary, exit_code: ran.exitCode, conflict: ran.conflict }, opened.handle)
 }
 
-async function argvFor(args: PkgArgs, dryRun: boolean): Promise<string | ToolResultBody> {
+async function argvFor(args: PkgArgs, ctx: ToolContext): Promise<string | ToolResultBody> {
+  const dryRun = ctx.dryRun
   const packages = args.packages ?? []
   if (args.action !== 'audit' && packages.length === 0) return failed(dryRun, 'E_UNSUPPORTED', 'a package name is required')
   if (args.manager === 'pip') {
     if (!args.venv) return failed(dryRun, 'E_UNSUPPORTED', 'pip installs run inside a project virtualenv and do not modify global libraries')
-    const root = await place(args.roots, args.venv, dryRun, 1, args.policy)
+    const root = await place(ctx, args.venv, 1)
     if ('result' in root) return root.result
     const bin = path.join(root.path, 'bin', 'pip')
     const pip = pipArgv(args.action, bin, packages)
@@ -124,14 +122,14 @@ async function undo(args: PkgArgs, ctx: ToolContext): Promise<ToolResultBody> {
   if (!args.undo_handle) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'an undo handle is required')
   const id = handleId('pkg', args.undo_handle)
   if (!id) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'the undo handle is not from dev.pkg.install')
-  const project = await projectDir(args.roots, args.cwd, args.journal_dir, ctx.dryRun, 1, args.policy, true)
+  const project = await projectDir(ctx, args.cwd, args.journal_dir, 1, true)
   if ('result' in project || !project.journal) {
     return 'result' in project ? project.result : failed(ctx.dryRun, 'E_UNSUPPORTED', 'a mutation needs a journal directory')
   }
   const snapshot = await readSnapshot(path.join(project.journal, id))
   if (!snapshot) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'the undo handle does not match a journal snapshot')
   for (const entry of snapshot.entries) {
-    const inside = await resolveInside(args.roots, entry.abs)
+    const inside = await resolveInside(grantedRoots(ctx), entry.abs)
     if (!inside || inside !== entry.abs) return failed(ctx.dryRun, 'E_DENIED', 'path is not inside a granted root', { tier: 3 })
   }
   if (ctx.dryRun) return finished(true, { tier: project.tier }, { restored: true, tier: project.tier }, 'dry run applies nothing')

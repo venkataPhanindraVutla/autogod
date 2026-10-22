@@ -4,7 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { ToolContext, ToolResultBody } from './deps.js'
-import { executeSearch, type SearchHit } from './execute.js'
+import { type SearchHit } from './execute.js'
+import { executeGranted } from './search-test-support.js'
 import { createCliHost, createProcessRunner } from './host.js'
 
 /**
@@ -60,16 +61,16 @@ describe.skipIf(!LIVE)('files.search.query on Linux (real plocate, fd, rg)', () 
   it('plocate answers from its database, with name, extension and size filters applied', async () => {
     process.env.OMNIS_TEST_PLOCATE_DB = database
     const host = createCliHost(createProcessRunner(), 'linux')
-    const all = await executeSearch({ path: root, roots: [root] }, CTX, host)
+    const all = await executeGranted({ path: root, roots: [root] }, CTX, host)
     expect(all.ok).toBe(true)
     expect(names(all)).toEqual(['.hidden-dir/secret.txt', 'big.bin', 'notes with spaces.txt', 'reports/2026/plan.md', 'reports/budget.txt'])
-    const txt = await executeSearch({ path: root, roots: [root], extension: 'txt' }, CTX, host)
+    const txt = await executeGranted({ path: root, roots: [root], extension: 'txt' }, CTX, host)
     expect(names(txt)).toEqual(['.hidden-dir/secret.txt', 'notes with spaces.txt', 'reports/budget.txt'])
-    const named = await executeSearch({ path: root, roots: [root], name: 'bud*' }, CTX, host)
+    const named = await executeGranted({ path: root, roots: [root], name: 'bud*' }, CTX, host)
     expect(names(named)).toEqual(['reports/budget.txt'])
-    const big = await executeSearch({ path: root, roots: [root], min_bytes: 4000 }, CTX, host)
+    const big = await executeGranted({ path: root, roots: [root], min_bytes: 4000 }, CTX, host)
     expect(names(big)).toEqual(['big.bin'])
-    const dated = await executeSearch({ path: root, roots: [root], modified_before: '2026-04-01T00:00:00Z' }, CTX, host)
+    const dated = await executeGranted({ path: root, roots: [root], modified_before: '2026-04-01T00:00:00Z' }, CTX, host)
     expect(names(dated)).toEqual(['reports/budget.txt'])
   })
 
@@ -78,7 +79,7 @@ describe.skipIf(!LIVE)('files.search.query on Linux (real plocate, fd, rg)', () 
     await writeFile(path.join(root, 'fresh.txt'), 'new Budget file\n')
     // The index answers non-empty here, so only a walker run would add it; assert the documented behaviour.
     const host = createCliHost(createProcessRunner(), 'linux')
-    const result = await executeSearch({ path: root, roots: [root], extension: 'txt' }, CTX, host)
+    const result = await executeGranted({ path: root, roots: [root], extension: 'txt' }, CTX, host)
     expect(result.ok).toBe(true)
     // plocate's answer is trusted when it is not empty: the stale index does not list fresh.txt.
     expect(names(result)).not.toContain('fresh.txt')
@@ -90,7 +91,7 @@ describe.skipIf(!LIVE)('files.search.query on Linux (real plocate, fd, rg)', () 
     const host = createCliHost(createProcessRunner(), 'linux')
     await mkdir(path.join(root, 'sub'), { recursive: true })
     await writeFile(path.join(root, 'sub', 'walked.txt'), 'x')
-    const result = await executeSearch({ path: root, roots: [root], extension: 'txt' }, CTX, host)
+    const result = await executeGranted({ path: root, roots: [root], extension: 'txt' }, CTX, host)
     expect(result.ok).toBe(true)
     expect(names(result)).toContain('sub/walked.txt')
     expect(names(result)).toContain('.hidden-dir/secret.txt')
@@ -100,7 +101,7 @@ describe.skipIf(!LIVE)('files.search.query on Linux (real plocate, fd, rg)', () 
   it('content search with real ripgrep returns line numbers', async () => {
     process.env.OMNIS_TEST_PLOCATE_DB = path.join(root, 'no-such.db')
     const host = createCliHost(createProcessRunner(), 'linux')
-    const result = await executeSearch({ path: root, roots: [root], extension: 'txt', content: 'Budget' }, CTX, host)
+    const result = await executeGranted({ path: root, roots: [root], extension: 'txt', content: 'Budget' }, CTX, host)
     expect(result.ok).toBe(true)
     const hits = (result.after as { hits: SearchHit[] }).hits
     const budget = hits.find((hit) => hit.path.endsWith('reports/budget.txt'))
@@ -114,7 +115,7 @@ describe.skipIf(!LIVE)('files.search.query on Linux (real plocate, fd, rg)', () 
     try {
       await writeFile(path.join(outside, 'secret.txt'), 'x')
       await symlink(path.join(outside, 'secret.txt'), path.join(root, 'escape.txt'))
-      const result = await executeSearch({ path: root, roots: [root] }, CTX, createCliHost(createProcessRunner(), 'linux'))
+      const result = await executeGranted({ path: root, roots: [root] }, CTX, createCliHost(createProcessRunner(), 'linux'))
       // fd --type f leaves symlinks out; a tool that lists one is refused by the grant check. Never listed as a hit.
       if (result.ok) expect(names(result)).not.toContain('escape.txt')
       else expect(result.error?.code).toBe('E_DENIED')

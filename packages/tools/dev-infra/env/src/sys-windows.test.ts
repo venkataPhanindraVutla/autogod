@@ -1,7 +1,8 @@
 import { mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { createId, type ToolContext } from '@omnis/shared'
+import { createId, type Grant, type ToolContext } from '@omnis/shared'
+import { testGrant } from '@omnis/shared/testing/grant'
 import type { HelperCall } from '@omnis/shared/platform'
 import { afterEach, describe, expect, it } from 'vitest'
 import { isPathName, isWindowsPathEntry, toolsWith, type CommandRunner } from './index.js'
@@ -17,7 +18,14 @@ async function scratch(): Promise<string> {
   return dir
 }
 
-const ctx = (dryRun: boolean): ToolContext => ({ dryRun, idempotencyKey: createId('env'), signal: undefined })
+const ctx = (dryRun: boolean, dir: string, grant: Partial<Grant> = {}): ToolContext => ({
+  dryRun,
+  idempotencyKey: createId('env'),
+  signal: undefined,
+  grant: testGrant({ roots: [dir], ...grant }),
+})
+/** A click that covered the machine-scope elevation, declared as path_outside_root. */
+const ELEVATED: Partial<Grant> = { tier: 3, triggers: ['path_outside_root'], method: 'click' }
 
 function recorder(exitCode = 0): { commands: string[]; runner: CommandRunner } {
   const commands: string[] = []
@@ -35,17 +43,15 @@ function recorder(exitCode = 0): { commands: string[]; runner: CommandRunner } {
   return { commands, runner }
 }
 
-const TIER3 = { allowed_tier: 3 as const, triggers: [] }
-
 describe('dev.sys.install on Windows (winget, tier 2 for user scope, tier 3 for machine scope)', () => {
-  const base = (dir: string) => ({ cwd: dir, roots: [dir], timeout_ms: 1000 })
+  const base = (dir: string) => ({ cwd: dir, timeout_ms: 1000 })
 
   it('a user-scope install is tier 2, uses exact ids, runs non-interactively and journals for undo', async () => {
     const dir = await scratch()
     const fake = recorder()
     const tools = toolsWith(fake.runner, 'win32')
     const request = { action: 'install', manager: 'winget', packages: ['Microsoft.PowerShell', 'Git.Git'], ...base(dir), journal_dir: path.join(dir, 'journal') }
-    const installed = await tools.sys.run(request, ctx(false))
+    const installed = await tools.sys.run(request, ctx(false, dir))
     expect(installed.ok).toBe(true)
     expect(installed.before).toMatchObject({ tier: 2, manager: 'winget', scope: 'user', elevation: 'none' })
     expect(installed.undo_handle).toMatch(/^sys:/)
@@ -54,7 +60,7 @@ describe('dev.sys.install on Windows (winget, tier 2 for user scope, tier 3 for 
     ])
     expect(JSON.stringify(installed)).not.toContain('log-not-for-the-result')
 
-    const undone = await tools.sys.run({ action: 'undo', manager: 'winget', undo_handle: installed.undo_handle, ...base(dir), journal_dir: path.join(dir, 'journal') }, ctx(false))
+    const undone = await tools.sys.run({ action: 'undo', manager: 'winget', undo_handle: installed.undo_handle, ...base(dir), journal_dir: path.join(dir, 'journal') }, ctx(false, dir))
     expect(undone.ok).toBe(true)
     expect(fake.commands[1]).toContain("'uninstall' '--id' 'Microsoft.PowerShell' '-e' '--silent' '--scope' 'user'")
   })
@@ -64,30 +70,29 @@ describe('dev.sys.install on Windows (winget, tier 2 for user scope, tier 3 for 
     const fake = recorder()
     const tools = toolsWith(fake.runner, 'win32')
     const request = { action: 'install', manager: 'winget', packages: ['Docker.DockerDesktop'], scope: 'machine', ...base(dir), journal_dir: path.join(dir, 'journal') }
-    const refused = await tools.sys.run(request, ctx(false))
+    const refused = await tools.sys.run(request, ctx(false, dir, { tier: 2, triggers: [], method: 'notify' }))
     expect(refused.ok).toBe(false)
-    expect(refused.error?.code).toBe('E_DENIED')
-    expect(refused.error?.explanation).toContain('tier 3')
-    const lowered = await tools.sys.run({ ...request, policy: { allowed_tier: 2, triggers: [] } }, ctx(false))
-    expect(lowered.error?.code).toBe('E_DENIED')
+    expect(refused.error).toMatchObject({ code: 'E_DENIED', required_tier: 3, required_triggers: ['path_outside_root'] })
+    const voice = await tools.sys.run(request, ctx(false, dir, { ...ELEVATED, method: 'voice' }))
+    expect(voice.error?.code).toBe('E_DENIED')
     expect(fake.commands).toEqual([])
-    const confirmed = await tools.sys.run({ ...request, policy: TIER3 }, ctx(false))
+    const confirmed = await tools.sys.run(request, ctx(false, dir, ELEVATED))
     expect(confirmed.ok).toBe(true)
     expect(confirmed.before).toMatchObject({ tier: 3, scope: 'machine', elevation: 'uac' })
     expect(fake.commands[0]).toContain("'--scope' 'machine'")
     // Undo of a machine install is a machine uninstall, so it needs the same confirmation.
     const undoRequest = { action: 'undo', manager: 'winget', undo_handle: confirmed.undo_handle, ...base(dir), journal_dir: path.join(dir, 'journal') }
-    expect((await tools.sys.run(undoRequest, ctx(false))).error?.code).toBe('E_DENIED')
-    expect((await tools.sys.run({ ...undoRequest, policy: TIER3 }, ctx(false))).ok).toBe(true)
+    expect((await tools.sys.run(undoRequest, ctx(false, dir, { tier: 2, triggers: [], method: 'notify' }))).error?.code).toBe('E_DENIED')
+    expect((await tools.sys.run(undoRequest, ctx(false, dir, ELEVATED))).ok).toBe(true)
   })
 
   it('query reads with winget list, and a missing package is a result, not an error', async () => {
     const dir = await scratch()
     const found = recorder(0)
-    const hit = await toolsWith(found.runner, 'win32').sys.run({ action: 'query', manager: 'winget', packages: ['Git.Git'], ...base(dir) }, ctx(false))
+    const hit = await toolsWith(found.runner, 'win32').sys.run({ action: 'query', manager: 'winget', packages: ['Git.Git'], ...base(dir) }, ctx(false, dir))
     expect(hit.after).toMatchObject({ found: true })
     expect(found.commands[0]).toBe("'winget' 'list' '--id' 'Git.Git' '-e' '--accept-source-agreements' '--disable-interactivity'")
-    const absent = await toolsWith(recorder(1).runner, 'win32').sys.run({ action: 'query', manager: 'winget', packages: ['No.Such'], ...base(dir) }, ctx(false))
+    const absent = await toolsWith(recorder(1).runner, 'win32').sys.run({ action: 'query', manager: 'winget', packages: ['No.Such'], ...base(dir) }, ctx(false, dir))
     expect(absent.after).toMatchObject({ found: false })
   })
 
@@ -95,10 +100,12 @@ describe('dev.sys.install on Windows (winget, tier 2 for user scope, tier 3 for 
     const dir = await scratch()
     const fake = recorder()
     const preview = await toolsWith(fake.runner, 'win32').sys.run(
-      { action: 'install', manager: 'winget', packages: ['Git.Git'], scope: 'machine', policy: TIER3, ...base(dir) },
-      ctx(true),
+      { action: 'install', manager: 'winget', packages: ['Git.Git'], scope: 'machine', ...base(dir) },
+      ctx(true, dir, { tier: 0, triggers: [], method: 'auto' }),
     )
     expect(preview.ok).toBe(true)
+    expect(preview.required_tier).toBe(3)
+    expect(preview.required_triggers).toEqual(['path_outside_root'])
     expect(preview.after).toMatchObject({ tier: 3, elevation: 'uac' })
     expect(fake.commands).toEqual([])
   })
@@ -106,7 +113,7 @@ describe('dev.sys.install on Windows (winget, tier 2 for user scope, tier 3 for 
   it('a failed install is not reported as done, and no journal handle is issued', async () => {
     const dir = await scratch()
     const tools = toolsWith(recorder(1).runner, 'win32')
-    const result = await tools.sys.run({ action: 'install', manager: 'winget', packages: ['Git.Git'], ...base(dir), journal_dir: path.join(dir, 'journal') }, ctx(false))
+    const result = await tools.sys.run({ action: 'install', manager: 'winget', packages: ['Git.Git'], ...base(dir), journal_dir: path.join(dir, 'journal') }, ctx(false, dir))
     expect(result.ok).toBe(false)
     expect(result.undo_handle).toBeNull()
   })
@@ -115,18 +122,18 @@ describe('dev.sys.install on Windows (winget, tier 2 for user scope, tier 3 for 
     const dir = await scratch()
     const tools = toolsWith(recorder().runner, 'win32')
     for (const manager of ['choco', 'homebrew', 'apt', 'dnf']) {
-      const result = await tools.sys.run({ action: 'query', manager, packages: ['x'], ...base(dir) }, ctx(false))
+      const result = await tools.sys.run({ action: 'query', manager, packages: ['x'], ...base(dir) }, ctx(false, dir))
       expect(result.error?.code, manager).toBe('E_UNSUPPORTED')
       expect(result.error?.explanation, manager).toBeTruthy()
     }
-    const choco = await tools.sys.run({ action: 'query', manager: 'choco', packages: ['x'], ...base(dir) }, ctx(false))
+    const choco = await tools.sys.run({ action: 'query', manager: 'choco', packages: ['x'], ...base(dir) }, ctx(false, dir))
     expect(choco.error?.explanation).toContain('winget')
   })
 
   it('winget is E_UNSUPPORTED on macOS and Linux', async () => {
     const dir = await scratch()
     for (const os of ['darwin', 'linux'] as const) {
-      const result = await toolsWith(recorder().runner, os).sys.run({ action: 'query', manager: 'winget', packages: ['Git.Git'], ...base(dir) }, ctx(false))
+      const result = await toolsWith(recorder().runner, os).sys.run({ action: 'query', manager: 'winget', packages: ['Git.Git'], ...base(dir) }, ctx(false, dir))
       expect(result.error?.code).toBe('E_UNSUPPORTED')
     }
   })
@@ -154,7 +161,7 @@ function fakeRegistry(initial: Record<string, { value: string; kind: 'string' | 
 }
 
 describe('dev.env.set target registry on Windows (HKCU\\Environment through the helper)', () => {
-  const base = (dir: string) => ({ target: 'registry' as const, roots: [dir], journal_dir: path.join(dir, 'journal') })
+  const base = (dir: string) => ({ target: 'registry' as const, journal_dir: path.join(dir, 'journal') })
 
   it('validates folder entries and PATH names', () => {
     expect(isWindowsPathEntry('C:\\tools\\bin')).toBe(true)
@@ -168,7 +175,7 @@ describe('dev.env.set target registry on Windows (HKCU\\Environment through the 
     const dir = await scratch()
     const registry = fakeRegistry({ EDITOR: { value: 'notepad', kind: 'string' } })
     const tools = toolsWith(recorder().runner, 'win32', registry)
-    const set = await tools.envSet.run({ action: 'set', key: 'EDITOR', value: 'code', ...base(dir) }, ctx(false))
+    const set = await tools.envSet.run({ action: 'set', key: 'EDITOR', value: 'code', ...base(dir) }, ctx(false, dir))
     expect(set.ok).toBe(true)
     expect(set.undo_handle).toMatch(/^env:/)
     expect(registry.store.get('EDITOR')).toEqual({ value: 'code', kind: 'string' })
@@ -177,7 +184,7 @@ describe('dev.env.set target registry on Windows (HKCU\\Environment through the 
     const handle = (set.undo_handle as string).slice(4)
     const backupFile = path.join(dir, 'journal', handle, 'registry.json')
     expect(JSON.parse(await readFile(backupFile, 'utf8'))).toMatchObject({ name: 'EDITOR', existed: true, value: 'notepad' })
-    const undone = await tools.envSet.run({ action: 'undo', undo_handle: set.undo_handle, ...base(dir) }, ctx(false))
+    const undone = await tools.envSet.run({ action: 'undo', undo_handle: set.undo_handle, ...base(dir) }, ctx(false, dir))
     expect(undone.ok).toBe(true)
     expect(registry.store.get('EDITOR')).toEqual({ value: 'notepad', kind: 'string' })
   })
@@ -186,9 +193,9 @@ describe('dev.env.set target registry on Windows (HKCU\\Environment through the 
     const dir = await scratch()
     const registry = fakeRegistry({})
     const tools = toolsWith(recorder().runner, 'win32', registry)
-    const set = await tools.envSet.run({ action: 'set', key: 'FOO', value: 'bar', ...base(dir) }, ctx(false))
+    const set = await tools.envSet.run({ action: 'set', key: 'FOO', value: 'bar', ...base(dir) }, ctx(false, dir))
     expect(registry.store.has('FOO')).toBe(true)
-    await tools.envSet.run({ action: 'undo', undo_handle: set.undo_handle, ...base(dir) }, ctx(false))
+    await tools.envSet.run({ action: 'undo', undo_handle: set.undo_handle, ...base(dir) }, ctx(false, dir))
     expect(registry.store.has('FOO')).toBe(false)
   })
 
@@ -196,10 +203,10 @@ describe('dev.env.set target registry on Windows (HKCU\\Environment through the 
     const dir = await scratch()
     const registry = fakeRegistry({ Path: { value: '%USERPROFILE%\\bin;C:\\Python', kind: 'expandable' } })
     const tools = toolsWith(recorder().runner, 'win32', registry)
-    const first = await tools.envSet.run({ action: 'append', key: 'Path', value: 'C:\\tools\\bin', ...base(dir) }, ctx(false))
+    const first = await tools.envSet.run({ action: 'append', key: 'Path', value: 'C:\\tools\\bin', ...base(dir) }, ctx(false, dir))
     expect(first.ok).toBe(true)
     expect(registry.store.get('Path')).toEqual({ value: 'C:\\tools\\bin;%USERPROFILE%\\bin;C:\\Python', kind: 'expandable' })
-    const again = await tools.envSet.run({ action: 'append', key: 'Path', value: 'c:\\TOOLS\\bin', ...base(dir) }, ctx(false))
+    const again = await tools.envSet.run({ action: 'append', key: 'Path', value: 'c:\\TOOLS\\bin', ...base(dir) }, ctx(false, dir))
     expect(again.ok).toBe(true)
     expect(again.undo_handle).toBeNull()
     expect(registry.calls.filter((call) => call.method === 'env.user.write')).toHaveLength(1)
@@ -209,10 +216,10 @@ describe('dev.env.set target registry on Windows (HKCU\\Environment through the 
     const dir = await scratch()
     const registry = fakeRegistry({ Path: { value: 'C:\\a', kind: 'expandable' } })
     const tools = toolsWith(recorder().runner, 'win32', registry)
-    expect((await tools.envSet.run({ action: 'set', key: 'Path', value: 'C:\\x', ...base(dir) }, ctx(false))).error?.code).toBe('E_DENIED')
-    expect((await tools.envSet.run({ action: 'clear', key: 'PATH', ...base(dir) }, ctx(false))).error?.code).toBe('E_DENIED')
-    expect((await tools.envSet.run({ action: 'append', key: 'Path', value: 'relative\\dir', ...base(dir) }, ctx(false))).error?.code).toBe('E_DENIED')
-    expect((await tools.envSet.run({ action: 'append', key: 'EDITOR', value: 'C:\\x', ...base(dir) }, ctx(false))).error?.code).toBe('E_UNSUPPORTED')
+    expect((await tools.envSet.run({ action: 'set', key: 'Path', value: 'C:\\x', ...base(dir) }, ctx(false, dir))).error?.code).toBe('E_DENIED')
+    expect((await tools.envSet.run({ action: 'clear', key: 'PATH', ...base(dir) }, ctx(false, dir))).error?.code).toBe('E_DENIED')
+    expect((await tools.envSet.run({ action: 'append', key: 'Path', value: 'relative\\dir', ...base(dir) }, ctx(false, dir))).error?.code).toBe('E_DENIED')
+    expect((await tools.envSet.run({ action: 'append', key: 'EDITOR', value: 'C:\\x', ...base(dir) }, ctx(false, dir))).error?.code).toBe('E_UNSUPPORTED')
     expect(registry.calls.filter((call) => call.method === 'env.user.write')).toEqual([])
   })
 
@@ -220,7 +227,7 @@ describe('dev.env.set target registry on Windows (HKCU\\Environment through the 
     const dir = await scratch()
     const registry = fakeRegistry({})
     const tools = toolsWith(recorder().runner, 'win32', registry)
-    const preview = await tools.envSet.run({ action: 'set', key: 'FOO', value: 'bar', ...base(dir) }, ctx(true))
+    const preview = await tools.envSet.run({ action: 'set', key: 'FOO', value: 'bar', ...base(dir) }, ctx(true, dir))
     expect(preview.ok).toBe(true)
     expect(registry.store.size).toBe(0)
     expect(await readdir(dir)).toEqual([])
@@ -230,14 +237,14 @@ describe('dev.env.set target registry on Windows (HKCU\\Environment through the 
     const dir = await scratch()
     const registry = fakeRegistry({ TOKEN: { value: 'sk-secret', kind: 'string' }, Path: { value: 'C:\\a;C:\\b', kind: 'expandable' } })
     const tools = toolsWith(recorder().runner, 'win32', registry)
-    const names = await tools.envSet.run({ action: 'inspect', ...base(dir) }, ctx(false))
+    const names = await tools.envSet.run({ action: 'inspect', ...base(dir) }, ctx(false, dir))
     expect(names.after).toMatchObject({ keys: ['Path', 'TOKEN'] })
-    const secret = await tools.envSet.run({ action: 'inspect', key: 'TOKEN', ...base(dir) }, ctx(false))
+    const secret = await tools.envSet.run({ action: 'inspect', key: 'TOKEN', ...base(dir) }, ctx(false, dir))
     expect(secret.after).toMatchObject({ exists: true })
     expect(JSON.stringify(secret)).not.toContain('sk-secret')
-    const path1 = await tools.envSet.run({ action: 'inspect', key: 'Path', ...base(dir) }, ctx(false))
+    const path1 = await tools.envSet.run({ action: 'inspect', key: 'Path', ...base(dir) }, ctx(false, dir))
     expect(path1.after).toMatchObject({ entries: ['C:\\a', 'C:\\b'] })
-    const cleared = await tools.envSet.run({ action: 'clear', key: 'TOKEN', ...base(dir) }, ctx(false))
+    const cleared = await tools.envSet.run({ action: 'clear', key: 'TOKEN', ...base(dir) }, ctx(false, dir))
     expect(cleared.ok).toBe(true)
     expect(registry.store.has('TOKEN')).toBe(false)
   })
@@ -248,20 +255,20 @@ describe('dev.env.set target registry on Windows (HKCU\\Environment through the 
       method === 'env.user.read'
         ? { ok: true, after: { exists: false, kind: null, value: null } }
         : { ok: false, failure: { code: 'E_DENIED', explanation: 'the registry refused the write' } }
-    const denied = await toolsWith(recorder().runner, 'win32', failing).envSet.run({ action: 'set', key: 'FOO', value: 'x', ...base(dir) }, ctx(false))
+    const denied = await toolsWith(recorder().runner, 'win32', failing).envSet.run({ action: 'set', key: 'FOO', value: 'x', ...base(dir) }, ctx(false, dir))
     expect(denied.error).toEqual({ code: 'E_DENIED', explanation: 'the registry refused the write' })
     const previous = { native: process.env.OMNIS_NATIVE_HELPER, legacy: process.env.OMNIS_MACOS_HELPER }
     delete process.env.OMNIS_NATIVE_HELPER
     delete process.env.OMNIS_MACOS_HELPER
     try {
-      const none = await toolsWith(recorder().runner, 'win32').envSet.run({ action: 'inspect', ...base(dir) }, ctx(false))
+      const none = await toolsWith(recorder().runner, 'win32').envSet.run({ action: 'inspect', ...base(dir) }, ctx(false, dir))
       expect(none.error?.explanation).toContain('OMNIS_NATIVE_HELPER')
     } finally {
       if (previous.native !== undefined) process.env.OMNIS_NATIVE_HELPER = previous.native
       if (previous.legacy !== undefined) process.env.OMNIS_MACOS_HELPER = previous.legacy
     }
     for (const os of ['darwin', 'linux'] as const) {
-      const result = await toolsWith(recorder().runner, os, failing).envSet.run({ action: 'inspect', ...base(dir) }, ctx(false))
+      const result = await toolsWith(recorder().runner, os, failing).envSet.run({ action: 'inspect', ...base(dir) }, ctx(false, dir))
       expect(result.error?.code).toBe('E_UNSUPPORTED')
       expect(result.error?.explanation).toContain('Windows')
     }

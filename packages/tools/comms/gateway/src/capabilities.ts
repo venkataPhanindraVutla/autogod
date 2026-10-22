@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { CapabilitySchema, ToolResultSchema, type ErrorCode } from '@omnis/capability-spec'
-import { createId, createLogger, defineTool, type Logger, type ToolContext, type ToolDefinition, type ToolResultBody } from '@omnis/shared'
+import { createId, createLogger, defineTool, gateByGrant, reportTier, type Logger, type ToolContext, type ToolDefinition, type ToolResultBody } from '@omnis/shared'
 import { z } from 'zod'
 import {
   LabelRequestSchema,
@@ -74,10 +74,31 @@ function failure(dryRun: boolean, code: ErrorCode, explanation: string): ToolRes
   })
 }
 
-function withoutResend(args: unknown): unknown {
-  if (typeof args !== 'object' || args === null) return args
-  const { resend_confirmed: _ignored, ...rest } = args as Record<string, unknown>
-  return rest
+/**
+ * A retry found a send left pending that the connector cannot prove was not delivered. The tool refuses
+ * with E_DENIED and the `resend` trigger; the executor holds the node, reads back that the message may
+ * already have been sent, and only a click, a key or (at tier 2) a voice approval puts `resend` in the grant.
+ */
+function resendRequired(): ToolResultBody {
+  return result({
+    ok: false,
+    dry_run: false,
+    before: null,
+    after: null,
+    undo_handle: null,
+    undo_unavailable_reason: 'nothing was changed',
+    error: {
+      code: 'E_DENIED',
+      explanation: 'the message may already have been sent; it is sent again only after the user confirms a resend',
+      required_tier: 2,
+      required_triggers: ['resend'],
+    },
+  })
+}
+
+/** Send is tier 2; a new external recipient raises it to tier 3. */
+function computedSend(external: readonly string[]): { tier: 2 | 3; triggers: ('external_recipient')[] } {
+  return external.length > 0 ? { tier: 3, triggers: ['external_recipient'] } : { tier: 2, triggers: [] }
 }
 
 function fingerprint(value: unknown): string {
@@ -139,7 +160,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
     const journal = deps.journal
     if (plan && journal) {
       const key = ctx.idempotencyKey
-      const print = fingerprint(withoutResend(args))
+      const print = fingerprint(args)
       return guarded(id, false, connectorId, async () => {
         // The pending row is committed before the connector is called.
         const { entry, created } = journal.begin({ capability: id, key, connector: connectorId, account: plan.account, fingerprint: print })
@@ -152,9 +173,10 @@ export function createGateway(deps: GatewayDeps): Gateway {
             journal.complete(id, key, found)
             return plan.build(found)
           }
-          if (plan.requireConfirmation && !plan.confirmed) {
+          if (plan.requireConfirmation && !plan.resend) {
             // The lookup is not authoritative for this connector, so "not found" does not prove "not sent".
-            return failure(false, 'E_PARTIAL', `the message may have been sent; confirm before resending (journal ${entry.client_id}, pass resend_confirmed: true)`)
+            // ADR-0011: a pending send is released only by the harness asking the user again. The grant then carries `resend`.
+            return resendRequired()
           }
         } else if (!created && plan.reconcileRequired) {
           return failure(false, 'E_PARTIAL', 'a previous attempt may have been sent and this connector cannot confirm it; check the mailbox before retrying')
@@ -176,7 +198,20 @@ export function createGateway(deps: GatewayDeps): Gateway {
     return out
   }
 
-  const sendArgs = ConnectorIdSchema.and(SendRequestSchema).and(z.object({ resend_confirmed: z.boolean().optional() }))
+  const sendSchema = ConnectorIdSchema.and(SendRequestSchema)
+/** ADR-0011: safety inputs come from the call's grant. A plan that names one is refused, not stripped. */
+const RESERVED = ['grant', 'policy', 'allowed_tier', 'confirmed', 'resend_confirmed', 'roots', 'org_domains', 'bin']
+const sendArgs = {
+  parse(input: unknown): z.infer<typeof sendSchema> {
+    if (typeof input === 'object' && input !== null && RESERVED.some((key) => Object.hasOwn(input, key))) {
+      throw new Error('arguments do not match the schema')
+    }
+    return sendSchema.parse(input)
+  },
+  toJSONSchema(): Record<string, unknown> {
+    return z.toJSONSchema(sendSchema, { io: 'input' }) as Record<string, unknown>
+  },
+}
   const send = defineTool({
     id: 'comms.message.send',
     description: 'Send a message through a connector. Tier 2; new external recipients raise it to tier 3.',
@@ -187,7 +222,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
     tier_escalation: [{ trigger: 'external_recipient', raise_to: 3 }],
     args: sendArgs,
     async run(raw, ctx) {
-      const { connector: connectorId, resend_confirmed: resendConfirmed, ...request } = sendArgs.parse(raw)
+      const { connector: connectorId, ...request } = sendArgs.parse(raw)
       const build = (outcome: Outcome): ToolResultBody => {
         const sent = outcome as { message_id: string; thread_id?: string | null }
         return result({
@@ -212,7 +247,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
       const plan: JournalPlan | undefined = known === null ? undefined : {
         account: request.account,
         requireConfirmation: known.lookupAuthoritative === false,
-        confirmed: resendConfirmed === true,
+        resend: ctx.grant?.triggers.includes('resend') === true,
         execute: async (clientId) => {
           const c = connector()
           const files = attachments()
@@ -233,6 +268,15 @@ export function createGateway(deps: GatewayDeps): Gateway {
           : { reconcileRequired: true }),
         build,
       }
+      // ADR-0011 tool rule for a live send: a new external recipient makes it tier 3, so the grant must cover that.
+      if (!ctx.dryRun && known !== null) {
+        const all = [...request.recipients, ...(request.cc ?? []), ...(request.bcc ?? [])]
+        // A chat connector resolves recipients over the network; the tier probe already did that with these same
+        // arguments, so the live gate adds no second lookup and uses the domain rule only where there is no resolver.
+        const external = known.resolveTargets ? [] : newExternalRecipients(all, deps.recipientContext())
+        const refused = gateByGrant(ctx.grant, computedSend(external), false)
+        if (refused) return refused
+      }
       return mutation(
         'comms.message.send',
         connectorId,
@@ -248,7 +292,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
           const external = targets ? targets.filter((t) => t.external).map((t) => t.input) : newExternalRecipients(all, deps.recipientContext())
           const files = attachments()
           if (ctx.dryRun) {
-            return result({
+            return reportTier(result({
               ok: true,
               dry_run: true,
               before: null,
@@ -264,7 +308,7 @@ export function createGateway(deps: GatewayDeps): Gateway {
               },
               undo_handle: null,
               undo_unavailable_reason: 'a sent message cannot be recalled; this is a preview',
-            })
+            }), computedSend(external))
           }
           const sent = await c.send({ ...request, attachments: files.map((f) => f.path) }, connectorContext(c, request.account, ctx))
           return build(sent)

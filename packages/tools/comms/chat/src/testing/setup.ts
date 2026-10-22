@@ -1,3 +1,4 @@
+import { testGrant } from '@omnis/shared/testing/grant'
 import {
   createConnectorRegistry,
   createGateway,
@@ -75,5 +76,5 @@ export async function rig(opts: {
   }
 }
 
-export const live = (key: string) => ({ dryRun: false, idempotencyKey: key, signal: undefined })
+export const live = (key: string) => ({ dryRun: false, idempotencyKey: key, grant: testGrant({ triggers: ['external_recipient'] }), signal: undefined })
 export const dry = { dryRun: true, idempotencyKey: undefined, signal: undefined }

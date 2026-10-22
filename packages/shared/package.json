@@ -5,7 +5,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./platform": "./src/platform/index.ts",
-    "./testing/swift": "./src/testing/swift.ts"
+    "./testing/swift": "./src/testing/swift.ts",
+    "./testing/grant": "./src/testing/grant.ts"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json --noEmit",

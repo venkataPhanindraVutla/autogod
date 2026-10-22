@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { swiftc } from '@omnis/shared/testing/swift'
+import { testGrant } from '@omnis/shared/testing/grant'
+import type { Grant } from '@omnis/shared'
 import { createLogger } from '../../../../../shared/src/index.js'
 import type { ErrorCode } from '../../../../../capability-spec/src/index.js'
 import {
@@ -21,9 +23,11 @@ import {
   type PowerReading,
 } from './power.js'
 
-const ctx = (dryRun: boolean, idempotencyKey?: string) => ({
+/** The executor's grant after a click. Pass `null` for a call that carries none. */
+const ctx = (dryRun: boolean, idempotencyKey?: string, grant: Grant | null = testGrant()) => ({
   dryRun,
   idempotencyKey,
+  grant: grant ?? undefined,
   signal: undefined,
 })
 
@@ -120,9 +124,9 @@ describe('T-104 native power and diagnostics', () => {
     const host = memoryHost()
     const transition = tool('native.power.transition', host)
     expect(transition.tier).toBe(3)
-    const denied = await transition.run({ action: 'shutdown', when: { kind: 'now' } }, ctx(false, 'deny'))
+    const denied = await transition.run({ action: 'shutdown', when: { kind: 'now' } }, ctx(false, 'deny', null))
     expect(denied.ok).toBe(false)
-    expect(denied.error).toEqual({ code: 'E_DENIED', explanation: 'tier 3 requires confirmation' })
+    expect(denied.error).toEqual({ code: 'E_DENIED', explanation: 'the call carries no grant for this tier', required_tier: 3, required_triggers: [] })
     expect(host.calls).toEqual([])
     const sleep = await transition.run({ action: 'sleep', force: true, when: { kind: 'now' } }, ctx(true, 'sleep'))
     expect(sleep.ok).toBe(true)
@@ -149,7 +153,7 @@ describe('T-104 native power and diagnostics', () => {
       run_at: '1970-01-01T01:00:00.000Z',
     })
     const conditional = await transition.run(
-      { action: 'restart', confirmed: true, when: { kind: 'after_exit', pid: 44 } },
+      { action: 'restart', when: { kind: 'after_exit', pid: 44 } },
       ctx(false, 'after-render'),
     )
     expect(conditional.ok).toBe(true)
@@ -162,7 +166,7 @@ describe('T-104 native power and diagnostics', () => {
     expect(conditional.undo_handle).toBeNull()
     const unconfirmed = await transition.run(
       { action: 'shutdown', when: { kind: 'delay', seconds: 30 } },
-      ctx(false, 'no'),
+      ctx(false, 'no', null),
     )
     expect(unconfirmed.error?.code).toBe('E_DENIED')
     expect(host.calls).toEqual([])
@@ -259,7 +263,7 @@ describe('T-104 native power and diagnostics', () => {
     const host = memoryHost()
     const transition = tool('native.power.transition', host)
     const preview = await transition.run(
-      { action: 'shutdown', confirmed: true, force: true, when: { kind: 'now' } },
+      { action: 'shutdown', force: true, when: { kind: 'now' } },
       ctx(true, 'preview'),
     )
     expect(preview).toMatchObject({
@@ -274,11 +278,11 @@ describe('T-104 native power and diagnostics', () => {
     expect(transition.args.toJSONSchema()).toMatchObject({ type: 'object' })
 
     const first = await transition.run(
-      { action: 'shutdown', confirmed: true, when: { kind: 'now' } },
+      { action: 'shutdown', when: { kind: 'now' } },
       ctx(false, 'same'),
     )
     const second = await transition.run(
-      { action: 'shutdown', confirmed: true, when: { kind: 'now' } },
+      { action: 'shutdown', when: { kind: 'now' } },
       ctx(false, 'same'),
     )
     expect(first.ok).toBe(true)
@@ -307,6 +311,21 @@ describe('T-104 native power and diagnostics', () => {
     expect(JSON.stringify(leaked)).not.toContain('sk-')
   })
 
+  it('a voice approval or a lower grant never performs a power transition, and a dry run reports tier 3', async () => {
+    const host = memoryHost()
+    const transition = tool('native.power.transition', host)
+    const voice = await transition.run({ action: 'shutdown', when: { kind: 'now' } }, ctx(false, 'v', testGrant({ method: 'voice' })))
+    expect(voice.error).toMatchObject({ code: 'E_DENIED', required_tier: 3 })
+    const low = await transition.run({ action: 'shutdown', when: { kind: 'now' } }, ctx(false, 'l', testGrant({ tier: 2, method: 'auto' })))
+    expect(low.error).toMatchObject({ code: 'E_DENIED', required_tier: 3 })
+    const timed = await transition.run({ action: 'shutdown', when: { kind: 'delay', seconds: 30 } }, ctx(false, 't', testGrant({ method: 'voice' })))
+    expect(timed.error?.code).toBe('E_DENIED')
+    expect(host.calls).toEqual([])
+    const dry = await transition.run({ action: 'shutdown', when: { kind: 'now' } }, ctx(true, 'd', null))
+    expect(dry).toMatchObject({ ok: true, required_tier: 3, required_triggers: [] })
+    expect(() => transition.args.parse({ action: 'shutdown', confirmed: true })).toThrow()
+  })
+
   it('confirmed shutdown records the helper argv and previews do not', async () => {
     expect(transitionCommand('sleep')).toEqual(['/usr/bin/pmset', 'sleepnow'])
     expect(transitionCommand('restart')).toEqual(['/sbin/shutdown', '-r', 'now'])
@@ -316,16 +335,16 @@ describe('T-104 native power and diagnostics', () => {
     const host = createLiveHost(scriptedRunner(calls))
     const transition = tool('native.power.transition', host)
     const preview = await transition.run(
-      { action: 'shutdown', confirmed: true, when: { kind: 'now' } },
+      { action: 'shutdown', when: { kind: 'now' } },
       ctx(true, 'preview-live'),
     )
     expect(preview.ok).toBe(true)
     expect(preview.after).toEqual({ action: 'shutdown', force: false, mechanism: 'preview' })
-    const denied = await transition.run({ action: 'restart', force: true, when: { kind: 'now' } }, ctx(false, 'denied-live'))
-    expect(denied.error).toEqual({ code: 'E_DENIED', explanation: 'tier 3 requires confirmation' })
+    const denied = await transition.run({ action: 'restart', force: true, when: { kind: 'now' } }, ctx(false, 'denied-live', null))
+    expect(denied.error).toEqual({ code: 'E_DENIED', explanation: 'the call carries no grant for this tier', required_tier: 3, required_triggers: [] })
     expect(transition.tier).toBe(3)
     const applied = await transition.run(
-      { action: 'shutdown', confirmed: true, when: { kind: 'now' } },
+      { action: 'shutdown', when: { kind: 'now' } },
       ctx(false, 'live-off'),
     )
     expect(applied.ok).toBe(true)

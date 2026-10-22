@@ -1,3 +1,4 @@
+import { gateByGrant, reportTier, type Grant } from '@omnis/shared'
 import { liveHelperSession } from '../helper-session.js'
 import type { NativeOsServer, NativeOsTool, NativeOsToolResult } from '../registry.js'
 
@@ -6,9 +7,8 @@ import type { NativeOsServer, NativeOsTool, NativeOsToolResult } from '../regist
  * An action on the tier-1 launch/quit tool would run a tier-3 signal without
  * a tier-3 declaration, which is an argument lowering the tier.
  */
+const KILL_COMPUTED = { tier: 3 as const, triggers: [] }
 const KILL_UNDO = 'SIGKILL cannot be undone'
-const CONFIRM_KILL = 'SIGKILL requires confirmation'
-const TAINTED_KILL = 'a tainted target cannot supply a tier 3 argument without confirmation'
 const SCHEMA = 'arguments do not match the schema'
 const NEEDS_KEY = 'a mutation requires an idempotency key on the call'
 const KEY_REUSED = 'idempotency key was already used with different arguments'
@@ -48,7 +48,7 @@ const ERRORS = ['E_UNSUPPORTED', 'E_DENIED', 'E_TIMEOUT', 'E_PARTIAL'] as const
 type Tier = (typeof TIERS)[number]
 type Rung = (typeof RUNGS)[number]
 type ErrorCode = (typeof ERRORS)[number]
-type Ctx = { dryRun: boolean; idempotencyKey: string | undefined; signal: AbortSignal | undefined }
+type Ctx = { dryRun: boolean; idempotencyKey: string | undefined; grant?: Grant | undefined; signal: AbortSignal | undefined }
 
 export interface Rect {
   x: number
@@ -109,7 +109,7 @@ interface Flags {
 }
 
 type LaunchAct = { action: 'launch' | 'term'; app: string; bundle_id?: string }
-type KillAct = { app: string; bundle_id?: string; confirmed?: boolean; tainted?: boolean }
+type KillAct = { app: string; bundle_id?: string }
 type TileAct = { window_id: string; preset?: TilePreset; screen?: Rect; frame?: Rect }
 type FocusAction = 'focus' | 'minimize' | 'restore' | 'maximize' | 'fullscreen' | 'minimize_others'
 type FocusAct = { action: FocusAction; window_id?: string; app?: string; screen?: Rect }
@@ -743,15 +743,11 @@ function parseLaunch(input: unknown): { undo_handle: string } | LaunchAct | unde
 }
 
 function parseKill(input: unknown): KillAct | undefined {
-  if (!isRecord(input) || !onlyKeys(input, ['app', 'bundle_id', 'confirmed', 'tainted'])) return undefined
+  if (!isRecord(input) || !onlyKeys(input, ['app', 'bundle_id'])) return undefined
   if (!isAppName(input.app)) return undefined
   if (input.bundle_id !== undefined && !isBundle(input.bundle_id)) return undefined
-  if ('confirmed' in input && typeof input.confirmed !== 'boolean') return undefined
-  if ('tainted' in input && typeof input.tainted !== 'boolean') return undefined
   const parsed: KillAct = { app: input.app }
   if (typeof input.bundle_id === 'string') parsed.bundle_id = input.bundle_id
-  if (typeof input.confirmed === 'boolean') parsed.confirmed = input.confirmed
-  if (typeof input.tainted === 'boolean') parsed.tainted = input.tainted
   return parsed
 }
 
@@ -845,10 +841,12 @@ async function runKill(input: unknown, ctx: Ctx): Promise<NativeOsToolResult> {
   const parsed = parseKill(input)
   if (!parsed) return failed(ctx.dryRun, 'E_UNSUPPORTED', SCHEMA)
   if (containsSecret(parsed)) return failed(ctx.dryRun, 'E_DENIED', TARGET_REFUSED)
-  // Checked before the bridge and before the idempotency cache, so a refusal cannot send SIGKILL.
-  if (parsed.tainted === true && parsed.confirmed !== true) return failed(ctx.dryRun, 'E_DENIED', TAINTED_KILL)
-  if (!ctx.dryRun && parsed.confirmed !== true) return failed(false, 'E_DENIED', CONFIRM_KILL)
-  return withIdempotency('native.app.kill', parsed, ctx, true, () => performKill(parsed, ctx))
+  // ADR-0011: checked before the bridge and before the idempotency cache, so a refusal cannot send SIGKILL.
+  // Tier 3 needs a click or a key press in the grant; a tainted target changes nothing about that.
+  const refused = gateByGrant(ctx.grant, KILL_COMPUTED, ctx.dryRun)
+  if (refused) return refused
+  const result = await withIdempotency('native.app.kill', parsed, ctx, true, () => performKill(parsed, ctx))
+  return ctx.dryRun ? reportTier(result, KILL_COMPUTED) : result
 }
 
 function plannedFrame(window: WindowSnapshot, frame: Rect): WindowSnapshot {
@@ -1067,7 +1065,7 @@ const launchQuit = defineTool({
 
 const kill = defineTool({
   id: 'native.app.kill',
-  description: 'Send SIGKILL. Tier 3. A live call requires confirmed true and does not run otherwise. SIGKILL cannot be undone.',
+  description: 'Send SIGKILL. Tier 3. A live call runs only under a tier 3 grant from a click or a key press. SIGKILL cannot be undone.',
   tier: 3,
   rungs: ['T0'],
   parse: parseKill,

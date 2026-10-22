@@ -22,14 +22,14 @@ export const cloneCapability = meta({
   id: 'dev.git.clone',
   tier: 1,
   rungs: ['T0', 'T1'],
-  tier_escalation: [{ trigger: 'path_outside_root', raise_to: 3 }],
+  tier_escalation: [{ trigger: 'path_outside_root', raise_to: 3, when: { path_keys: ['path'] } }],
 })
 
 export const commitCapability = meta({
   id: 'dev.git.commit',
   tier: 1,
   rungs: ['T0'],
-  tier_escalation: [{ trigger: 'path_outside_root', raise_to: 3 }],
+  tier_escalation: [{ trigger: 'path_outside_root', raise_to: 3, when: { path_keys: ['repo', 'paths'] } }],
 })
 
 export const pushCapability = meta({
@@ -38,7 +38,7 @@ export const pushCapability = meta({
   rungs: ['T1'],
   tier_escalation: [
     { trigger: 'git_force_push', raise_to: 3 },
-    { trigger: 'path_outside_root', raise_to: 3 },
+    { trigger: 'path_outside_root', raise_to: 3, when: { path_keys: ['repo'] } },
   ],
 })
 
@@ -46,7 +46,7 @@ export const resolveCapability = meta({
   id: 'dev.git.resolve',
   tier: 1,
   rungs: ['T0'],
-  tier_escalation: [{ trigger: 'path_outside_root', raise_to: 3 }],
+  tier_escalation: [{ trigger: 'path_outside_root', raise_to: 3, when: { path_keys: ['repo', 'paths'] } }],
 })
 
 /**
@@ -59,13 +59,17 @@ export const prCreateCapability = meta({
   id: 'dev.git.pr_create',
   tier: 2,
   rungs: ['T1'],
-  tier_escalation: [{ trigger: 'path_outside_root', raise_to: 3 }],
+  tier_escalation: [
+    { trigger: 'path_outside_root', raise_to: 3, when: { path_keys: ['repo'] } },
+    { trigger: 'glob_delete', raise_to: 3 },
+    { trigger: 'git_force_push', raise_to: 3 },
+  ],
 })
 
 export const prViewCapability = meta({
   id: 'dev.git.pr_view',
   tier: 0,
   rungs: ['T1'],
-  tier_escalation: [],
+  tier_escalation: [{ trigger: 'path_outside_root', raise_to: 3, when: { path_keys: ['repo'] } }],
   read: true,
 })

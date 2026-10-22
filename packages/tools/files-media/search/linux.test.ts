@@ -3,7 +3,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { ToolContext, ToolResultBody } from './deps.js'
-import { executeSearch, type SearchHit } from './execute.js'
+import { type SearchHit } from './execute.js'
+import { executeGranted } from './search-test-support.js'
 import { createCliHost, createProcessRunner, type CommandResult, type CommandRunner } from './host.js'
 import { locateArgs, parseNulPaths, walkCommand } from './locate.js'
 
@@ -53,7 +54,7 @@ describe('Linux file listing (plocate, locate, fd, rg)', () => {
       await writeFile(path.join(dir, 'a.txt'), 'x')
       await writeFile(path.join(dir, 'b.md'), 'x')
       const runner = scripted({ plocate: () => ({ ...quiet(), stdout: nul(path.join(dir, 'a.txt'), path.join(dir, 'b.md')) }) })
-      const result = await executeSearch({ path: dir, roots: [dir], extension: 'md' }, CTX, createCliHost(runner, 'linux'))
+      const result = await executeGranted({ path: dir, roots: [dir], extension: 'md' }, CTX, createCliHost(runner, 'linux'))
       expect(result.ok).toBe(true)
       expect(names(result)).toEqual(['b.md'])
       expect(runner.calls).toEqual(['plocate'])
@@ -64,7 +65,7 @@ describe('Linux file listing (plocate, locate, fd, rg)', () => {
     await withDir(async (dir) => {
       await writeFile(path.join(dir, 'a.txt'), 'x')
       const runner = scripted({ locate: () => ({ ...quiet(), stdout: nul(path.join(dir, 'a.txt')) }) })
-      const result = await executeSearch({ path: dir, roots: [dir] }, CTX, createCliHost(runner, 'linux'))
+      const result = await executeGranted({ path: dir, roots: [dir] }, CTX, createCliHost(runner, 'linux'))
       expect(names(result)).toEqual(['a.txt'])
       expect(runner.calls).toEqual(['plocate', 'locate'])
     })
@@ -78,7 +79,7 @@ describe('Linux file listing (plocate, locate, fd, rg)', () => {
         fd: () => missing(),
         fdfind: () => ({ ...quiet(), stdout: nul(path.join(dir, 'fresh.txt')) }),
       })
-      const result = await executeSearch({ path: dir, roots: [dir] }, CTX, createCliHost(runner, 'linux'))
+      const result = await executeGranted({ path: dir, roots: [dir] }, CTX, createCliHost(runner, 'linux'))
       expect(names(result)).toEqual(['fresh.txt'])
       expect(runner.calls).toEqual(['plocate', 'locate', 'fd', 'fdfind'])
     })
@@ -88,14 +89,14 @@ describe('Linux file listing (plocate, locate, fd, rg)', () => {
     await withDir(async (dir) => {
       await writeFile(path.join(dir, 'kept.txt'), 'x')
       const runner = scripted({ rg: () => ({ ...quiet(), stdout: nul(path.join(dir, 'kept.txt'), path.join(dir, 'gone.txt')) }) })
-      const result = await executeSearch({ path: dir, roots: [dir] }, CTX, createCliHost(runner, 'linux'))
+      const result = await executeGranted({ path: dir, roots: [dir] }, CTX, createCliHost(runner, 'linux'))
       expect(names(result)).toEqual(['kept.txt'])
     })
   })
 
   it('no listing tool at all is E_UNSUPPORTED and names what to install', async () => {
     await withDir(async (dir) => {
-      const result = await executeSearch({ path: dir, roots: [dir] }, CTX, createCliHost(scripted({}), 'linux'))
+      const result = await executeGranted({ path: dir, roots: [dir] }, CTX, createCliHost(scripted({}), 'linux'))
       expect(result.error?.code).toBe('E_UNSUPPORTED')
       expect(result.error?.explanation).toContain('plocate')
     })
@@ -104,7 +105,7 @@ describe('Linux file listing (plocate, locate, fd, rg)', () => {
   it('an author filter is E_UNSUPPORTED on Linux instead of silently matching nothing', async () => {
     await withDir(async (dir) => {
       const runner = scripted({})
-      const result = await executeSearch({ path: dir, roots: [dir], author: 'Ada' }, CTX, createCliHost(runner, 'linux'))
+      const result = await executeGranted({ path: dir, roots: [dir], author: 'Ada' }, CTX, createCliHost(runner, 'linux'))
       expect(result.error?.code).toBe('E_UNSUPPORTED')
       expect(result.error?.explanation).toContain('author')
       expect(runner.calls).toEqual([])
@@ -121,7 +122,7 @@ describe('Linux file listing (plocate, locate, fd, rg)', () => {
         const { symlink } = await import('node:fs/promises')
         await symlink(path.join(outside, 'secret.txt'), path.join(dir, 'sub', 'link.txt'))
         const runner = scripted({ plocate: () => ({ ...quiet(), stdout: nul(path.join(dir, 'sub', 'link.txt')) }) })
-        const result = await executeSearch({ path: dir, roots: [dir] }, CTX, createCliHost(runner, 'linux'))
+        const result = await executeGranted({ path: dir, roots: [dir] }, CTX, createCliHost(runner, 'linux'))
         expect(result.error?.code).toBe('E_DENIED')
       } finally {
         await rm(outside, { recursive: true, force: true })

@@ -1,14 +1,5 @@
-import { EscalationTriggerSchema, TierSchema, type TierEscalation } from '@omnis/capability-spec'
+import type { TierEscalation } from '@omnis/capability-spec'
 import { z } from 'zod'
-
-export const PolicySchema = z.strictObject({
-  allowed_tier: TierSchema,
-  triggers: z.array(EscalationTriggerSchema),
-})
-
-export type Policy = z.infer<typeof PolicySchema>
-
-const roots = z.array(z.string().min(1)).min(1)
 
 export const EnvArgsSchema = z.strictObject({
   action: z.enum(['inspect', 'set', 'append', 'clear', 'undo']),
@@ -16,10 +7,8 @@ export const EnvArgsSchema = z.strictObject({
   profile: z.string().min(1).optional(),
   key: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/).optional(),
   value: z.string().max(1024).optional(),
-  roots,
   journal_dir: z.string().min(1).optional(),
   undo_handle: z.string().min(1).optional(),
-  policy: PolicySchema.optional(),
 })
 
 export type EnvArgs = z.infer<typeof EnvArgsSchema>
@@ -32,11 +21,9 @@ export const RuntimeArgsSchema = z.strictObject({
   name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,64}$/).optional(),
   global: z.boolean().optional(),
   cwd: z.string().min(1),
-  roots,
   journal_dir: z.string().min(1).optional(),
   undo_handle: z.string().min(1).optional(),
   timeout_ms: z.number().int().positive(),
-  policy: PolicySchema.optional(),
 })
 
 export type RuntimeArgs = z.infer<typeof RuntimeArgsSchema>
@@ -48,11 +35,9 @@ export const PkgArgsSchema = z.strictObject({
   venv: z.string().min(1).optional(),
   global: z.boolean().optional(),
   cwd: z.string().min(1),
-  roots,
   journal_dir: z.string().min(1).optional(),
   undo_handle: z.string().min(1).optional(),
   timeout_ms: z.number().int().positive(),
-  policy: PolicySchema.optional(),
 })
 
 export type PkgArgs = z.infer<typeof PkgArgsSchema>
@@ -65,11 +50,9 @@ export const SysArgsSchema = z.strictObject({
   /** winget only: `user` (default, tier 2) installs for this account; `machine` needs elevation (tier 3). */
   scope: z.enum(['user', 'machine']).optional(),
   cwd: z.string().min(1),
-  roots,
   journal_dir: z.string().min(1).optional(),
   undo_handle: z.string().min(1).optional(),
   timeout_ms: z.number().int().positive(),
-  policy: PolicySchema.optional(),
 })
 
 export type SysArgs = z.infer<typeof SysArgsSchema>
@@ -79,7 +62,28 @@ function pkgName(): z.ZodString {
   return z.string().regex(/^(?:@[A-Za-z0-9][A-Za-z0-9._-]*\/)?[A-Za-z0-9][A-Za-z0-9._+-]{0,64}(?:\/[A-Za-z0-9][A-Za-z0-9._+-]{0,64}){0,6}$/)
 }
 
-export const PATH_OUTSIDE: readonly TierEscalation[] = [{ trigger: 'path_outside_root', raise_to: 3 }]
+/**
+ * The harness checks these argument keys against the granted roots before the tool runs (ADR-0011).
+ * The tool raises on the same keys.
+ */
+export const PATH_OUTSIDE: readonly TierEscalation[] = [
+  { trigger: 'path_outside_root', raise_to: 3, when: { path_keys: ['profile', 'cwd', 'journal_dir', 'venv'] } },
+]
+
+/**
+ * `dev.sys.install` runs as root or through an installer for these managers and scopes, which is tier 3.
+ * There is no trigger of its own: the effect lands outside the granted roots, so it is declared as
+ * `path_outside_root` selected by value.
+ */
+export const SYS_ELEVATED: readonly TierEscalation[] = [
+  {
+    trigger: 'path_outside_root',
+    raise_to: 3,
+    when: { path_keys: ['cwd', 'journal_dir'], equals: { key: 'manager', values: ['apt', 'dnf', 'script'] } },
+  },
+  { trigger: 'path_outside_root', raise_to: 3, when: { equals: { key: 'scope', values: ['machine'] } } },
+]
+
 
 export function asArgs(schema: z.ZodType): {
   parse(input: unknown): unknown

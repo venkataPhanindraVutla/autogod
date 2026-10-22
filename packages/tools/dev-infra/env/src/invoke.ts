@@ -1,14 +1,15 @@
 import {
   assessCommand,
+  computeCommand,
   executeShell,
   shellCapability,
+  shellGrantFrom,
   type ShellArgs,
   type ShellCall,
 } from '../../shell/src/index.js'
 import type { Tier } from '@omnis/capability-spec'
-import type { ToolContext, ToolResultBody } from '@omnis/shared'
-import type { Policy } from './schema.js'
-import { confirmTier } from './gate.js'
+import { deniedForGrant, type ToolContext, type ToolResultBody, type TriggerId } from '@omnis/shared'
+import { confirmTier, grantedRoots, note } from './gate.js'
 import { failed, preview } from './result.js'
 
 /**
@@ -38,18 +39,13 @@ export interface Planned {
   command: string
   cwd: string
   timeout_ms: number
-  roots: readonly string[]
-  /** Capability floor. The shell ceiling cannot lower it. */
+  /** Capability floor. The grant is compared to the computed tier, never the other way round. */
   baseTier: Tier
-  /** Floor plus a pipe-to-shell raise. Tier 3 does not spawn until policy allows it. */
+  /** Floor plus a pipe-to-shell raise. Tier 3 does not spawn until the grant covers it. */
   tier: Tier
-  policy?: Policy
+  /** The triggers behind a raise above the floor. The grant must carry them too. */
+  triggers?: readonly TriggerId[]
   summary: Record<string, unknown>
-}
-
-function shellPolicy(tier: Tier, policy: Policy | undefined): Policy | undefined {
-  if (!policy || policy.allowed_tier < tier) return undefined
-  return policy
 }
 
 const VERSION_LINE = /^([a-z]+)\s+(\d+\.\d+(?:\.\d+)?)\b/
@@ -87,42 +83,34 @@ export async function runPlanned(planned: Planned, ctx: ToolContext, runner: Com
   if (ctx.signal?.aborted) {
     return { status: 'done', result: failed(ctx.dryRun, 'E_DENIED', 'the call was aborted', planned.summary) }
   }
-  // A dry run is the tier-3 preview. A live raise still needs policy.allowed_tier.
-  if (!(ctx.dryRun && planned.tier > planned.baseTier)) {
-    const gate = confirmTier(
-      ctx.dryRun,
-      planned.baseTier,
-      planned.tier,
-      planned.policy,
-      [],
-      planned.summary,
-      'the raised tier was not confirmed',
-    )
-    if (gate) return { status: 'done', result: gate }
-  }
+  // The tool rule on the raise this tool computed. A dry run reports it and is not refused.
+  const gate = confirmTier(ctx, planned.baseTier, planned.tier, planned.triggers ?? [], planned.summary)
+  if (gate) return { status: 'done', result: gate }
   const shellArgs: ShellArgs = {
     command: planned.command,
     cwd: planned.cwd,
     timeout_ms: planned.timeout_ms,
-    // macOS tmpdir is /var/folders, which realpath rewrites to /private/var.
-    // The granted root string and the resolved cwd must both count, or a
-    // temp-dir command looks like path_outside_root.
-    roots: [...planned.roots, planned.cwd],
-    org_domains: [],
     background: false,
-    policy: shellPolicy(planned.tier, planned.policy),
   }
-  const decision = assessCommand(shellCapability, shellArgs)
+  // The command this tool built runs under the call's own grant, with the working directory added to the
+  // roots (a macOS temp dir is spelled two ways). The grant is never widened.
+  const inner = shellGrantFrom(ctx.grant, planned.cwd)
+  const decision = ctx.dryRun
+    ? computeCommand(shellCapability, shellArgs, { roots: [...grantedRoots(ctx), planned.cwd], orgDomains: [] })
+    : assessCommand(shellCapability, shellArgs, inner)
+  // The shell's own base tier is not a raise; only what its triggers add is reported.
+  if (ctx.dryRun && decision.action === 'allow' && decision.escalations.length > 0) note(ctx, decision.tier, decision.escalations)
   if (decision.action === 'deny') {
-    return {
-      status: 'done',
-      result: failed(
-        ctx.dryRun,
-        decision.error?.code ?? 'E_DENIED',
-        publicExplanation(decision.error?.explanation ?? 'command policy refused the command', planned.command),
-        { ...planned.summary, tier: Math.max(planned.tier, decision.tier) },
-      ),
-    }
+    const explanation = publicExplanation(decision.error?.explanation ?? 'command policy refused the command', planned.command)
+    const refused =
+      decision.error?.required_tier !== undefined
+        ? deniedForGrant(
+            { required_tier: decision.error.required_tier, required_triggers: decision.error.required_triggers ?? [], reason: 'tier' },
+            ctx.dryRun,
+            { ...planned.summary, tier: Math.max(planned.tier, decision.tier) },
+          )
+        : failed(ctx.dryRun, decision.error?.code ?? 'E_DENIED', explanation, { ...planned.summary, tier: Math.max(planned.tier, decision.tier) })
+    return { status: 'done', result: refused }
   }
   if (ctx.dryRun) {
     return { status: 'done', result: preview(planned.summary, { ...planned.summary, tier: planned.tier }) }
@@ -132,6 +120,7 @@ export async function runPlanned(planned: Planned, ctx: ToolContext, runner: Com
     ran = await runner(shellArgs, {
       dryRun: false,
       idempotencyKey: ctx.idempotencyKey ? `${ctx.idempotencyKey}:cmd` : undefined,
+      grant: inner,
       signal: ctx.signal,
     })
   } catch {

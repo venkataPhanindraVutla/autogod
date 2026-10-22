@@ -3,7 +3,7 @@ import path from 'node:path'
 import type { ToolContext, ToolResultBody } from '@omnis/shared'
 import { currentPlatform, type PlatformOs } from '@omnis/shared/platform'
 import type { EnvArgs } from './schema.js'
-import { confirmTier, place } from './gate.js'
+import { confirmTier, grantedRoots, note, place } from './gate.js'
 import { handleId, openJournal, readSnapshot, restoreSnapshot, writeSnapshot, type JournalEntry } from './journal.js'
 import { isErrno, resolveInside } from './paths.js'
 import { executeRegistryEnv, type RegistryDeps } from './registry.js'
@@ -162,10 +162,14 @@ function edit(bindings: readonly Binding[], args: EnvArgs, dryRun: boolean): Bin
   return next
 }
 
-async function journalFor(args: EnvArgs, dryRun: boolean): Promise<string | ToolResultBody> {
+async function journalFor(args: EnvArgs, ctx: ToolContext): Promise<string | ToolResultBody> {
+  const dryRun = ctx.dryRun
   if (!args.journal_dir) return failed(dryRun, 'E_UNSUPPORTED', 'a mutation needs a journal directory')
-  const resolved = await resolveInside(args.roots, args.journal_dir)
-  if (!resolved) return failed(dryRun, 'E_DENIED', 'the journal directory is not inside a granted root', { tier: 3 })
+  const resolved = await resolveInside(grantedRoots(ctx), args.journal_dir)
+  if (!resolved) {
+    note(ctx, 3, ['path_outside_root'])
+    return failed(dryRun, 'E_DENIED', 'the journal directory is not inside a granted root', { tier: 3 })
+  }
   return resolved
 }
 
@@ -173,12 +177,12 @@ export async function executeEnv(args: EnvArgs, ctx: ToolContext, registry?: Reg
   if (ctx.signal?.aborted) return failed(ctx.dryRun, 'E_DENIED', 'the call was aborted')
   if (args.target === 'registry') return executeRegistryEnv(args, ctx, registry)
   if (!args.profile) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'a profile path is required')
-  const placed = await place(args.roots, args.profile, ctx.dryRun, 1, args.policy)
+  const placed = await place(ctx, args.profile, 1)
   if ('result' in placed) return placed.result
   if (!PROFILES.has(path.basename(placed.path))) {
     return failed(ctx.dryRun, 'E_UNSUPPORTED', 'only zsh and bash profile files can be edited')
   }
-  const tierDenied = confirmTier(ctx.dryRun, 1, placed.tier, args.policy, placed.tier > 1 ? ['path_outside_root'] : [], { tier: placed.tier }, 'command policy refused path_outside_root')
+  const tierDenied = confirmTier(ctx, 1, placed.tier, placed.tier > 1 ? ['path_outside_root'] : [], { tier: placed.tier })
   if (tierDenied) return tierDenied
   if (args.action === 'inspect') return inspect(placed.path, args.key, ctx.dryRun, placed.tier)
   if (args.action === 'undo') return undo(args, ctx, placed.path)
@@ -201,7 +205,7 @@ async function inspect(file: string, key: string | undefined, dryRun: boolean, t
 }
 
 async function mutate(args: EnvArgs, ctx: ToolContext, file: string, tier: number): Promise<ToolResultBody> {
-  const journal = await journalFor(args, ctx.dryRun)
+  const journal = await journalFor(args, ctx)
   if (typeof journal !== 'string') return journal
   const current = await readProfile(file)
   if (current === 'denied') return failed(ctx.dryRun, 'E_DENIED', 'the profile could not be read')
@@ -241,13 +245,13 @@ async function undo(args: EnvArgs, ctx: ToolContext, file: string): Promise<Tool
   if (!args.undo_handle) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'an undo handle is required')
   const id = handleId('env', args.undo_handle)
   if (!id) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'the undo handle is not from dev.env.set')
-  const journal = await journalFor(args, ctx.dryRun)
+  const journal = await journalFor(args, ctx)
   if (typeof journal !== 'string') return journal
   const snapshot = await readSnapshot(path.join(journal, id))
   if (!snapshot || snapshot.entries.length !== 1) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'the undo handle does not match a journal snapshot')
   const entry = snapshot.entries[0]!
   if (entry.abs !== file) return failed(ctx.dryRun, 'E_DENIED', 'the undo handle does not match the profile')
-  const inside = await resolveInside(args.roots, entry.abs)
+  const inside = await resolveInside(grantedRoots(ctx), entry.abs)
   if (!inside || inside !== entry.abs) return failed(ctx.dryRun, 'E_DENIED', 'path is not inside a granted root', { tier: 3 })
   if (ctx.dryRun) return preview({ undo_handle: args.undo_handle, tier: 1 }, { restored: true, tier: 1 })
   try {

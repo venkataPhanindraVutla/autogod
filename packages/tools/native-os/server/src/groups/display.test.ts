@@ -378,7 +378,7 @@ describe('T-102 native display capabilities', () => {
       await mode.run({ target: 'builtin', width: 1280, height: 720, refresh_hz: 60 }, live('mode-keep')),
     )
     const confirmed = checked(
-      await mode.run({ target: 'builtin', undo_handle: applied.undo_handle, confirmed: true }, live('mode-confirm')),
+      await mode.run({ target: 'builtin', undo_handle: applied.undo_handle, keep: true }, live('mode-confirm')),
     )
     expect(confirmed.ok).toBe(true)
     expect(memory.mode.width).toBe(1280)

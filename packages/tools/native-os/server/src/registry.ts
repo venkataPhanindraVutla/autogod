@@ -1,3 +1,4 @@
+import type { Grant, TriggerId } from '@omnis/shared'
 import { register as registerApps } from './groups/apps.js'
 import { register as registerAudio } from './groups/audio.js'
 import { register as registerConnectivity } from './groups/connectivity.js'
@@ -17,7 +18,9 @@ export interface NativeOsToolResult {
   after: unknown
   undo_handle: string | null
   undo_unavailable_reason?: string
-  error?: { code: 'E_UNSUPPORTED' | 'E_DENIED' | 'E_TIMEOUT' | 'E_PARTIAL'; explanation: string }
+  error?: { code: 'E_UNSUPPORTED' | 'E_DENIED' | 'E_TIMEOUT' | 'E_PARTIAL'; explanation: string; required_tier?: 0 | 1 | 2 | 3; required_triggers?: TriggerId[] }
+  required_tier?: 0 | 1 | 2 | 3
+  required_triggers?: TriggerId[]
 }
 
 export interface NativeOsTool {
@@ -34,7 +37,7 @@ export interface NativeOsTool {
   }
   run(
     args: unknown,
-    ctx: { dryRun: boolean; idempotencyKey: string | undefined; signal: AbortSignal | undefined },
+    ctx: { dryRun: boolean; idempotencyKey: string | undefined; grant?: Grant | undefined; signal: AbortSignal | undefined },
   ): Promise<NativeOsToolResult>
 }
 

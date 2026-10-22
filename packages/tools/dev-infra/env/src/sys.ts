@@ -3,7 +3,7 @@ import { currentPlatform, type PlatformOs } from '@omnis/shared/platform'
 import type { Tier } from '@omnis/capability-spec'
 import type { ToolContext, ToolResultBody } from '@omnis/shared'
 import type { SysArgs } from './schema.js'
-import { confirmTier, projectDir } from './gate.js'
+import { confirmTier, grantedRoots, projectDir } from './gate.js'
 import { isErrno, resolveInside } from './paths.js'
 import { handleId, openJournal, readSnapshot, saveCaptures } from './journal.js'
 import { joinArgv, nonZero, runPlanned, type CommandRunner } from './invoke.js'
@@ -42,19 +42,11 @@ export async function executeSys(
   if (args.action === 'undo') return undo(args, ctx, runner)
   const packages = args.packages ?? []
   if (packages.length === 0) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'a package name is required')
-  const project = await projectDir(args.roots, args.cwd, args.journal_dir, ctx.dryRun, 2, args.policy, false)
+  const project = await projectDir(ctx, args.cwd, args.journal_dir, 2, false)
   if ('result' in project) return project.result
   const tier: Tier = project.tier > 2 ? project.tier : 2
   const summary: Record<string, unknown> = { tier, manager: 'homebrew', action: args.action, packages }
-  const denied = confirmTier(
-    ctx.dryRun,
-    2,
-    tier,
-    args.policy,
-    tier > 2 ? ['path_outside_root'] : [],
-    summary,
-    'command policy refused path_outside_root',
-  )
+  const denied = confirmTier(ctx, 2, tier, tier > 2 ? ['path_outside_root'] : [], summary)
   if (denied) return denied
   if (!ctx.dryRun && args.action === 'install' && !args.journal_dir) {
     return failed(false, 'E_UNSUPPORTED', 'a mutation needs a journal directory')
@@ -62,7 +54,7 @@ export async function executeSys(
   const command = brew(args.action, packages)
   if (!command) return failed(ctx.dryRun, 'E_DENIED', 'the value is not a single literal')
   const ran = await runPlanned(
-    { command, cwd: project.cwd, timeout_ms: args.timeout_ms, roots: args.roots, baseTier: 2, tier, policy: args.policy, summary },
+    { command, cwd: project.cwd, timeout_ms: args.timeout_ms, baseTier: 2, tier, triggers: tier > 2 ? ['path_outside_root'] : [], summary },
     ctx,
     runner,
   )
@@ -74,7 +66,7 @@ export async function executeSys(
   if (bad) return bad
   if (args.action === 'upgrade') return finished(false, summary, { ...summary, exit_code: ran.exitCode }, 'an upgrade does not snapshot the previous formula')
   if (args.action === 'uninstall') return finished(false, summary, { ...summary, exit_code: ran.exitCode }, 'removing a system package has no restore snapshot')
-  const journal = await resolveInside(args.roots, args.journal_dir ?? '')
+  const journal = await resolveInside(grantedRoots(ctx), args.journal_dir ?? '')
   if (!journal || !args.journal_dir) return failed(false, 'E_UNSUPPORTED', 'a mutation needs a journal directory')
   const opened = await openJournal(journal, 'sys')
   await saveCaptures(opened.directory, [], { manager: 'homebrew', packages })
@@ -100,20 +92,13 @@ async function privileged(args: SysArgs, manager: Privileged, ctx: ToolContext, 
   if (args.action === 'undo') return undoPrivileged(args, ctx, runner)
   const packages = args.packages ?? []
   if (packages.length === 0) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'a package name is required')
-  const project = await projectDir(args.roots, args.cwd, args.journal_dir, ctx.dryRun, 2, args.policy, false)
+  const project = await projectDir(ctx, args.cwd, args.journal_dir, 2, false)
   if ('result' in project) return project.result
   const reading = args.action === 'query'
   const tier: Tier = reading ? (project.tier > 2 ? project.tier : 2) : 3
   const summary: Record<string, unknown> = { tier, manager, action: args.action, packages, elevation: reading ? 'none' : 'pkexec' }
-  const denied = confirmTier(
-    ctx.dryRun,
-    2,
-    tier,
-    args.policy,
-    reading && tier > 2 ? ['path_outside_root'] : [],
-    summary,
-    reading ? 'command policy refused path_outside_root' : 'a system package change needs root and is tier 3: it was not confirmed',
-  )
+  // Root is an effect outside the granted roots: declared as path_outside_root, selected by manager.
+  const denied = confirmTier(ctx, 2, tier, tier > 2 ? ['path_outside_root'] : [], summary)
   if (denied) return denied
   if (!ctx.dryRun && args.action === 'install' && !args.journal_dir) {
     return failed(false, 'E_UNSUPPORTED', 'a mutation needs a journal directory')
@@ -121,7 +106,7 @@ async function privileged(args: SysArgs, manager: Privileged, ctx: ToolContext, 
   const command = privilegedCommand(manager, args.action, packages)
   if (!command) return failed(ctx.dryRun, 'E_DENIED', 'the value is not a single literal')
   const ran = await runPlanned(
-    { command, cwd: project.cwd, timeout_ms: args.timeout_ms, roots: args.roots, baseTier: 2, tier, policy: args.policy, summary },
+    { command, cwd: project.cwd, timeout_ms: args.timeout_ms, baseTier: 2, tier, triggers: tier > 2 ? ['path_outside_root'] : [], summary },
     ctx,
     runner,
   )
@@ -132,7 +117,7 @@ async function privileged(args: SysArgs, manager: Privileged, ctx: ToolContext, 
   if (args.action !== 'install') {
     return finished(false, summary, { ...summary, exit_code: ran.exitCode }, 'a system package change other than install has no restore snapshot')
   }
-  const journal = await resolveInside(args.roots, args.journal_dir ?? '')
+  const journal = await resolveInside(grantedRoots(ctx), args.journal_dir ?? '')
   if (!journal || !args.journal_dir) return failed(false, 'E_UNSUPPORTED', 'a mutation needs a journal directory')
   const opened = await openJournal(journal, 'sys')
   await saveCaptures(opened.directory, [], { manager, packages })
@@ -162,21 +147,13 @@ async function winget(args: SysArgs, ctx: ToolContext, runner: CommandRunner): P
   const packages = args.packages ?? []
   if (packages.length === 0) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'a package name is required')
   const scope = args.scope ?? 'user'
-  const project = await projectDir(args.roots, args.cwd, args.journal_dir, ctx.dryRun, 2, args.policy, false)
+  const project = await projectDir(ctx, args.cwd, args.journal_dir, 2, false)
   if ('result' in project) return project.result
   const reading = args.action === 'query'
   const elevated = !reading && scope === 'machine'
   const tier: Tier = elevated ? 3 : project.tier > 2 ? project.tier : 2
   const summary: Record<string, unknown> = { tier, manager: 'winget', action: args.action, packages, scope: reading ? undefined : scope, elevation: elevated ? 'uac' : 'none' }
-  const denied = confirmTier(
-    ctx.dryRun,
-    2,
-    tier,
-    args.policy,
-    !elevated && tier > 2 ? ['path_outside_root'] : [],
-    summary,
-    elevated ? 'a machine-scope install needs elevation and is tier 3: it was not confirmed' : 'command policy refused path_outside_root',
-  )
+  const denied = confirmTier(ctx, 2, tier, tier > 2 ? ['path_outside_root'] : [], summary)
   if (denied) return denied
   if (!ctx.dryRun && args.action === 'install' && !args.journal_dir) {
     return failed(false, 'E_UNSUPPORTED', 'a mutation needs a journal directory')
@@ -184,7 +161,7 @@ async function winget(args: SysArgs, ctx: ToolContext, runner: CommandRunner): P
   const command = wingetCommand(args.action, packages, scope)
   if (!command) return failed(ctx.dryRun, 'E_DENIED', 'the value is not a single literal')
   const ran = await runPlanned(
-    { command, cwd: project.cwd, timeout_ms: args.timeout_ms, roots: args.roots, baseTier: 2, tier, policy: args.policy, summary },
+    { command, cwd: project.cwd, timeout_ms: args.timeout_ms, baseTier: 2, tier, triggers: tier > 2 ? ['path_outside_root'] : [], summary },
     ctx,
     runner,
   )
@@ -195,7 +172,7 @@ async function winget(args: SysArgs, ctx: ToolContext, runner: CommandRunner): P
   if (args.action !== 'install') {
     return finished(false, summary, { ...summary, exit_code: ran.exitCode }, 'winget keeps no restore snapshot for an upgrade or a removal')
   }
-  const journal = await resolveInside(args.roots, args.journal_dir ?? '')
+  const journal = await resolveInside(grantedRoots(ctx), args.journal_dir ?? '')
   if (!journal || !args.journal_dir) return failed(false, 'E_UNSUPPORTED', 'a mutation needs a journal directory')
   const opened = await openJournal(journal, 'sys')
   await saveCaptures(opened.directory, [], { manager: 'winget', packages, scope })
@@ -206,7 +183,7 @@ async function undoWinget(args: SysArgs, ctx: ToolContext, runner: CommandRunner
   if (!args.undo_handle) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'an undo handle is required')
   const id = handleId('sys', args.undo_handle)
   if (!id) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'the undo handle is not from dev.sys.install')
-  const project = await projectDir(args.roots, args.cwd, args.journal_dir, ctx.dryRun, 2, args.policy, true)
+  const project = await projectDir(ctx, args.cwd, args.journal_dir, 2, true)
   if ('result' in project || !project.journal) {
     return 'result' in project ? project.result : failed(ctx.dryRun, 'E_UNSUPPORTED', 'a mutation needs a journal directory')
   }
@@ -217,12 +194,12 @@ async function undoWinget(args: SysArgs, ctx: ToolContext, runner: CommandRunner
   const scope = snapshot.plan.scope === 'machine' ? 'machine' : 'user'
   const tier: Tier = scope === 'machine' ? 3 : 2
   const summary = { tier, manager: 'winget', action: 'uninstall', packages: snapshot.plan.packages, scope, elevation: scope === 'machine' ? 'uac' : 'none' }
-  const denied = confirmTier(ctx.dryRun, 2, tier, args.policy, [], summary, 'removing a machine-scope package needs elevation and is tier 3: it was not confirmed')
+  const denied = confirmTier(ctx, 2, tier, tier > 2 ? ['path_outside_root'] : [], summary)
   if (denied) return denied
   const command = wingetCommand('uninstall', snapshot.plan.packages, scope)
   if (!command) return failed(ctx.dryRun, 'E_DENIED', 'the value is not a single literal')
   const ran = await runPlanned(
-    { command, cwd: project.cwd, timeout_ms: args.timeout_ms, roots: args.roots, baseTier: 2, tier, policy: args.policy, summary },
+    { command, cwd: project.cwd, timeout_ms: args.timeout_ms, baseTier: 2, tier, triggers: tier > 2 ? ['path_outside_root'] : [], summary },
     ctx,
     runner,
   )
@@ -236,7 +213,7 @@ async function undoPrivileged(args: SysArgs, ctx: ToolContext, runner: CommandRu
   if (!args.undo_handle) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'an undo handle is required')
   const id = handleId('sys', args.undo_handle)
   if (!id) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'the undo handle is not from dev.sys.install')
-  const project = await projectDir(args.roots, args.cwd, args.journal_dir, ctx.dryRun, 2, args.policy, true)
+  const project = await projectDir(ctx, args.cwd, args.journal_dir, 2, true)
   if ('result' in project || !project.journal) {
     return 'result' in project ? project.result : failed(ctx.dryRun, 'E_UNSUPPORTED', 'a mutation needs a journal directory')
   }
@@ -246,12 +223,12 @@ async function undoPrivileged(args: SysArgs, ctx: ToolContext, runner: CommandRu
     return failed(ctx.dryRun, 'E_UNSUPPORTED', 'the undo handle does not match a journal snapshot')
   }
   const summary = { tier: 3, manager, action: 'uninstall', packages: snapshot.plan.packages, elevation: 'pkexec' }
-  const denied = confirmTier(ctx.dryRun, 2, 3, args.policy, [], summary, 'removing system packages needs root and is tier 3: it was not confirmed')
+  const denied = confirmTier(ctx, 2, 3, ['path_outside_root'], summary)
   if (denied) return denied
   const command = privilegedCommand(manager, 'uninstall', snapshot.plan.packages)
   if (!command) return failed(ctx.dryRun, 'E_DENIED', 'the value is not a single literal')
   const ran = await runPlanned(
-    { command, cwd: project.cwd, timeout_ms: args.timeout_ms, roots: args.roots, baseTier: 2, tier: 3, policy: args.policy, summary },
+    { command, cwd: project.cwd, timeout_ms: args.timeout_ms, baseTier: 2, tier: 3, triggers: ['path_outside_root'], summary },
     ctx,
     runner,
   )
@@ -263,7 +240,7 @@ async function undoPrivileged(args: SysArgs, ctx: ToolContext, runner: CommandRu
 
 async function script(args: SysArgs, ctx: ToolContext, runner: CommandRunner): Promise<ToolResultBody> {
   const summary: Record<string, unknown> = { tier: 3, pipe_to_shell: true, manager: 'script', action: args.action }
-  const denied = confirmTier(ctx.dryRun, 2, 3, args.policy, [], summary, 'curl-pipe-to-shell is tier 3 and was not confirmed')
+  const denied = confirmTier(ctx, 2, 3, ['path_outside_root'], summary)
   if (denied) return denied
   if (args.action !== 'install' && args.action !== 'upgrade') {
     return failed(ctx.dryRun, 'E_UNSUPPORTED', 'a pipe-to-shell installer can only be invoked as an install')
@@ -271,7 +248,7 @@ async function script(args: SysArgs, ctx: ToolContext, runner: CommandRunner): P
   if (!args.script_url || !URL.test(args.script_url)) {
     return failed(ctx.dryRun, 'E_UNSUPPORTED', 'a pipe-to-shell installer requires an https URL')
   }
-  const project = await projectDir(args.roots, args.cwd, undefined, ctx.dryRun, 2, args.policy, false)
+  const project = await projectDir(ctx, args.cwd, undefined, 2, false)
   if ('result' in project) return project.result
   const head = joinArgv(['curl', '-fsSL', '--', args.script_url])
   if (!head) return failed(ctx.dryRun, 'E_DENIED', 'the value is not a single literal')
@@ -280,10 +257,9 @@ async function script(args: SysArgs, ctx: ToolContext, runner: CommandRunner): P
       command: `${head} | sh`,
       cwd: project.cwd,
       timeout_ms: args.timeout_ms,
-      roots: args.roots,
       baseTier: 2,
       tier: 3,
-      policy: args.policy,
+      triggers: ['path_outside_root'],
       summary,
     },
     ctx,
@@ -307,7 +283,7 @@ async function undo(args: SysArgs, ctx: ToolContext, runner: CommandRunner): Pro
   if (!args.undo_handle) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'an undo handle is required')
   const id = handleId('sys', args.undo_handle)
   if (!id) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'the undo handle is not from dev.sys.install')
-  const project = await projectDir(args.roots, args.cwd, args.journal_dir, ctx.dryRun, 2, args.policy, true)
+  const project = await projectDir(ctx, args.cwd, args.journal_dir, 2, true)
   if ('result' in project || !project.journal) {
     return 'result' in project ? project.result : failed(ctx.dryRun, 'E_UNSUPPORTED', 'a mutation needs a journal directory')
   }
@@ -316,14 +292,14 @@ async function undo(args: SysArgs, ctx: ToolContext, runner: CommandRunner): Pro
     return failed(ctx.dryRun, 'E_UNSUPPORTED', 'the undo handle does not match a journal snapshot')
   }
   for (const entry of snapshot.entries) {
-    const inside = await resolveInside(args.roots, entry.abs)
+    const inside = await resolveInside(grantedRoots(ctx), entry.abs)
     if (!inside || inside !== entry.abs) return failed(ctx.dryRun, 'E_DENIED', 'path is not inside a granted root', { tier: 3 })
   }
   const summary = { tier: 2, manager: 'homebrew', action: 'uninstall', packages: snapshot.plan.packages }
   const command = brew('uninstall', snapshot.plan.packages)
   if (!command) return failed(ctx.dryRun, 'E_DENIED', 'the value is not a single literal')
   const ran = await runPlanned(
-    { command, cwd: project.cwd, timeout_ms: args.timeout_ms, roots: args.roots, baseTier: 2, tier: 2, policy: args.policy, summary },
+    { command, cwd: project.cwd, timeout_ms: args.timeout_ms, baseTier: 2, tier: 2, summary },
     ctx,
     runner,
   )

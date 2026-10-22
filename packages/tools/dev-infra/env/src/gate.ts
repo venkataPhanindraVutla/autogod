@@ -1,57 +1,69 @@
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import type { Tier } from '@omnis/capability-spec'
-import type { ToolResultBody } from '@omnis/shared'
-import type { Policy } from './schema.js'
+import { gateByGrant, type ToolContext, type ToolResultBody, type TriggerId } from '@omnis/shared'
 import { failed } from './result.js'
 import { isErrno, resolveInside } from './paths.js'
 
+/** The roots the harness granted this call (ADR-0011). Never taken from the arguments. */
+export function grantedRoots(ctx: ToolContext): readonly string[] {
+  return ctx.grant?.roots ?? []
+}
+
+interface Computed {
+  tier: Tier
+  triggers: Set<TriggerId>
+}
+
+const computed = new WeakMap<ToolContext, Computed>()
+
 /**
- * allowed_tier below the capability base is ignored as a ceiling and refused.
- * A missing policy approves only the base tier, so a raise still needs confirmation.
+ * Records the tier and triggers this call computed, so a dry run can report them for the tier probe
+ * (ADR-0011) wherever the call ends, including on a refusal that has nothing to do with the grant.
+ */
+export function note(ctx: ToolContext, tier: Tier, triggers: readonly TriggerId[]): void {
+  const current = computed.get(ctx) ?? { tier: 0 as Tier, triggers: new Set<TriggerId>() }
+  if (tier > current.tier) current.tier = tier
+  for (const trigger of triggers) current.triggers.add(trigger)
+  computed.set(ctx, current)
+}
+
+export function resetNotes(ctx: ToolContext): void {
+  computed.delete(ctx)
+}
+
+export function computedFor(ctx: ToolContext, base: Tier): { tier: Tier; triggers: TriggerId[] } {
+  const current = computed.get(ctx)
+  return { tier: current && current.tier > base ? current.tier : base, triggers: current ? [...current.triggers] : [] }
+}
+
+/**
+ * The tool rule for one raise: records what was computed and, on a live call, refuses when the grant does
+ * not cover it. A dry run is never refused: it reports.
  */
 export function confirmTier(
-  dryRun: boolean,
+  ctx: ToolContext,
   base: Tier,
   effective: Tier,
-  policy: Policy | undefined,
-  triggers: readonly string[],
+  triggers: readonly TriggerId[],
   summary: Record<string, unknown>,
-  raisedExplanation: string,
 ): ToolResultBody | null {
-  if (policy && policy.allowed_tier < base) {
-    return failed(dryRun, 'E_DENIED', 'allowed_tier cannot lower the capability tier', { ...summary, tier: effective })
-  }
-  const ceiling = policy?.allowed_tier ?? base
-  const approved = new Set<string>(policy?.triggers ?? [])
-  const missing = triggers.filter((trigger) => !approved.has(trigger))
-  if (effective > ceiling || missing.length > 0) {
-    return failed(dryRun, 'E_DENIED', raisedExplanation, summary)
-  }
-  return null
+  const tier = effective > base ? effective : base
+  note(ctx, tier, triggers)
+  return gateByGrant(ctx.grant, { tier, triggers }, ctx.dryRun, summary)
 }
 
 export async function place(
-  roots: readonly string[],
+  ctx: ToolContext,
   candidate: string,
-  dryRun: boolean,
   base: Tier,
-  policy: Policy | undefined,
 ): Promise<{ path: string; tier: Tier } | { result: ToolResultBody }> {
   if (candidate.includes('\0') || /[*?]/.test(candidate)) {
-    return { result: failed(dryRun, 'E_UNSUPPORTED', 'glob paths are not expanded') }
+    return { result: failed(ctx.dryRun, 'E_UNSUPPORTED', 'glob paths are not expanded') }
   }
-  const inside = await resolveInside(roots, candidate)
+  const inside = await resolveInside(grantedRoots(ctx), candidate)
   if (inside) return { path: inside, tier: base }
-  const denied = confirmTier(
-    dryRun,
-    base,
-    3,
-    policy,
-    ['path_outside_root'],
-    { tier: 3 },
-    'command policy refused path_outside_root',
-  )
+  const denied = confirmTier(ctx, base, 3, ['path_outside_root'], { tier: 3 })
   if (denied) return { result: denied }
   return { path: path.resolve(candidate), tier: 3 }
 }
@@ -69,21 +81,26 @@ export async function ensureDir(resolved: string, dryRun: boolean): Promise<Tool
 }
 
 export async function projectDir(
-  roots: readonly string[],
+  ctx: ToolContext,
   cwd: string,
   journalDir: string | undefined,
-  dryRun: boolean,
   base: Tier,
-  policy: Policy | undefined,
   needJournal: boolean,
 ): Promise<{ cwd: string; tier: Tier; journal: string | null } | { result: ToolResultBody }> {
-  const placed = await place(roots, cwd, dryRun, base, policy)
+  const placed = await place(ctx, cwd, base)
   if ('result' in placed) return placed
-  const dirError = await ensureDir(placed.path, dryRun)
+  const dirError = await ensureDir(placed.path, ctx.dryRun)
   if (dirError) return { result: dirError }
-  if (!needJournal) return { cwd: placed.path, tier: placed.tier, journal: null }
-  if (!journalDir) return { result: failed(dryRun, 'E_UNSUPPORTED', 'a mutation needs a journal directory') }
-  const journal = await resolveInside(roots, journalDir)
-  if (!journal) return { result: failed(dryRun, 'E_DENIED', 'the journal directory is not inside a granted root', { tier: 3 }) }
+  if (!needJournal) {
+    // A journal outside the roots is refused when it is used; the probe still sees the raise it would be.
+    if (journalDir && !(await resolveInside(grantedRoots(ctx), journalDir))) note(ctx, 3, ['path_outside_root'])
+    return { cwd: placed.path, tier: placed.tier, journal: null }
+  }
+  if (!journalDir) return { result: failed(ctx.dryRun, 'E_UNSUPPORTED', 'a mutation needs a journal directory') }
+  const journal = await resolveInside(grantedRoots(ctx), journalDir)
+  if (!journal) {
+    note(ctx, 3, ['path_outside_root'])
+    return { result: failed(ctx.dryRun, 'E_DENIED', 'the journal directory is not inside a granted root', { tier: 3 }) }
+  }
   return { cwd: placed.path, tier: placed.tier, journal }
 }

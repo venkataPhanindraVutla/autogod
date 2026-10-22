@@ -2,10 +2,10 @@ import { spawn } from 'node:child_process'
 import { existsSync, statSync } from 'node:fs'
 import type { Readable } from 'node:stream'
 import { ToolResultSchema, type ToolResult } from '@omnis/capability-spec'
-import { createLogger, defineTool, type Logger } from '@omnis/shared'
+import { createLogger, defineTool, deniedForGrant, grantShortfall, reportTier, type Grant, type Logger } from '@omnis/shared'
 import { currentPlatform, helperBinary, killTree, type PlatformInfo, type PlatformOs } from '@omnis/shared/platform'
 import { ShellArgsSchema, shellCapability, type ShellArgs } from './capability.js'
-import { assessCommand } from './decide.js'
+import { computeCommand, contextOf } from './decide.js'
 import { findGitBash, GIT_BASH_HINT, parsePtyPidLine, plainTerminalText, windowsShellArgv, WINDOWS_HELPER_HINT } from './windows.js'
 
 const PYTHON = '/usr/bin/python3'
@@ -88,6 +88,8 @@ export interface ShellStreamEvent {
 
 export interface ShellCall {
   dryRun: boolean
+  /** ADR-0011. Roots, org domains and the approved tier come from here, never from the arguments. */
+  grant?: Grant | undefined
   idempotencyKey?: string
   signal?: AbortSignal
   onStream?: (event: ShellStreamEvent) => void
@@ -201,7 +203,8 @@ function readLine(stream: Readable): Promise<string> {
 export async function executeShell(args: ShellArgs, call: ShellCall): Promise<ToolResult> {
   const logger = call.logger ?? createLogger()
   const before = { cwd: args.cwd }
-  const decision = assessCommand(shellCapability, args)
+  // What the command needs, whatever was approved. The grant is compared to it below.
+  const decision = computeCommand(shellCapability, args, contextOf(call.grant))
 
   const finish = (result: ToolResult, store: boolean): ToolResult => {
     const parsed = ToolResultSchema.parse(result)
@@ -250,17 +253,25 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
 
   if (call.dryRun) {
     return finish(
-      {
-        ok: true,
-        dry_run: true,
-        before,
-        after: { tier: decision.tier, escalations: decision.escalations },
-        undo_handle: null,
-        undo_unavailable_reason: 'dry run applies nothing',
-      },
+      reportTier(
+        {
+          ok: true,
+          dry_run: true,
+          before,
+          after: { tier: decision.tier, escalations: decision.escalations },
+          undo_handle: null,
+          undo_unavailable_reason: 'dry run applies nothing',
+        },
+        { tier: decision.tier, triggers: decision.escalations },
+      ),
       true,
     )
   }
+
+  // ADR-0011 tool rule: the grant must cover the tier and triggers this command computes, and a tier 3
+  // needs a click or a key press. A shortfall is not stored, so a later, higher grant can run it.
+  const shortfall = grantShortfall(call.grant, { tier: decision.tier, triggers: decision.escalations })
+  if (shortfall) return finish(deniedForGrant(shortfall, false, before), false)
 
   if (!call.idempotencyKey) {
     return finish(rejected('a mutation requires an idempotency key on the call', false, before, 'E_UNSUPPORTED'), false)
@@ -501,18 +512,7 @@ const toolArgs = {
         command: { type: 'string', minLength: 1 },
         cwd: { type: 'string', minLength: 1 },
         timeout_ms: { type: 'integer', exclusiveMinimum: 0 },
-        roots: { type: 'array', items: { type: 'string' } },
-        org_domains: { type: 'array', items: { type: 'string' } },
         background: { type: 'boolean' },
-        policy: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['allowed_tier', 'triggers'],
-          properties: {
-            allowed_tier: { enum: [0, 1, 2, 3] },
-            triggers: { type: 'array' },
-          },
-        },
       },
     }
   },
@@ -531,6 +531,7 @@ export const shellTool = defineTool({
     return executeShell(args as ShellArgs, {
       dryRun: ctx.dryRun,
       idempotencyKey: ctx.idempotencyKey,
+      grant: ctx.grant,
       signal: ctx.signal,
     })
   },

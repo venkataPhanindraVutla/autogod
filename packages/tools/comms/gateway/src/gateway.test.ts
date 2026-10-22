@@ -1,3 +1,4 @@
+import { testGrant } from '@omnis/shared/testing/grant'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -49,7 +50,8 @@ afterEach(async () => {
 })
 
 const tool = (id: string): ToolDefinition => gateway.tools.find((t) => t.id === id)!
-const live = (key?: string) => ({ dryRun: false, idempotencyKey: key, signal: undefined })
+/** The executor's grant after a click, covering an external recipient. */
+const live = (key?: string) => ({ dryRun: false, idempotencyKey: key, grant: testGrant({ triggers: ['external_recipient'] }), signal: undefined })
 const dry = { dryRun: true, idempotencyKey: undefined, signal: undefined }
 const base = { connector: 'mock', account: 'work' }
 
@@ -97,6 +99,25 @@ describe('capability contract', () => {
 })
 
 describe('send', () => {
+  it('ADR-0011: a grant below tier 3 refuses an external recipient with required_tier, voice never covers tier 3, a reserved key is rejected, and a dry run reports the tier', async () => {
+    await connect()
+    const send = tool('comms.message.send')
+    const external = { ...base, recipients: ['stranger@elsewhere.test'], body: 'x' }
+    const low = await send.run(external, { dryRun: false, idempotencyKey: 'g1', grant: testGrant({ tier: 2, method: 'notify' }), signal: undefined })
+    expect(low).toMatchObject({ ok: false, error: { code: 'E_DENIED', required_tier: 3, required_triggers: ['external_recipient'] } })
+    const voice = await send.run(external, { dryRun: false, idempotencyKey: 'g2', grant: testGrant({ method: 'voice', triggers: ['external_recipient'] }), signal: undefined })
+    expect(voice).toMatchObject({ ok: false, error: { code: 'E_DENIED', required_tier: 3 } })
+    const none = await send.run(external, { dryRun: false, idempotencyKey: 'g3', signal: undefined })
+    expect(none.error?.code).toBe('E_DENIED')
+    expect(connector.sendCalls()).toBe(0)
+    const reserved = await send.run({ ...external, resend_confirmed: true }, live('g4')).catch((error: unknown) => error)
+    expect(reserved).toBeInstanceOf(Error)
+    const preview = await send.run(external, dry)
+    expect(preview).toMatchObject({ ok: true, required_tier: 3, required_triggers: ['external_recipient'] })
+    const internal = await send.run({ ...base, recipients: ['a@corp.test'], body: 'x' }, dry)
+    expect(internal).toMatchObject({ ok: true, required_tier: 2, required_triggers: [] })
+  })
+
   const args = { ...base, recipients: ['new@example.test', 'me@corp.test'], subject: 'Hi', body: 'hello' }
 
   it('dry run previews exact recipients and external flags without sending', async () => {
