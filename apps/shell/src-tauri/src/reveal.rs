@@ -92,7 +92,10 @@ mod tests {
         assert!(validate(&root, "").is_err());
         assert!(validate(&root, root.to_str().unwrap()).is_err());
         // `..` is resolved before the check.
-        let sneaky = format!("{}/exports/../ledger-20261022T101500123Z.jsonl", dir.display());
+        let sneaky = format!(
+            "{}/exports/../ledger-20261022T101500123Z.jsonl",
+            dir.display()
+        );
         assert!(validate(&root, &sneaky).is_err());
         let _ = fs::remove_dir_all(dir);
     }

@@ -84,7 +84,7 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-501 | [Onboarding and permissions flow](phase-5-product/T-501-onboarding-and-permissions-flow.md) | Phase 5 — Product | T-305, T-308 | Done |
 | T-502 | [Signing, notarization and updates](phase-5-product/T-502-signing-notarization-and-updates.md) | Phase 5 — Product | — | Ready |
 | T-503 | [Diagnostics and ledger viewer](phase-5-product/T-503-diagnostics-and-ledger-viewer.md) | Phase 5 — Product | T-006 | Done |
-| T-504 | [Accessibility and settings polish](phase-5-product/T-504-accessibility-and-settings-polish.md) | Phase 5 — Product | T-501, T-503, T-308 | In progress |
+| T-504 | [Accessibility and settings polish](phase-5-product/T-504-accessibility-and-settings-polish.md) | Phase 5 — Product | T-501, T-503, T-308 | Done |
 
 **Gates:** Gate 0 → 1 → 2 → 3 → 4 → 5 are sequential. Tasks inside a phase may run in parallel when their dependencies allow.
 

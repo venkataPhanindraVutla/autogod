@@ -2,7 +2,7 @@
 
 The single list of everything still open. `tasks/STATUS.md` remains the per-task board; this file also tracks live checks, owner actions and follow-ups. Tick items as they close and add new ones at the bottom of their section.
 
-Last updated: 2026-10-22, main at `2d3917b`+.
+Last updated: 2026-10-22, after B14 (main at `f50e831`+). All planned macOS builds are merged; next are the final live pass (§3) and phase 4.
 
 ## 1. Builds in flight
 - [x] **B13 — local voice (ADR-0009).** Merged; see `tasks/reports/B13.md`.
@@ -15,7 +15,7 @@ Last updated: 2026-10-22, main at `2d3917b`+.
 - [x] **B14 wave A**:
   - [x] T-501: onboarding and just-in-time permissions. Merged as `488dcc3`.
   - [x] T-503: ledger viewer and opt-in diagnostics. Merged after T-501, with additive conflicts resolved.
-- [ ] **B14 wave B:** T-504, Settings window plus an accessibility pass (axe audit, keyboard, VoiceOver).
+- [x] **B14 wave B:** T-504, Settings window plus an accessibility pass. Merged as `f50e831`; see `tasks/reports/B14.md`.
 - [ ] **Phase 4: Windows, then Linux.** T-400, T-401, T-402, T-410, T-411. Needs a Windows and a Linux machine or VM to test on.
 - [ ] **Phase 5 product items that need outside accounts:**
   - [ ] T-500: ephemeral-key backend. Needs a hosting decision; v1 stays bring-your-own-key.
@@ -95,6 +95,8 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 - [ ] Ledger "Outcome" column shows a result digest. A real ok/failed outcome needs a ledger schema field (ADR).
 - [ ] Ledger rows written before T-503 have bare node ids and match no task filter. This is acceptable; note it in the viewer's empty state.
 - [ ] Have the Tauri host set `OMNIS_APP_VERSION` from the app version, for diagnostics.
+- [ ] Make tier-2 mode editable in Settings → General. It is read-only today, so `tier2_mode` must be added to `SettingsPatch` and the daemon restarted on change.
+- [ ] Check in the real window that the confirm sheet's focus trap and Escape focus return behave as they do in jsdom.
 - [ ] Planner: add an instructions slot for specialist hints (`agents/README.md`).
 - [ ] Commit `SDKROOT` handling into the build scripts, or document it in the root README, so builds work without remembering it.
 
