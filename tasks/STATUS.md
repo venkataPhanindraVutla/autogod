@@ -64,7 +64,7 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-232 | [Phase-2 evals and injection set](phase-2-web-comms-docs/T-232-phase-2-evals-and-injection-set.md) | Phase 2 — Web, comms, docs, GUI fallback | T-015 | Done |
 | T-020 | [Task runtime and IPC task API](phase-3-voice-recipes/T-020-task-runtime-and-ipc-api.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-007, T-008, T-016, T-017, T-202, T-231 | Done |
 | T-022 | [Publish trigger](phase-3-voice-recipes/T-022-publish-trigger.md) | Phase 3 — Voice, personas, media, recipes | ADR-0008, T-200, T-306 | Done |
-| T-023 | [Phase 3 cleanup](phase-3-voice-recipes/T-023-phase-3-cleanup.md) | Phase 3 — Voice, personas, media, recipes | B12 | In progress (B13) |
+| T-023 | [Phase 3 cleanup](phase-3-voice-recipes/T-023-phase-3-cleanup.md) | Phase 3 — Voice, personas, media, recipes | B12 | Done |
 | T-300 | [Media tools](phase-3-voice-recipes/T-300-media-tools.md) | Phase 3 — Voice, personas, media, recipes | T-100 | Done |
 | T-301 | [Voice front-of-house](phase-3-voice-recipes/T-301-voice-front-of-house.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-014 | Done |
 | T-302 | [Voice personas](phase-3-voice-recipes/T-302-voice-personas.md) | Phase 3 — Voice, personas, media, recipes | T-301 | Done |
