@@ -8,10 +8,20 @@ Grade-A golden tasks pass on Windows and Linux.
 
 Gate is passed only when Claude has reviewed the demo and the eval run output. Next phase's tasks stay Blocked until then.
 
-## Tasks
+## Tasks (ADR-0010, `tasks/B15-builder-rules.md`)
 
-- [T-400 Windows helper scaffold and system capabilities](T-400-windows-helper-scaffold-and-system-capabilities.md) — depends on: T-002
-- [T-401 Windows files and dev parity](T-401-windows-files-and-dev-parity.md) — depends on: T-400
-- [T-402 Windows browser, comms and docs parity](T-402-windows-browser-comms-and-docs-parity.md) — depends on: T-400
-- [T-410 Linux helper and system capabilities](T-410-linux-helper-and-system-capabilities.md) — depends on: T-002
-- [T-411 Linux parity](T-411-linux-parity.md) — depends on: T-410
+**Wave A**
+- [T-403 TypeScript platform layer, IPC token, portable paths](T-403-ts-platform-layer.md)
+- [T-404 Rust host portability (shell and watchdog)](T-404-rust-host-portability.md)
+- [T-410 Rust helper workspace and Linux helper](T-410-linux-helper-and-system-capabilities.md)
+
+**Wave B** (briefs updated after wave A)
+- T-405 native-os server cross-platform wiring
+- [T-400 Windows helper](T-400-windows-helper-scaffold-and-system-capabilities.md)
+- [T-411 Linux tool adapters](T-411-linux-parity.md)
+- [T-401 Windows tool adapters](T-401-windows-files-and-dev-parity.md)
+- [T-402 Windows browser, comms and docs](T-402-windows-browser-comms-and-docs-parity.md)
+
+**Wave C**
+- T-406 phase-4 golden evals in the Linux container, and the gate-4 report
+- T-420 cross-platform local voice (ONNX speech-to-text and text-to-speech, native neutral voice)

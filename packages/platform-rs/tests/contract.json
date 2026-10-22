@@ -1,0 +1,34 @@
+{
+  "$comment": "ADR-0010 shared platform contract. Integrator-owned. Read by packages/shared/src/platform (T-403) and packages/platform-rs (T-404); both must produce exactly these results. `env` replaces the process env for the case. Paths use the target OS's separators.",
+  "cases": [
+    { "fn": "data_dir", "os": "darwin", "home": "/Users/ana", "env": {}, "expect": "/Users/ana/.omnis" },
+    { "fn": "data_dir", "os": "darwin", "home": "/Users/ana", "env": { "OMNIS_DATA_DIR": "/opt/o" }, "expect": "/opt/o" },
+    { "fn": "data_dir", "os": "linux", "home": "/home/ana", "env": {}, "expect": "/home/ana/.local/share/omnis" },
+    { "fn": "data_dir", "os": "linux", "home": "/home/ana", "env": { "XDG_DATA_HOME": "/data/x" }, "expect": "/data/x/omnis" },
+    { "fn": "data_dir", "os": "linux", "home": "/home/ana", "env": { "XDG_DATA_HOME": "relative/x" }, "expect": "/home/ana/.local/share/omnis" },
+    { "fn": "data_dir", "os": "win32", "home": "C:\\Users\\Ana", "env": { "LOCALAPPDATA": "C:\\Users\\Ana\\AppData\\Local" }, "expect": "C:\\Users\\Ana\\AppData\\Local\\Omnis" },
+    { "fn": "data_dir", "os": "win32", "home": "C:\\Users\\Ana", "env": {}, "expect": "C:\\Users\\Ana\\AppData\\Local\\Omnis" },
+
+    { "fn": "runtime_dir", "os": "darwin", "home": "/Users/ana", "tmpdir": "/var/folders/xy/T", "env": {}, "expect": "/var/folders/xy/T/omnis" },
+    { "fn": "runtime_dir", "os": "linux", "home": "/home/ana", "uid": 1000, "env": { "XDG_RUNTIME_DIR": "/run/user/1000" }, "expect": "/run/user/1000/omnis" },
+    { "fn": "runtime_dir", "os": "linux", "home": "/home/ana", "uid": 1000, "env": {}, "expect": "/tmp/omnis-1000" },
+    { "fn": "runtime_dir", "os": "linux", "home": "/home/ana", "uid": 1000, "env": { "OMNIS_RUNTIME_DIR": "/srv/r" }, "expect": "/srv/r" },
+    { "fn": "runtime_dir", "os": "win32", "home": "C:\\Users\\Ana", "env": { "LOCALAPPDATA": "C:\\Users\\Ana\\AppData\\Local" }, "expect": "C:\\Users\\Ana\\AppData\\Local\\Omnis\\run" },
+
+    { "fn": "ipc_address", "os": "darwin", "args": ["omnisd"], "runtime": "/var/folders/xy/T/omnis", "expect": "/var/folders/xy/T/omnis/omnisd.sock" },
+    { "fn": "ipc_address", "os": "linux", "args": ["bridge"], "runtime": "/run/user/1000/omnis", "expect": "/run/user/1000/omnis/bridge.sock" },
+    { "fn": "ipc_address", "os": "win32", "args": ["omnisd"], "username": "Ana", "expect": "\\\\.\\pipe\\omnis-Ana-omnisd" },
+    { "fn": "ipc_address", "os": "win32", "args": ["omnisd"], "username": "Ana María O'Neil", "expect": "\\\\.\\pipe\\omnis-Ana_Mar_a_O_Neil-omnisd" },
+
+    { "fn": "is_absolute", "os": "darwin", "args": ["/Users/ana/x"], "expect": true },
+    { "fn": "is_absolute", "os": "darwin", "args": ["~/x"], "expect": false },
+    { "fn": "is_absolute", "os": "linux", "args": ["relative/x"], "expect": false },
+    { "fn": "is_absolute", "os": "win32", "args": ["C:\\Users\\Ana"], "expect": true },
+    { "fn": "is_absolute", "os": "win32", "args": ["\\\\server\\share\\x"], "expect": true },
+    { "fn": "is_absolute", "os": "win32", "args": ["C:relative"], "expect": false },
+    { "fn": "is_absolute", "os": "win32", "args": ["/Users/ana"], "expect": false },
+
+    { "fn": "executable_name", "os": "darwin", "args": ["omnis-watchdog"], "expect": "omnis-watchdog" },
+    { "fn": "executable_name", "os": "win32", "args": ["omnis-watchdog"], "expect": "omnis-watchdog.exe" }
+  ]
+}
