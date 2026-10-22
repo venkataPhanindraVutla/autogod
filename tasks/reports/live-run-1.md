@@ -77,3 +77,16 @@ Reviewed T-026 to T-031. All findings were fixed in the same commit.
 - T-030: the parent watch, socket ownership, the supervisor env, and the bridge retry. The retry happens only on a failed connect, so no request is ever sent twice.
 
 **Tests:** lint and typecheck green; `pnpm test` gives 2071 passed and 27 skipped; watchdog `cargo test` gives 12 passed; the Windows `cargo check` is clean.
+
+## 7. Review, part 2: safety core and tool servers (2026-10-23)
+
+| Area | Verdict |
+|---|---|
+| Policy engine (`policy/engine.ts`, `match.ts`) | Sound: tiers only rise, the whole graph is classified first, tier 3 is never voice-approvable. **Low:** the preview's path-key list misses `attachments`, `output_path`, `backup_dir`, `cwd` and nested `image_path`. The tools confine these themselves and refuse (fail closed); the T-025 declared `path_keys` closes the gap. |
+| Taint tracker | Sound: NFKC normalization, 8-character windows plus entity hashes, hashes only on disk. The executor gates at the effective tier, raises included. |
+| Grant bridge (`legacyArgsFromGrant`) | Correct. With unknown accepted keys it passes no roots, so the tool fails closed. |
+| **Dev shell policy** | **Critical, fixed in `cb760b7`.** `rm -rf ..`, `cd .. && rm -rf x`, `find .. -delete`, `rm -rf ${HOME}`, `rm -rf $X`, `rm -rf $(cat list)`, `curl … \| sh`, `bash -c` and `xargs` all ran at tier 2, which is auto in notify mode. Every operand is now a candidate path; `cd`/`pushd` are tracked; the parser keeps expansions; and variables, substitutions and opaque commands count as outside every root (tier 3, confirmed with the exact command). Docker, cloud and git go through the same check. Side effect: `echo $(date) > notes.txt` now asks for confirmation. |
+| Files crud | Sound: realpath confinement, an entry-mode final symlink, "a granted root cannot be trashed", and an undo journal. Batch rename is single-segment only. |
+| **GUI automation** | **High, fixed in code (`0ee1a4c`), not installed yet.** A tier-2 GUI step could press Omnis's own Confirm button, or send Return to it, and approve a tier-3 action as a click. The helper now refuses to target Omnis. The installed helper is still the old one: a rebuilt unsigned binary loses Keychain access to the API key, so it needs the owner's "Always Allow" or Developer ID signing. |
+| Native macOS | Tiers are right: `app.kill` and `power.transition` are tier 3. |
+| Codex worker | **Functional gap:** disconnected in this build (`E_UNSUPPORTED`). |

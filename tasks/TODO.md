@@ -184,3 +184,6 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 - [ ] Strict json_schema (`strict: true`) once the schemas are compatible.
 - [ ] Flaky under load: `launcher.test.ts` "hides capabilities of a down server" and `voice-helper.test.ts` "a missing model falls to kokoro".
 - [ ] Live: T-031 replies, the "what can you do?" answer, dictate end to end, and a tier ≥1 task with a confirmation.
+- [ ] **Install the GUI self-target fix (`0ee1a4c`):** swap in the rebuilt `omnis-macos-helper` while the owner is present to click "Always Allow" on the Keychain prompt, or sign the helpers with a Developer ID so rebuilds keep Keychain access.
+- [ ] **T-025:** add `attachments`, `output_path`, `backup_dir`, `cwd` and nested `image_path` to the declared `path_keys`, so the harness preview escalates instead of failing at run time.
+- [ ] Connect the Codex worker (`dev.codex.exec` is disconnected).
