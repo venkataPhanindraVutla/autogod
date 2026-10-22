@@ -16,7 +16,7 @@ pub const DEFAULT_HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum KillError {
-    /// pgid 0 or 1 is never a tool group. Refusing here is the whole check.
+    /// pgid 0 or 1 is never a tool group (on Windows: pid 0..=4 is never the daemon). Refusing here is the whole check.
     Refused,
     AlreadyDead,
     Io(String),
@@ -36,6 +36,7 @@ pub struct HaltReport {
 }
 
 pub struct Watchdog {
+    /// Unix: the daemon's process group. Windows: the daemon's pid; its descendants die, it does not.
     pub pgid: u32,
     pub heartbeat_path: PathBuf,
     pub lock_path: PathBuf,
@@ -58,7 +59,7 @@ impl Watchdog {
     }
 
     fn halt(&self, reason: HaltReason) -> HaltReport {
-        let kill = kill_process_group(self.pgid);
+        let kill = kill_tools(self.pgid);
         let lock_released = release_input_lock(&self.lock_path);
         HaltReport {
             reason,
@@ -68,6 +69,17 @@ impl Watchdog {
     }
 }
 
+#[cfg(unix)]
+fn kill_tools(pgid: u32) -> Result<(), KillError> {
+    kill_process_group(pgid)
+}
+
+#[cfg(windows)]
+fn kill_tools(daemon_pid: u32) -> Result<(), KillError> {
+    kill_descendants(&win::SystemProcessTable, daemon_pid)
+}
+
+#[cfg(unix)]
 pub fn kill_process_group(pgid: u32) -> Result<(), KillError> {
     if pgid <= 1 {
         return Err(KillError::Refused);
@@ -84,6 +96,66 @@ pub fn kill_process_group(pgid: u32) -> Result<(), KillError> {
     }
     Err(KillError::Io(err.to_string()))
 }
+
+/// One row of a process snapshot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProcEntry {
+    pub pid: u32,
+    pub parent: u32,
+}
+
+/// The two syscalls the Windows kill needs (Toolhelp32 snapshot, TerminateProcess), behind a trait so the
+/// tree logic runs and is tested on every host.
+pub trait ProcessTable {
+    fn snapshot(&self) -> io::Result<Vec<ProcEntry>>;
+    fn terminate(&self, pid: u32) -> io::Result<()>;
+}
+
+/// Every transitive child of `root`, breadth first, never `root` itself. A pid that is its own parent
+/// (the Windows idle process) cannot loop the walk.
+pub fn descendants(table: &[ProcEntry], root: u32) -> Vec<u32> {
+    let mut found: Vec<u32> = Vec::new();
+    let mut frontier = vec![root];
+    while let Some(parent) = frontier.pop() {
+        for entry in table {
+            if entry.parent == parent
+                && entry.pid != entry.parent
+                && entry.pid != root
+                && !found.contains(&entry.pid)
+            {
+                found.push(entry.pid);
+                frontier.push(entry.pid);
+            }
+        }
+    }
+    found
+}
+
+/// Terminates everything below the daemon and leaves the daemon running (ADR-0010 section 4). A process
+/// that is already gone is not an error; the first real failure is reported after all kills were tried.
+pub fn kill_descendants(table: &dyn ProcessTable, daemon_pid: u32) -> Result<(), KillError> {
+    if daemon_pid <= 4 {
+        return Err(KillError::Refused);
+    }
+    let snapshot = table.snapshot().map_err(|e| KillError::Io(e.to_string()))?;
+    let victims = descendants(&snapshot, daemon_pid);
+    if victims.is_empty() {
+        return Err(KillError::AlreadyDead);
+    }
+    let mut first_error = None;
+    // Children before parents would be tidier, but a snapshot is already stale; kill them all.
+    for pid in victims.iter().rev() {
+        if let Err(error) = table.terminate(*pid) {
+            if first_error.is_none() {
+                first_error = Some(KillError::Io(error.to_string()));
+            }
+        }
+    }
+    first_error.map_or(Ok(()), Err)
+}
+
+#[cfg(windows)]
+pub mod win;
 
 pub fn hold_input_lock(path: &Path) -> io::Result<()> {
     if let Some(parent) = path.parent() {
@@ -137,13 +209,16 @@ pub fn write_heartbeat(path: &Path, at: SystemTime) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::os::unix::process::CommandExt;
     use std::process::{Child, Command};
     use std::thread;
     use std::time::Instant;
 
+    #[cfg(unix)]
     struct Reap(Vec<Child>);
 
+    #[cfg(unix)]
     impl Drop for Reap {
         fn drop(&mut self) {
             for child in &mut self.0 {
@@ -160,6 +235,7 @@ mod tests {
         (dir.join("heartbeat"), dir.join("input.lock"))
     }
 
+    #[cfg(unix)]
     fn spawn_group() -> (Child, Child, u32) {
         let leader = Command::new("sleep")
             .arg("30")
@@ -175,6 +251,7 @@ mod tests {
         (leader, member, pgid)
     }
 
+    #[cfg(unix)]
     fn await_dead(children: &mut [&mut Child]) {
         let deadline = Instant::now() + Duration::from_secs(1);
         loop {
@@ -189,6 +266,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn hotkey_kills_a_child_process_group_within_1s() {
         let (heartbeat, lock) = temp_paths("hotkey");
@@ -213,6 +291,7 @@ mod tests {
         reap.0.push(member);
     }
 
+    #[cfg(unix)]
     #[test]
     fn harness_hang_triggers_halt() {
         let (heartbeat, lock) = temp_paths("hang");
@@ -234,6 +313,7 @@ mod tests {
         reap.0.clear();
     }
 
+    #[cfg(unix)]
     #[test]
     fn input_lock_released_after_kill() {
         let (heartbeat, lock) = temp_paths("lock");
@@ -253,6 +333,7 @@ mod tests {
         reap.0.clear();
     }
 
+    #[cfg(unix)]
     #[test]
     fn lock_releases_when_the_kill_is_refused() {
         let (heartbeat, lock) = temp_paths("refused");
@@ -269,6 +350,7 @@ mod tests {
         assert!(!lock.exists());
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_fresh_heartbeat_does_not_halt() {
         let (heartbeat, lock) = temp_paths("fresh");
@@ -286,6 +368,7 @@ mod tests {
         let _ = child.wait();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_missing_heartbeat_does_not_halt() {
         let (heartbeat, lock) = temp_paths("missing");
@@ -298,10 +381,91 @@ mod tests {
         assert!(watchdog.poll_heartbeat().is_none());
     }
 
+    #[cfg(unix)]
     #[test]
     fn refuses_to_signal_init_or_every_process() {
         assert_eq!(kill_process_group(0), Err(KillError::Refused));
         assert_eq!(kill_process_group(1), Err(KillError::Refused));
         assert_eq!(KILL_CHORD, "ctrl+alt+shift+period");
+    }
+
+    // ---- Windows kill, through the ProcessTable trait (runs on every host) ----
+
+    use std::cell::RefCell;
+
+    struct FakeTable {
+        rows: Vec<ProcEntry>,
+        killed: RefCell<Vec<u32>>,
+        fail_on: Option<u32>,
+    }
+
+    impl FakeTable {
+        fn new(rows: &[(u32, u32)]) -> Self {
+            Self {
+                rows: rows
+                    .iter()
+                    .map(|&(pid, parent)| ProcEntry { pid, parent })
+                    .collect(),
+                killed: RefCell::new(Vec::new()),
+                fail_on: None,
+            }
+        }
+    }
+
+    impl ProcessTable for FakeTable {
+        fn snapshot(&self) -> io::Result<Vec<ProcEntry>> {
+            Ok(self.rows.clone())
+        }
+        fn terminate(&self, pid: u32) -> io::Result<()> {
+            if self.fail_on == Some(pid) {
+                return Err(io::Error::new(io::ErrorKind::PermissionDenied, "denied"));
+            }
+            self.killed.borrow_mut().push(pid);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn descendants_are_the_whole_subtree_without_the_daemon_or_strangers() {
+        // daemon 100 -> 200 -> 300 -> 400; 150 is a sibling tree; 0 is its own parent.
+        let table = FakeTable::new(&[
+            (100, 1),
+            (200, 100),
+            (300, 200),
+            (400, 300),
+            (150, 1),
+            (151, 150),
+            (0, 0),
+        ]);
+        let mut found = descendants(&table.rows, 100);
+        found.sort();
+        assert_eq!(found, vec![200, 300, 400]);
+    }
+
+    #[test]
+    fn the_windows_kill_terminates_every_descendant_and_leaves_the_daemon() {
+        let table = FakeTable::new(&[(100, 1), (200, 100), (300, 200), (150, 1)]);
+        assert_eq!(kill_descendants(&table, 100), Ok(()));
+        let mut killed = table.killed.borrow().clone();
+        killed.sort();
+        assert_eq!(killed, vec![200, 300]);
+    }
+
+    #[test]
+    fn the_windows_kill_refuses_system_pids_and_reports_nothing_to_kill() {
+        let table = FakeTable::new(&[(100, 1)]);
+        assert_eq!(kill_descendants(&table, 0), Err(KillError::Refused));
+        assert_eq!(kill_descendants(&table, 4), Err(KillError::Refused));
+        assert_eq!(kill_descendants(&table, 100), Err(KillError::AlreadyDead));
+        assert!(table.killed.borrow().is_empty());
+    }
+
+    #[test]
+    fn one_failed_terminate_does_not_stop_the_others() {
+        let mut table = FakeTable::new(&[(100, 1), (200, 100), (300, 100)]);
+        table.fail_on = Some(200);
+        let result = kill_descendants(&table, 100);
+        assert!(matches!(result, Err(KillError::Io(_))));
+        assert_eq!(table.killed.borrow().as_slice(), &[300]);
     }
 }

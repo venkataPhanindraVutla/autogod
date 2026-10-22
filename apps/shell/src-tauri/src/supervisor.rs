@@ -2,7 +2,13 @@
 //! otherwise, and the watchdog SIGKILLs that group); the watchdog gets the daemon's pgid and the same
 //! heartbeat and lock paths the daemon and tools use (T-017). Either one dying tears the pair down and
 //! restarts both with backoff: a daemon without its watchdog has no kill switch.
+//!
+//! Windows (ADR-0010 section 4): no process groups. Each child runs in its own Job Object with
+//! KILL_ON_JOB_CLOSE (`winproc`), the watchdog gets the daemon's pid and terminates its descendants, and the
+//! kill switch is `daemon.halt` over IPC plus the watchdog's named event.
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
+use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
@@ -11,6 +17,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::voice_io::VoiceHelper;
+use crate::winproc::GroupKill;
+use omnis_platform::IpcToken;
 
 #[derive(Debug, Clone)]
 pub struct CommandSpec {
@@ -61,18 +69,47 @@ pub fn watchdog_args(
     ]
 }
 
+/// A child that leads its own group: a process group on Unix, a Job Object on Windows (`job`). It derefs to
+/// the `Child`, so callers use `id()`, `try_wait()` and the pipes as before.
+pub struct Leader {
+    child: Child,
+    /// Windows only. Dropping it closes the job, which kills whatever is left in it.
+    job: Option<Arc<dyn GroupKill>>,
+}
+
+impl Leader {
+    /// The handle the kill switch uses from another thread.
+    pub fn group_kill(&self) -> Option<Arc<dyn GroupKill>> {
+        self.job.clone()
+    }
+}
+
+impl Deref for Leader {
+    type Target = Child;
+    fn deref(&self) -> &Child {
+        &self.child
+    }
+}
+
+impl DerefMut for Leader {
+    fn deref_mut(&mut self) -> &mut Child {
+        &mut self.child
+    }
+}
+
 /// Spawns as the leader of a new process group (`setpgid(0, 0)` in the child), so `kill(-pid, ..)` reaches
 /// the daemon and everything it starts. stdin is closed; output goes to the host's stderr.
-pub fn spawn_group_leader(spec: &CommandSpec) -> std::io::Result<Child> {
+/// On Windows: `CREATE_NEW_PROCESS_GROUP`, no console window, and a Job Object with KILL_ON_JOB_CLOSE.
+pub fn spawn_group_leader(spec: &CommandSpec) -> std::io::Result<Leader> {
     spawn_group_leader_with(spec, false)
 }
 
 /// Same, with stdin and stdout piped so the host can talk JSON lines to the child (the voice helper).
-pub fn spawn_group_leader_piped(spec: &CommandSpec) -> std::io::Result<Child> {
+pub fn spawn_group_leader_piped(spec: &CommandSpec) -> std::io::Result<Leader> {
     spawn_group_leader_with(spec, true)
 }
 
-fn spawn_group_leader_with(spec: &CommandSpec, piped: bool) -> std::io::Result<Child> {
+fn spawn_group_leader_with(spec: &CommandSpec, piped: bool) -> std::io::Result<Leader> {
     let mut command = Command::new(&spec.program);
     command
         .args(&spec.args)
@@ -83,8 +120,29 @@ fn spawn_group_leader_with(spec: &CommandSpec, piped: bool) -> std::io::Result<C
     if let Some(cwd) = &spec.cwd {
         command.current_dir(cwd);
     }
-    command.process_group(0);
-    command.spawn()
+    #[cfg(unix)]
+    {
+        command.process_group(0);
+        command.spawn().map(|child| Leader { child, job: None })
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        command.creation_flags(crate::winproc::SPAWN_FLAGS);
+        let mut child = command.spawn()?;
+        match crate::winproc::JobGroup::adopt(Arc::new(crate::winproc::sys::WinJobSys), child.id()) {
+            Ok(job) => Ok(Leader {
+                child,
+                job: Some(Arc::new(job)),
+            }),
+            Err(error) => {
+                // A child that cannot be contained must not keep running.
+                let _ = child.kill();
+                let _ = child.wait();
+                Err(error)
+            }
+        }
+    }
 }
 
 pub struct SupervisorConfig {
@@ -94,12 +152,17 @@ pub struct SupervisorConfig {
     pub lock: PathBuf,
     pub backoff: BackoffPolicy,
     pub poll: Duration,
+    /// The daemon's IPC address and the per-launch token. Used by the Windows kill switch (`daemon.halt`).
+    pub ipc_address: String,
+    pub ipc_token: IpcToken,
 }
 
 struct Shared {
     stop: AtomicBool,
     daemon_pid: AtomicI32,
     watchdog_pid: AtomicI32,
+    /// Windows: the daemon's job, so the kill switch can terminate it from another thread.
+    daemon_job: Mutex<Option<Arc<dyn GroupKill>>>,
 }
 
 pub struct Supervisor {
@@ -107,36 +170,98 @@ pub struct Supervisor {
     handle: Mutex<Option<JoinHandle<()>>>,
     /// The voice helper (ADR-0009). The kill switch and quit stop it together with the daemon.
     voice: Mutex<Option<Arc<VoiceHelper>>>,
+    #[cfg_attr(unix, allow(dead_code))]
+    ipc_address: String,
+    #[cfg_attr(unix, allow(dead_code))]
+    ipc_token: IpcToken,
+    /// Windows: held for the host's whole life so a `SetEvent` is not lost before the watchdog opens it.
+    #[cfg(windows)]
+    halt_event: Option<crate::winproc::sys::HaltEvent>,
 }
 
+#[cfg(unix)]
 pub(crate) fn signal(pid: i32, sig: libc::c_int) -> bool {
     pid > 1 && unsafe { libc::kill(pid, sig) } == 0
 }
 
+#[cfg(unix)]
 pub(crate) fn signal_group(pgid: i32, sig: libc::c_int) -> bool {
     pgid > 1 && unsafe { libc::kill(-pgid, sig) } == 0
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn alive(pid: i32) -> bool {
     pid > 1 && unsafe { libc::kill(pid, 0) } == 0
 }
 
-/// SIGTERM, wait, then SIGKILL the group. Always reaps the leader so no zombie keeps the pgid alive.
-pub(crate) fn terminate_group(child: &mut Child, grace: Duration) {
-    let pgid = child.id() as i32;
-    signal_group(pgid, libc::SIGTERM);
-    let deadline = Instant::now() + grace;
-    while Instant::now() < deadline {
-        if matches!(child.try_wait(), Ok(Some(_))) {
-            // The leader is gone; sweep stragglers that ignored SIGTERM.
-            signal_group(pgid, libc::SIGKILL);
-            return;
+/// Unix: SIGTERM, wait, then SIGKILL the group. Always reaps the leader so no zombie keeps the pgid alive.
+/// Windows: there is no SIGTERM for a windowless process, so the job is terminated at once.
+pub(crate) fn terminate_group(child: &mut Leader, grace: Duration) {
+    #[cfg(unix)]
+    {
+        let pgid = child.id() as i32;
+        signal_group(pgid, libc::SIGTERM);
+        let deadline = Instant::now() + grace;
+        while Instant::now() < deadline {
+            if matches!(child.try_wait(), Ok(Some(_))) {
+                // The leader is gone; sweep stragglers that ignored SIGTERM.
+                signal_group(pgid, libc::SIGKILL);
+                return;
+            }
+            thread::sleep(Duration::from_millis(20));
         }
-        thread::sleep(Duration::from_millis(20));
+        signal_group(pgid, libc::SIGKILL);
+        let _ = child.wait();
     }
-    signal_group(pgid, libc::SIGKILL);
-    let _ = child.wait();
+    #[cfg(windows)]
+    {
+        let _ = grace;
+        if let Some(job) = &child.job {
+            job.kill();
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
+#[cfg(windows)]
+struct LiveHaltOps<'a> {
+    supervisor: &'a Supervisor,
+}
+
+#[cfg(windows)]
+impl crate::winproc::HaltOps for LiveHaltOps<'_> {
+    fn send_halt(&self, timeout: Duration) -> bool {
+        // A thread of its own: the caller may already be inside an async runtime.
+        let address = self.supervisor.ipc_address.clone();
+        let token = self.supervisor.ipc_token.clone();
+        thread::spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map(|rt| rt.block_on(crate::ipc::halt(&address, &token, timeout)))
+                .unwrap_or(false)
+        })
+        .join()
+        .unwrap_or(false)
+    }
+
+    fn signal_watchdog(&self) -> bool {
+        self.supervisor
+            .halt_event
+            .as_ref()
+            .is_some_and(|event| event.set())
+    }
+
+    fn terminate_daemon(&self) -> bool {
+        self.supervisor
+            .shared
+            .daemon_job
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|job| job.kill())
+    }
 }
 
 impl Supervisor {
@@ -145,13 +270,28 @@ impl Supervisor {
             stop: AtomicBool::new(false),
             daemon_pid: AtomicI32::new(0),
             watchdog_pid: AtomicI32::new(0),
+            daemon_job: Mutex::new(None),
         });
+        #[cfg(windows)]
+        let halt_event = match crate::winproc::sys::HaltEvent::open(&omnis_platform::watchdog_event_name()) {
+            Ok(event) => Some(event),
+            Err(error) => {
+                eprintln!("omnis-shell: the watchdog halt event could not be created: {error}");
+                None
+            }
+        };
+        let ipc_address = config.ipc_address.clone();
+        let ipc_token = config.ipc_token.clone();
         let worker = shared.clone();
         let handle = thread::spawn(move || run(config, worker));
         Self {
             shared,
             handle: Mutex::new(Some(handle)),
             voice: Mutex::new(None),
+            ipc_address,
+            ipc_token,
+            #[cfg(windows)]
+            halt_event,
         }
     }
 
@@ -159,22 +299,31 @@ impl Supervisor {
         *self.voice.lock().unwrap() = Some(helper);
     }
 
-    /// Safety path, no delay: SIGUSR1 to the watchdog (kills the group, releases the lock) and SIGUSR2 to
+    /// Safety path, no delay on Unix: SIGUSR1 to the watchdog (kills the group, releases the lock) and SIGUSR2 to
     /// `omnisd` (aborts every running node) go out back to back, watchdog first. Task bookkeeping may
     /// finish afterwards or not at all; the kill must not wait for it. The watchdog's own hotkey stays independent.
+    ///
+    /// Windows: `winproc::kill_sequence` (`daemon.halt` with a 300 ms timeout, the watchdog's event, then the
+    /// daemon's job if the halt was not acknowledged).
     pub fn kill_switch(&self) -> KillSwitchReport {
-        let daemon = self.shared.daemon_pid.load(Ordering::SeqCst);
-        let watchdog = self.shared.watchdog_pid.load(Ordering::SeqCst);
-        let watchdog_signalled = signal(watchdog, libc::SIGUSR1);
-        let daemon_signalled = signal(daemon, libc::SIGUSR2);
+        #[cfg(unix)]
+        let report = {
+            let daemon = self.shared.daemon_pid.load(Ordering::SeqCst);
+            let watchdog = self.shared.watchdog_pid.load(Ordering::SeqCst);
+            let watchdog_signalled = signal(watchdog, libc::SIGUSR1);
+            let daemon_signalled = signal(daemon, libc::SIGUSR2);
+            KillSwitchReport {
+                daemon_signalled,
+                watchdog_signalled,
+            }
+        };
+        #[cfg(windows)]
+        let report = crate::winproc::kill_sequence(&LiveHaltOps { supervisor: self });
         // Audio stops at once; the helper comes back under its own backoff like the daemon does.
         if let Some(voice) = self.voice.lock().unwrap().as_ref() {
             voice.kill();
         }
-        KillSwitchReport {
-            daemon_signalled,
-            watchdog_signalled,
-        }
+        report
     }
 
     pub fn pids(&self) -> (i32, i32) {
@@ -225,6 +374,7 @@ fn run(config: SupervisorConfig, shared: Arc<Shared>) {
                 shared
                     .daemon_pid
                     .store(daemon.id() as i32, Ordering::SeqCst);
+                *shared.daemon_job.lock().unwrap() = daemon.group_kill();
                 let watchdog_spec = CommandSpec {
                     program: config.watchdog_program.clone(),
                     args: watchdog_args(daemon.id(), &config.heartbeat, &config.lock),
@@ -242,6 +392,7 @@ fn run(config: SupervisorConfig, shared: Arc<Shared>) {
                                 shared.watchdog_pid.store(0, Ordering::SeqCst);
                                 terminate_group(&mut daemon, Duration::from_secs(5));
                                 shared.daemon_pid.store(0, Ordering::SeqCst);
+                                *shared.daemon_job.lock().unwrap() = None;
                                 return;
                             }
                             let daemon_exited = !matches!(daemon.try_wait(), Ok(None));
@@ -264,6 +415,7 @@ fn run(config: SupervisorConfig, shared: Arc<Shared>) {
         }
         shared.daemon_pid.store(0, Ordering::SeqCst);
         shared.watchdog_pid.store(0, Ordering::SeqCst);
+        *shared.daemon_job.lock().unwrap() = None;
         failures = if started.elapsed() >= config.backoff.stable_after {
             1
         } else {
@@ -276,8 +428,10 @@ fn run(config: SupervisorConfig, shared: Arc<Shared>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::fs;
 
+    #[cfg(unix)]
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("omnis-sup-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
@@ -285,6 +439,7 @@ mod tests {
         dir
     }
 
+    #[cfg(unix)]
     fn script(dir: &std::path::Path, name: &str, body: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let path = dir.join(name);
@@ -293,6 +448,7 @@ mod tests {
         path
     }
 
+    #[cfg(unix)]
     fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
         let deadline = Instant::now() + Duration::from_secs(10);
         while Instant::now() < deadline {
@@ -304,6 +460,7 @@ mod tests {
         panic!("timed out waiting for {what}");
     }
 
+    #[cfg(unix)]
     fn config(dir: &std::path::Path, daemon: PathBuf, watchdog: PathBuf) -> SupervisorConfig {
         SupervisorConfig {
             daemon: CommandSpec {
@@ -321,6 +478,8 @@ mod tests {
                 stable_after: Duration::from_secs(60),
             },
             poll: Duration::from_millis(25),
+            ipc_address: dir.join("omnisd.sock").display().to_string(),
+            ipc_token: IpcToken::from_string("t".repeat(64)),
         }
     }
 
@@ -355,6 +514,7 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
     #[test]
     fn starts_the_daemon_as_a_process_group_leader() {
         let dir = temp("leader");
@@ -376,6 +536,7 @@ mod tests {
         terminate_group(&mut child, Duration::from_secs(2));
     }
 
+    #[cfg(unix)]
     #[test]
     fn kill_switch_signals_both_at_once_and_quit_stops_both() {
         let dir = temp("kill");
@@ -425,6 +586,7 @@ mod tests {
         assert_eq!(supervisor.pids(), (0, 0));
     }
 
+    #[cfg(unix)]
     #[test]
     fn restarts_a_dying_daemon_with_backoff() {
         let dir = temp("restart");
@@ -446,6 +608,7 @@ mod tests {
         supervisor.stop();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_missing_daemon_binary_keeps_retrying_instead_of_panicking() {
         let dir = temp("missing");

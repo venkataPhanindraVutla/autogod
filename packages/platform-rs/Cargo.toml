@@ -1,0 +1,19 @@
+[package]
+name = "omnis-platform"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "omnis_platform"
+path = "src/lib.rs"
+
+[dependencies]
+dirs = "5"
+getrandom = { version = "0.2", features = ["std"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+serde_json = "1"

@@ -1,9 +1,10 @@
-//! Host settings and the environment the daemon gets from them. The data dir is `~/.omnis`
-//! (override `OMNIS_DATA_DIR`), the same default as `omnisd`.
+//! Host settings and the environment the daemon gets from them. The data dir comes from
+//! `omnis_platform::data_dir()` (ADR-0010: `~/.omnis` on macOS, XDG on Linux, `%LOCALAPPDATA%\Omnis` on
+//! Windows, `OMNIS_DATA_DIR` overrides), the same default as `omnisd`.
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub const MAX_ROOTS: usize = 100;
 pub const LAST_ONBOARDING_STEP: u64 = 4;
@@ -61,13 +62,13 @@ fn one_of(value: &str, allowed: &[&str]) -> bool {
     allowed.contains(&value)
 }
 
-/// A prepared clip is an absolute `.wav` path without `..` or control characters.
+/// A prepared clip is an absolute `.wav` path (absolute on this OS) without `..` components or control characters.
 fn valid_ref_voice(path: &str) -> bool {
-    path.starts_with('/')
+    omnis_platform::is_native_absolute(path)
         && path.ends_with(".wav")
         && path.chars().count() <= 1000
         && !path.chars().any(|c| c.is_control())
-        && !path.split('/').any(|part| part == "..")
+        && !omnis_platform::has_parent_component(path)
 }
 
 fn valid_persona_id(id: &str) -> bool {
@@ -120,20 +121,13 @@ fn validate_voice(patch: &SettingsPatch) -> Result<(), String> {
     Ok(())
 }
 
-/// A granted folder is an absolute path without `..` or control characters.
+/// A granted folder is an absolute path (absolute on this OS, not "starts with /") without `..` components
+/// or control characters.
 fn valid_root(root: &str) -> bool {
-    root.starts_with('/')
+    omnis_platform::is_native_absolute(root)
         && root.chars().count() <= 1000
         && !root.chars().any(|c| c.is_control())
-        && !root.split('/').any(|part| part == "..")
-}
-
-pub fn data_dir(env_override: Option<&str>, home: Option<&str>) -> PathBuf {
-    match (env_override, home) {
-        (Some(dir), _) if !dir.is_empty() => PathBuf::from(dir),
-        (_, Some(home)) => Path::new(home).join(".omnis"),
-        _ => PathBuf::from(".omnis"),
-    }
+        && !omnis_platform::has_parent_component(root)
 }
 
 impl Settings {
@@ -217,13 +211,25 @@ impl Settings {
         Self::load(data_dir)
     }
 
-    pub fn daemon_env(&self, data_dir: &Path, socket: &Path) -> Vec<(String, String)> {
+    /// `address` is the IPC endpoint (a socket path on Unix, a pipe name on Windows). `token` is the per-launch
+    /// secret; it goes to the daemon's environment and nowhere else.
+    pub fn daemon_env(
+        &self,
+        data_dir: &Path,
+        address: &str,
+        token: &omnis_platform::IpcToken,
+    ) -> Vec<(String, String)> {
         vec![
             ("OMNIS_DATA_DIR".into(), data_dir.display().to_string()),
-            ("OMNIS_SOCKET".into(), socket.display().to_string()),
+            ("OMNIS_SOCKET".into(), address.to_string()),
+            ("OMNIS_IPC_TOKEN".into(), token.expose().to_string()),
             // The host starts the watchdog itself; omnisd must not start a second one.
             ("OMNIS_WATCHDOG_EXTERNAL".into(), "1".into()),
-            ("OMNIS_ROOTS".into(), self.roots.join(":")),
+            // A JSON array: a path may hold the separator character (`C:\Users` has a colon).
+            (
+                "OMNIS_ROOTS".into(),
+                serde_json::to_string(&self.roots).unwrap_or_else(|_| "[]".into()),
+            ),
             ("OMNIS_ORG_DOMAINS".into(), self.org_domains.join(",")),
             (
                 "OMNIS_TIER2_MODE".into(),
@@ -241,22 +247,7 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn data_dir_defaults_to_home_dot_omnis_and_honours_the_override() {
-        assert_eq!(
-            data_dir(None, Some("/Users/a")),
-            PathBuf::from("/Users/a/.omnis")
-        );
-        assert_eq!(
-            data_dir(Some("/tmp/x"), Some("/Users/a")),
-            PathBuf::from("/tmp/x")
-        );
-        assert_eq!(
-            data_dir(Some(""), Some("/Users/a")),
-            PathBuf::from("/Users/a/.omnis")
-        );
-    }
+    use std::path::PathBuf;
 
     #[test]
     fn settings_become_daemon_environment() {
@@ -266,13 +257,15 @@ mod tests {
             tier2_mode: "ask".into(),
             ..Settings::default()
         };
-        let env = settings.daemon_env(Path::new("/d"), Path::new("/s.sock"));
+        let token = omnis_platform::IpcToken::from_string("ab".repeat(32));
+        let env = settings.daemon_env(Path::new("/d"), "/s.sock", &token);
         let get = |k: &str| {
             env.iter()
                 .find(|(key, _)| key == k)
                 .map(|(_, v)| v.as_str())
         };
-        assert_eq!(get("OMNIS_ROOTS"), Some("/a:/b"));
+        assert_eq!(get("OMNIS_ROOTS"), Some(r#"["/a","/b"]"#));
+        assert_eq!(get("OMNIS_IPC_TOKEN"), Some("ab".repeat(32).as_str()));
         assert_eq!(get("OMNIS_ORG_DOMAINS"), Some("x.com,y.org"));
         assert_eq!(get("OMNIS_TIER2_MODE"), Some("ask"));
         assert_eq!(get("OMNIS_DATA_DIR"), Some("/d"));
@@ -280,13 +273,33 @@ mod tests {
         assert_eq!(get("OMNIS_WATCHDOG_EXTERNAL"), Some("1"));
         assert_eq!(
             Settings::default()
-                .daemon_env(Path::new("/d"), Path::new("/s"))
+                .daemon_env(Path::new("/d"), "/s", &token)
                 .iter()
                 .find(|(k, _)| k == "OMNIS_TIER2_MODE")
                 .unwrap()
                 .1,
             "notify"
         );
+    }
+
+    #[test]
+    fn roots_that_contain_separators_survive_as_a_json_array() {
+        let settings = Settings {
+            roots: vec![r"C:\Users\Ana\Docs".into(), "/a:b".into()],
+            ..Settings::default()
+        };
+        let token = omnis_platform::IpcToken::from_string("t".into());
+        let env = settings.daemon_env(Path::new("/d"), "/s", &token);
+        let roots = &env.iter().find(|(k, _)| k == "OMNIS_ROOTS").unwrap().1;
+        let parsed: Vec<String> = serde_json::from_str(roots).unwrap();
+        assert_eq!(parsed, settings.roots);
+    }
+
+    #[test]
+    fn the_token_is_never_part_of_what_the_webview_reads() {
+        let settings = Settings::default();
+        let visible = serde_json::to_string(&settings).unwrap();
+        assert!(!visible.to_lowercase().contains("token"));
     }
 
     #[test]

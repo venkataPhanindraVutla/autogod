@@ -1,4 +1,4 @@
-//! "Export" reveals the file the daemon wrote, in Finder. This is a fixed command: the webview cannot pass a
+//! "Export" reveals the file the daemon wrote, in the platform's file manager. This is a fixed command: the webview cannot pass a
 //! program or arguments, only a path, and the path must be a regular export file the daemon produced under
 //! `<data dir>/exports` (`ledger-*.jsonl` or `diagnostics-*.jsonl`). Anything else is refused.
 use std::path::{Path, PathBuf};
@@ -24,6 +24,10 @@ pub fn validate(root: &Path, requested: &str) -> Result<PathBuf, &'static str> {
     let root = root
         .canonicalize()
         .map_err(|_| "there is no export folder yet")?;
+    // A relative path would resolve against the host's working directory, never against the export folder.
+    if !Path::new(requested).is_absolute() {
+        return Err("that export file does not exist");
+    }
     let file = Path::new(requested)
         .canonicalize()
         .map_err(|_| "that export file does not exist")?;
@@ -37,21 +41,103 @@ pub fn validate(root: &Path, requested: &str) -> Result<PathBuf, &'static str> {
     Ok(file)
 }
 
+/// One program to try. The path is always its own argument (or one argument with a fixed prefix), never a
+/// shell string, and the program name is fixed here: the webview supplies a path and nothing else.
+#[derive(Debug, PartialEq)]
+pub struct Plan {
+    pub program: &'static str,
+    pub args: Vec<String>,
+    /// Windows Explorer exits 1 even when it worked, so only a failure to start counts there.
+    pub ignore_exit_status: bool,
+}
+
+/// Canonical Windows paths carry a `\\?\` prefix that Explorer does not accept in `/select,`.
+pub fn display_path(path: &str) -> String {
+    match path.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => rest.to_string(),
+        Some(rest) => match rest.strip_prefix(r"UNC\") {
+            Some(unc) => format!(r"\\{unc}"),
+            None => path.to_string(),
+        },
+        None => path.to_string(),
+    }
+}
+
+fn percent_encode_path(path: &str) -> String {
+    let mut out = String::new();
+    for byte in path.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
+                out.push(byte as char)
+            }
+            other => out.push_str(&format!("%{other:02X}")),
+        }
+    }
+    out
+}
+
+/// The commands that show `file` in the file manager, in the order they are tried.
+pub fn plans(os: omnis_platform::Os, file: &Path) -> Vec<Plan> {
+    use omnis_platform::Os;
+    let text = file.display().to_string();
+    match os {
+        // `open -R` selects the file in Finder.
+        Os::Darwin => vec![Plan {
+            program: "/usr/bin/open",
+            args: vec!["-R".into(), text],
+            ignore_exit_status: false,
+        }],
+        Os::Win32 => vec![Plan {
+            program: "explorer.exe",
+            args: vec![format!("/select,{}", display_path(&text))],
+            ignore_exit_status: true,
+        }],
+        // org.freedesktop.FileManager1.ShowItems selects the file; xdg-open on the folder is the fallback.
+        Os::Linux => {
+            let folder = file
+                .parent()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| "/".into());
+            vec![
+                Plan {
+                    program: "dbus-send",
+                    args: vec![
+                        "--session".into(),
+                        "--print-reply".into(),
+                        "--dest=org.freedesktop.FileManager1".into(),
+                        "--type=method_call".into(),
+                        "/org/freedesktop/FileManager1".into(),
+                        "org.freedesktop.FileManager1.ShowItems".into(),
+                        format!("array:string:file://{}", percent_encode_path(&text)),
+                        "string:".into(),
+                    ],
+                    ignore_exit_status: false,
+                },
+                Plan {
+                    program: "xdg-open",
+                    args: vec![folder],
+                    ignore_exit_status: false,
+                },
+            ]
+        }
+    }
+}
+
 pub fn reveal(root: &Path, requested: &str) -> Result<(), &'static str> {
     let file = validate(root, requested)?;
-    // `open -R` selects the file in Finder. The path is one argument, never a shell string.
-    std::process::Command::new("/usr/bin/open")
-        .arg("-R")
-        .arg(&file)
-        .status()
-        .map_err(|_| "Finder could not be opened")
-        .and_then(|s| {
-            if s.success() {
-                Ok(())
-            } else {
-                Err("Finder could not be opened")
-            }
-        })
+    for plan in plans(omnis_platform::Os::current(), &file) {
+        let status = std::process::Command::new(plan.program)
+            .args(&plan.args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        match status {
+            Ok(s) if s.success() || plan.ignore_exit_status => return Ok(()),
+            _ => continue,
+        }
+    }
+    Err("the file manager could not be opened")
 }
 
 #[cfg(test)]
@@ -100,6 +186,7 @@ mod tests {
         let _ = fs::remove_dir_all(dir);
     }
 
+    #[cfg(unix)]
     #[test]
     fn refuses_a_symlink_that_points_out_of_the_folder() {
         let dir = temp("link");
@@ -109,6 +196,47 @@ mod tests {
         std::os::unix::fs::symlink(&target, &link).unwrap();
         assert!(validate(&dir.join("exports"), link.to_str().unwrap()).is_err());
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_relative_path_is_refused_even_when_it_would_resolve() {
+        let dir = temp("relative");
+        let file = dir.join("exports/ledger-20261022T101500123Z.jsonl");
+        fs::write(&file, "{}\n").unwrap();
+        assert!(validate(&dir.join("exports"), "exports/ledger-20261022T101500123Z.jsonl").is_err());
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn each_os_gets_its_own_fixed_command() {
+        use omnis_platform::Os;
+        let mac = plans(Os::Darwin, Path::new("/d/exports/ledger-1.jsonl"));
+        assert_eq!(mac.len(), 1);
+        assert_eq!(mac[0].program, "/usr/bin/open");
+        assert_eq!(mac[0].args, ["-R", "/d/exports/ledger-1.jsonl"]);
+
+        let win = plans(Os::Win32, Path::new(r"\\?\C:\Users\Ana\exports\ledger-1.jsonl"));
+        assert_eq!(win[0].program, "explorer.exe");
+        assert_eq!(win[0].args, [r"/select,C:\Users\Ana\exports\ledger-1.jsonl"]);
+        assert!(win[0].ignore_exit_status);
+
+        let linux = plans(Os::Linux, Path::new("/home/a b/exports/ledger-1.jsonl"));
+        assert_eq!(linux[0].program, "dbus-send");
+        assert!(linux[0]
+            .args
+            .contains(&"array:string:file:///home/a%20b/exports/ledger-1.jsonl".to_string()));
+        assert!(linux[0]
+            .args
+            .contains(&"org.freedesktop.FileManager1.ShowItems".to_string()));
+        assert_eq!(linux[1].program, "xdg-open");
+        assert_eq!(linux[1].args, ["/home/a b/exports"]);
+    }
+
+    #[test]
+    fn verbatim_windows_prefixes_are_stripped() {
+        assert_eq!(display_path(r"\\?\C:\x\y"), r"C:\x\y");
+        assert_eq!(display_path(r"\\?\UNC\srv\share\y"), r"\\srv\share\y");
+        assert_eq!(display_path(r"C:\x"), r"C:\x");
     }
 
     #[test]
