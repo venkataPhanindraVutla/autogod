@@ -39,6 +39,14 @@ pub fn voice_spec(helper: Option<&str>, sidecar: Option<&str>) -> Option<Command
     })
 }
 
+/// Whether local voice can run: the helper binary exists and the sidecar project directory is set and
+/// exists. Used only to pick the default voice mode on Windows and Linux (T-420); it starts nothing.
+pub fn engine_installed(helper: Option<&str>, sidecar: Option<&str>) -> bool {
+    let helper_ok = helper.filter(|h| !h.is_empty()).is_some_and(|h| std::path::Path::new(h).is_file());
+    let sidecar_ok = sidecar.filter(|s| !s.is_empty()).is_some_and(|s| std::path::Path::new(s).is_dir());
+    helper_ok && sidecar_ok
+}
+
 #[derive(Debug, PartialEq)]
 pub enum SendError {
     NotInstalled,
@@ -579,6 +587,21 @@ mod tests {
         assert_eq!(err, SendError::NotInstalled);
         assert_eq!(err.message(), "voice engine not installed");
         helper.stop();
+    }
+
+    #[test]
+    fn the_engine_counts_as_installed_only_with_a_helper_file_and_a_sidecar_directory() {
+        let dir = temp("installed");
+        std::fs::create_dir_all(&dir).unwrap();
+        let helper = dir.join("omnis-voice-helper");
+        std::fs::write(&helper, "x").unwrap();
+        let (h, d) = (helper.to_str().unwrap(), dir.to_str().unwrap());
+        assert!(engine_installed(Some(h), Some(d)));
+        assert!(!engine_installed(Some(h), None));
+        assert!(!engine_installed(None, Some(d)));
+        assert!(!engine_installed(Some(""), Some(d)));
+        assert!(!engine_installed(Some("/no/such/helper"), Some(d)));
+        assert!(!engine_installed(Some(h), Some("/no/such/dir")));
     }
 
     #[test]

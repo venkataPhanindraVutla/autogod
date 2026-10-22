@@ -1,5 +1,5 @@
 {
-  "_note": "Integrator pins revision and every sha256 (they are \"PIN\" until then). The sidecar refuses to install an entry that still holds \"PIN\". Repos are unverified placeholders for the integrator to confirm.",
+  "_note": "Integrator pins revision and every sha256 (they are \"PIN\" until then). The sidecar refuses to install an entry that still holds \"PIN\". Repos are unverified placeholders for the integrator to confirm. Entries without an \"engine\" key are MLX (Apple Silicon); \"engine\": \"onnx\" entries are for Windows, Linux and Intel Macs (T-420).",
   "models": {
     "qwen3-tts-voicedesign-1.7b": {
       "repo": "mlx-community/Qwen3-TTS-12Hz-1.7B-VoiceDesign-bf16",
@@ -30,6 +30,20 @@
       "revision": "PIN",
       "license": "CC-BY-4.0",
       "files": { "config.json": "PIN", "model.safetensors": "PIN" }
+    },
+    "parakeet-tdt-0.6b-v3-onnx": {
+      "engine": "onnx",
+      "repo": "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
+      "revision": "PIN",
+      "license": "CC-BY-4.0",
+      "files": { "encoder.int8.onnx": "PIN", "decoder.int8.onnx": "PIN", "joiner.int8.onnx": "PIN", "tokens.txt": "PIN" }
+    },
+    "kokoro-82m-onnx": {
+      "engine": "onnx",
+      "repo": "fastrtc/kokoro-onnx",
+      "revision": "PIN",
+      "license": "Apache-2.0",
+      "files": { "kokoro-v1.0.onnx": "PIN", "voices-v1.0.bin": "PIN" }
     }
   }
 }

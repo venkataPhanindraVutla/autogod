@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import sys
 from pathlib import Path
 
 from .protocol import ProtocolError
@@ -21,13 +22,28 @@ _BUILTIN_BLOCKLIST = (
 )
 
 
+def data_dir() -> Path:
+    """The Omnis data directory (ADR-0010 section 2): `OMNIS_DATA_DIR`, else `~/.omnis` on macOS (unchanged),
+    `$XDG_DATA_HOME/omnis` (default `~/.local/share/omnis`) on Linux, `%LOCALAPPDATA%\\Omnis` on Windows."""
+    override = os.environ.get("OMNIS_DATA_DIR")
+    if override:
+        return Path(override).expanduser()
+    if sys.platform == "win32":
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Omnis"
+    if sys.platform == "darwin":
+        return Path.home() / ".omnis"
+    xdg = os.environ.get("XDG_DATA_HOME")
+    base = Path(xdg) if xdg and os.path.isabs(xdg) else Path.home() / ".local" / "share"
+    return base / "omnis"
+
+
 def speech_home() -> Path:
     # Absolute, because clip paths travel to the shell, which rejects relative ones.
-    return Path(os.environ.get("OMNIS_SPEECH_HOME") or Path.home() / ".omnis" / "speech").expanduser().resolve()
+    return Path(os.environ.get("OMNIS_SPEECH_HOME") or data_dir() / "speech").expanduser().resolve()
 
 
 def models_home() -> Path:
-    return Path(os.environ.get("OMNIS_MODELS_HOME") or Path.home() / ".omnis" / "models")
+    return Path(os.environ.get("OMNIS_MODELS_HOME") or data_dir() / "models")
 
 
 def _blocklist() -> list[str]:

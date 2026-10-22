@@ -137,6 +137,13 @@ class Parakeet:
 
 
 def build_engines():
+    from .models import engine_family
+
+    if engine_family() == "onnx":  # Windows, Linux, Intel Macs (T-420)
+        from .onnx_engines import build_engines as build_onnx
+
+        return build_onnx()
+
     from .engines import Engines
 
     return Engines(

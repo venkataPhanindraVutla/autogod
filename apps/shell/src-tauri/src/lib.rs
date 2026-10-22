@@ -47,7 +47,18 @@ fn failure(code: &str, message: impl Into<String>) -> ipc::IpcFailure {
 /// Settings the first-run flow reads: granted folders, the onboarding flags and the mic explainer flag.
 #[tauri::command]
 fn settings_get(state: State<'_, HostState>) -> Result<settings::Settings, ipc::IpcFailure> {
-    settings::Settings::load(&state.data_dir).map_err(|e| failure("E_SETTINGS", e))
+    settings::Settings::load(&state.data_dir)
+        .map(with_voice_defaults)
+        .map_err(|e| failure("E_SETTINGS", e))
+}
+
+/// The voice defaults for this OS and this install (T-420). Not persisted.
+fn with_voice_defaults(settings: settings::Settings) -> settings::Settings {
+    let installed = voice_io::engine_installed(
+        std::env::var("OMNIS_VOICE_HELPER").ok().as_deref(),
+        std::env::var("OMNIS_SPEECH_SIDECAR").ok().as_deref(),
+    );
+    settings.with_voice_defaults(std::env::consts::OS, installed)
 }
 
 /// Changes only the keys `SettingsPatch` names (roots and onboarding flags); anything else is rejected.
@@ -57,7 +68,9 @@ fn settings_patch(
     patch: settings::SettingsPatch,
     state: State<'_, HostState>,
 ) -> Result<settings::Settings, ipc::IpcFailure> {
-    settings::Settings::patch(&state.data_dir, &patch).map_err(|e| failure("E_SETTINGS", e))
+    settings::Settings::patch(&state.data_dir, &patch)
+        .map(with_voice_defaults)
+        .map_err(|e| failure("E_SETTINGS", e))
 }
 
 /// The three chords as the user presses them, so the UI shows what is registered, not a copy.

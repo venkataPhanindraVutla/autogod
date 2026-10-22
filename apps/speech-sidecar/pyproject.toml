@@ -9,6 +9,9 @@ dependencies = []
 [project.optional-dependencies]
 # Real engines. Imported lazily; the package imports and tests run without them.
 models = ["mlx-audio", "parakeet-mlx", "huggingface_hub", "numpy", "soundfile"]
+# Windows, Linux and Intel Macs (T-420): ONNX Runtime engines (Parakeet via sherpa-onnx, Kokoro via kokoro-onnx).
+# Models still download only through `install`, after consent (pinned URLs, SHA-256 checked, no huggingface_hub).
+onnx = ["sherpa-onnx", "kokoro-onnx", "onnxruntime", "numpy", "soundfile"]
 
 [project.scripts]
 omnis-speech = "omnis_speech.main:main"
