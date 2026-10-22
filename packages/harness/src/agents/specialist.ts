@@ -1,6 +1,6 @@
 /**
  * A specialist plans and reviews only the tools its retriever surfaced.
- * A persona is not an input here (AGENTS.md rule 7). A tier on the request is not a contract field, so it is rejected
+ * Delivery settings are not an input here (AGENTS.md rule 7). A tier on the request is not a contract field, so it is rejected
  * instead of applied.
  */
 import { CapabilitySchema, type Capability } from '@omnis/capability-spec'
