@@ -70,6 +70,8 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 - [ ] Build the shell, watchdog and `omnis-native-helper.exe` on Windows. Run the full suite there.
 - [ ] Walk through the T-400/T-401/T-402 READMEs' manual checks: volume, per-app volume, Wi-Fi, windows, Credential Manager, the ConPTY shell via Git Bash, winget, the browser bridge registry, meetings openers, LibreOffice.
 - [ ] Kill switch on Windows: the hotkey halts tasks and tool processes, and the daemon survives.
+- [ ] Windows resource embedding (icon and version info) in a real `tauri build`. T-404's cross-check stubbed the resource compiler.
+- [ ] Job Object assignment race: children are assigned right after spawn, not created suspended. Decide whether to switch to create-suspended and resume.
 - [ ] Realtime voice in WebView2.
 
 **Linux desktop (container tests cover the headless parts)**
