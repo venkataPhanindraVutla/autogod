@@ -68,7 +68,7 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-301 | [Voice front-of-house](phase-3-voice-recipes/T-301-voice-front-of-house.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-014 | In progress (B12 wave B) |
 | T-302 | [Voice personas](phase-3-voice-recipes/T-302-voice-personas.md) | Phase 3 — Voice, personas, media, recipes | T-301 | Done |
 | T-303 | [Recipes](phase-3-voice-recipes/T-303-recipes.md) | Phase 3 — Voice, personas, media, recipes | T-007 | Done |
-| T-304 | [Event bus and proactive triggers](phase-3-voice-recipes/T-304-event-bus-and-proactive-triggers.md) | Phase 3 — Voice, personas, media, recipes | T-303 | In progress (B12 wave B) |
+| T-304 | [Event bus and proactive triggers](phase-3-voice-recipes/T-304-event-bus-and-proactive-triggers.md) | Phase 3 — Voice, personas, media, recipes | T-303 | Done |
 | T-305 | [Tauri shell host and live UI](phase-3-voice-recipes/T-305-shell-wired-to-real-ipc.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-014 | In progress (B12 wave B) |
 | T-306 | [Composite evals and voice rules](phase-3-voice-recipes/T-306-composite-evals-and-voice-rules.md) | Phase 3 — Voice, personas, media, recipes | T-015 | Done |
 | T-400 | [Windows helper scaffold and system capabilities](phase-4-windows-linux/T-400-windows-helper-scaffold-and-system-capabilities.md) | Phase 4 — Windows and Linux | T-002 | Blocked |
