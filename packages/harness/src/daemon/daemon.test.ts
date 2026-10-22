@@ -4,7 +4,10 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import type { ModelGateway } from '../gateway/index.js'
-import { rpcCall } from '../ipc/index.js'
+import { callMethod, rpcCall } from '../ipc/index.js'
+import { openCheckpointStore } from '../executor/index.js'
+import { openLedger } from '../ledger/index.js'
+import { openTaskStore } from '../runtime/index.js'
 import { writeFakeScripts } from '../launcher/fake-server.js'
 import { parseManifest } from '../launcher/manifest.js'
 import { ensureRuntimeDir } from '../launcher/runtime-dir.js'
@@ -100,5 +103,34 @@ describe('omnisd start path', () => {
       }),
     ).rejects.toMatchObject({ code: 'E_SERVER_START' })
     expect(existsSync(socketPath)).toBe(false)
+  })
+
+  it('with a runtime, the daemon serves the task API and exposes launcher contracts for recipes', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'omnis-daemon-test-'))
+    dirs.push(dir)
+    const socketPath = path.join(dir, 'd.sock')
+    const manifest = parseManifest({
+      version: 1,
+      servers: [{ id: 'one', command: process.execPath, args: [scripts.server], enabled: true, env: { FAKE_CAPS: '["one.state.read"]', FAKE_LOG: path.join(dir, 'c.log') } }],
+    })
+    const ledger = openLedger(path.join(dir, 'ledger.sqlite'))
+    const checkpoints = openCheckpointStore(path.join(dir, 'cp.sqlite'))
+    const tasks = openTaskStore(path.join(dir, 'tasks.sqlite'))
+    const daemon = await startDaemon({
+      socketPath,
+      manifest,
+      manifestDir: scripts.dir,
+      retriever: createToolRetriever({ gateway, store: createMemoryVectorStore() }),
+      launcher: { runtime: ensureRuntimeDir({ baseDir: dir }), resolvePgid: async () => 4242, processPid: 4242 },
+      runtime: { gateway, ledger, checkpoints, tasks, recipesDir: path.join(dir, 'recipes') },
+    })
+    daemons.push(daemon)
+    expect(await callMethod(socketPath, 'task.list', { limit: 5 })).toEqual({ tasks: [] })
+    expect(daemon.launcher.contracts().map((item) => [item.capability.id, item.inputSchema])).toEqual([['one.state.read', { type: 'object' }]])
+    expect(await daemon.killSwitch()).toBe(0)
+    await daemon.stop()
+    tasks.close()
+    checkpoints.close()
+    ledger.close()
   })
 })

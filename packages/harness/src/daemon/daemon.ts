@@ -4,6 +4,7 @@ import { startOmnisd, type Omnisd } from '../ipc/index.js'
 import type { ModelGateway } from '../gateway/index.js'
 import type { Ledger } from '../ledger/index.js'
 import type { CheckpointStore } from '../executor/index.js'
+import { createRecipes } from '../recipes/index.js'
 import { createTaskHandlers, createTaskRuntime, type TaskRuntime, type TaskRuntimeOptions } from '../runtime/index.js'
 import { createLauncherInvoker, withAvailability } from '../launcher/availability.js'
 import { startLauncher, type Launcher, type LauncherOptions } from '../launcher/launcher.js'
@@ -30,6 +31,8 @@ export interface DaemonOptions {
     tasks: TaskRuntimeOptions['tasks']
     policy?: TaskRuntimeOptions['policy']
     recipes?: TaskRuntimeOptions['recipes']
+    /** When set (and `recipes` is not), the daemon creates T-303 recipes there over the launcher's live contracts. */
+    recipesDir?: string
     agents?: TaskRuntimeOptions['agents']
     invoker?: ToolInvoker
     now?: TaskRuntimeOptions['now']
@@ -71,6 +74,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   const retriever = withAvailability(options.retriever, launcher)
   let omnisd: Omnisd | undefined
   const rt = options.runtime
+  const ownRecipes = rt && !rt.recipes && rt.recipesDir ? createRecipes({ dir: rt.recipesDir, gateway: rt.gateway, listCapabilities: () => launcher.contracts(), log }) : undefined
   const runtime = rt
     ? createTaskRuntime({
         gateway: rt.gateway,
@@ -80,7 +84,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
         checkpoints: rt.checkpoints,
         tasks: rt.tasks,
         policy: rt.policy,
-        recipes: rt.recipes,
+        recipes: rt.recipes ?? ownRecipes,
         agents: rt.agents,
         now: rt.now,
         backoffMs: rt.backoffMs,
@@ -113,6 +117,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       stopped ??= (async () => {
         await runtime?.stop()
         await omnisd?.stop()
+        ownRecipes?.close()
         await launcher.stop()
         log.info('daemon.stopped')
       })()

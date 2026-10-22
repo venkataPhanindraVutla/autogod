@@ -30,6 +30,8 @@ export interface TaskRecord {
   /** Nodes the user resumed after a human wait; kept until the node has moved on. */
   resumed: string[]
   reason: string | null
+  /** Re-plans so far; a run that re-planned cannot be saved as a recipe. */
+  replans: number
   createdAt: string
   updatedAt: string
 }
@@ -60,6 +62,7 @@ CREATE TABLE IF NOT EXISTS runtime_task (
   pending_json TEXT NOT NULL,
   resumed_json TEXT NOT NULL,
   reason TEXT,
+  replans INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -92,6 +95,7 @@ function toRecord(row: Record<string, unknown>): TaskRecord {
     pending: z.array(PendingConfirmationSchema).parse(parseJson(row.pending_json)),
     resumed: z.array(z.string()).parse(parseJson(row.resumed_json)),
     reason: row.reason === null ? null : String(row.reason),
+    replans: Number(row.replans),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
   }
@@ -112,8 +116,8 @@ export function openTaskStore(dbPath: string): TaskStore {
       const safe = redact(input.text)
       db.prepare(
         `INSERT INTO runtime_task (task_id, source, text, state, question, clarifications_json, graph_json, plan_path,
-           approvals_json, pending_json, resumed_json, reason, created_at, updated_at)
-         VALUES (?, ?, ?, 'planning', NULL, '[]', NULL, NULL, '[]', '[]', '[]', NULL, ?, ?)`,
+           approvals_json, pending_json, resumed_json, reason, replans, created_at, updated_at)
+         VALUES (?, ?, ?, 'planning', NULL, '[]', NULL, NULL, '[]', '[]', '[]', NULL, 0, ?, ?)`,
       ).run(input.taskId, input.source, typeof safe === 'string' ? safe : '', input.now, input.now)
       const created = get(input.taskId)
       if (!created) throw new Error('task row was not written')
@@ -126,7 +130,7 @@ export function openTaskStore(dbPath: string): TaskStore {
       const next: TaskRecord = { ...current, ...patch, updatedAt: now }
       db.prepare(
         `UPDATE runtime_task SET state = ?, question = ?, clarifications_json = ?, graph_json = ?, plan_path = ?,
-           approvals_json = ?, pending_json = ?, resumed_json = ?, reason = ?, updated_at = ? WHERE task_id = ?`,
+           approvals_json = ?, pending_json = ?, resumed_json = ?, reason = ?, replans = ?, updated_at = ? WHERE task_id = ?`,
       ).run(
         next.state,
         next.question,
@@ -137,6 +141,7 @@ export function openTaskStore(dbPath: string): TaskStore {
         JSON.stringify(next.pending),
         JSON.stringify(next.resumed),
         next.reason,
+        next.replans,
         next.updatedAt,
         taskId,
       )

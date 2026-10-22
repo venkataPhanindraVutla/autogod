@@ -42,6 +42,7 @@ async function main(): Promise<void> {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 })
   const ledger = openLedger(path.join(dataDir, 'ledger.sqlite'))
   const checkpoints = openCheckpointStore(path.join(dataDir, 'checkpoints.sqlite'))
+  mkdirSync(path.join(dataDir, 'recipes'), { recursive: true, mode: 0o700 })
   const tasks = openTaskStore(path.join(dataDir, 'tasks.sqlite'))
   const policy = {
     roots: (process.env.OMNIS_ROOTS ?? '').split(path.delimiter).filter(Boolean),
@@ -53,7 +54,7 @@ async function main(): Promise<void> {
     manifest: await loadManifest(manifestPath),
     manifestDir: path.dirname(manifestPath),
     retriever: createToolRetriever({ gateway, store: createMemoryVectorStore() }),
-    runtime: { gateway, ledger, checkpoints, tasks, policy: () => policy },
+    runtime: { gateway, ledger, checkpoints, tasks, policy: () => policy, recipesDir: path.join(dataDir, 'recipes') },
   })
   const shutdown = () => {
     void daemon

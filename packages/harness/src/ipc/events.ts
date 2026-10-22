@@ -57,6 +57,8 @@ export const TaskNeedsInputPayloadSchema = z.strictObject({
 })
 export const TaskPlanPayloadSchema = z.strictObject({
   ...Base,
+  /** Whether a saved recipe supplied the graph or the planner did. */
+  source: z.enum(['recipe', 'planner']),
   path: z.enum(['recipe', 'direct', 'specialists']),
   nodes: z.array(PlanNodeSchema).max(CAPS.nodes),
   notifications: z.array(z.strictObject({ node_id: NodeIdSchema, tier: Tier, targets: z.array(z.string().max(CAPS.target)).max(CAPS.targets) })),

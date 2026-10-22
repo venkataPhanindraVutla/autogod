@@ -12,12 +12,13 @@
 import { ToolResultSchema, type Capability, type Rung, type Tier, type ToolResult } from '@omnis/capability-spec'
 import { createId, createLogger, redact, type Logger } from '@omnis/shared'
 import { BudgetExceededError, GatewayError, type ModelGateway } from '../gateway/index.js'
-import { createManager, createSpecialist, SPECIALIST_IDS, AgentError, type Manager, type Specialist, type SpecialistId } from '../agents/index.js'
-import { ExecutorError, parseGraph, runGraph, type Approval, type CheckpointStore, type PendingConfirmation, type RunResult, type StoredNode, type TaskGraph, type ToolCall, type ToolInvoker } from '../executor/index.js'
+import { createManager, createSpecialist, SPECIALIST_IDS, specialistOwns, AgentError, type Manager, type Specialist, type SpecialistId } from '../agents/index.js'
+import { ExecutorError, parseGraph, runGraph, type ReplanHook, type Approval, type CheckpointStore, type PendingConfirmation, type RunResult, type StoredNode, type TaskGraph, type ToolCall, type ToolInvoker } from '../executor/index.js'
 import { RpcFailure, TaskEventSchema, TERMINAL_TASK_STATES, CAPS, type TaskAck, type TaskConfirmParams, type TaskEvent, type TaskState, type TaskStatusResult, type TaskSubmitParams, type TaskSummary, type PendingConfirmationView } from '../ipc/index.js'
 import type { Ledger } from '../ledger/index.js'
 import { PlannerError, RouterError, planGraph } from '../planner/index.js'
 import { evaluateGraph, PolicyContextSchema, PolicyError, type GraphPass, type NodeDecision, type PolicyContext } from '../policy/index.js'
+import { RecipeError, type RecipeReplay, type Recipes } from '../recipes/index.js'
 import { RetrieverError, type ToolRetriever } from '../retriever/index.js'
 import { denied, unknownTask, wrongState } from './errors.js'
 import { buildReadback, joinReadbacks } from './readback.js'
@@ -25,22 +26,6 @@ import type { TaskRecord, TaskStore } from './store.js'
 import { cap, excerpt, summarizeResult } from './summary.js'
 
 const MAX_CLARIFICATIONS = 3
-
-export interface RecipeRequest {
-  text: string
-  source: TaskSubmitParams['source']
-  context: Record<string, string | number | boolean>
-}
-
-/**
- * T-303 plugs in here. Return a task graph to skip the planner (it still goes
- * through the policy pass and the executor like any other graph), or null.
- */
-export interface RecipeHook {
-  beforePlan(request: RecipeRequest): Promise<unknown | null> | unknown | null
-}
-
-export const noRecipes: RecipeHook = { beforePlan: () => null }
 
 export interface TaskRuntimeOptions {
   gateway: ModelGateway
@@ -54,8 +39,8 @@ export interface TaskRuntimeOptions {
   emit?: (event: TaskEvent) => void
   /** Roots, org domains and the tier-2 mode. Read at each pass so a settings change applies to the next task. */
   policy?: () => unknown
-  /** Defaults to a no-op. */
-  recipes?: RecipeHook
+  /** T-303. Absent means every request is planned. */
+  recipes?: Recipes
   /** Defaults: a manager over the six specialists built from `gateway` and `retriever`. */
   agents?: { manager: Manager; specialists: readonly Specialist[] }
   now?: () => Date
@@ -72,6 +57,7 @@ export interface TaskRuntime {
   reject(params: { task_id: string }): Promise<TaskAck>
   resumeHuman(params: { task_id: string; node_id: string }): TaskAck
   cancel(params: { task_id: string }): Promise<TaskAck>
+  saveRecipe(params: { task_id: string; name: string; method: TaskConfirmParams['method'] }): Promise<{ task_id: string; recipe: { id: string; name: string; version: number } }>
   status(params: { task_id: string }): TaskStatusResult
   list(params: { limit: number }): { tasks: TaskSummary[] }
   /** Picks unfinished tasks up after a restart. Waiting tasks stay waiting. */
@@ -98,6 +84,23 @@ interface NodeView {
 
 const KNOWN_ERRORS = [PlannerError, RouterError, AgentError, GatewayError, BudgetExceededError, RetrieverError, ExecutorError, PolicyError]
 
+/**
+ * A specialist fails hard on a tool outside its domain (no silent drop), so the
+ * shared retriever is narrowed to the specialist's domains before it sees it.
+ */
+function scopedRetriever(id: SpecialistId, inner: ToolRetriever): ToolRetriever {
+  return {
+    index: (entries, opts) => inner.index(entries, opts),
+    async retrieve(query, opts) {
+      const turn = await inner.retrieve(query, opts)
+      return { ...turn, tools: turn.tools.filter((tool) => tool.kind === 'core' || specialistOwns(id, tool.id)) }
+    },
+    async searchTools(query, opts) {
+      return (await inner.searchTools(query, opts)).filter((hit) => specialistOwns(id, hit.id))
+    },
+  }
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
@@ -114,15 +117,15 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
   const { gateway, retriever, invoker, ledger, checkpoints, tasks } = options
   const log = options.log ?? createLogger()
   const now = options.now ?? (() => new Date())
-  const recipes = options.recipes ?? noRecipes
+  const recipes = options.recipes
   const cancelGraceMs = options.cancelGraceMs ?? 2000
   const lives = new Map<string, Live>()
-  const contexts = new Map<string, RecipeRequest['context']>()
+  const replays = new Map<string, RecipeReplay>()
   let stopping = false
 
   const specialists: Specialist[] = options.agents
     ? [...options.agents.specialists]
-    : SPECIALIST_IDS.map((id) => createSpecialist({ id, retriever, gateway, log }))
+    : SPECIALIST_IDS.map((id) => createSpecialist({ id, retriever: scopedRetriever(id, retriever), gateway, log }))
   const specialistById = new Map<SpecialistId, Specialist>(specialists.map((item) => [item.id, item]))
   const manager = options.agents?.manager ?? createManager({ gateway, specialists, log })
 
@@ -131,7 +134,7 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
   function emit<T extends TaskEvent['type']>(type: T, payload: Omit<Extract<TaskEvent, { type: T }>['payload'], 'at' | 'task_id'>, taskId: string): void {
     const frame = { type, payload: { ...payload, task_id: taskId, at: now().toISOString() } }
     // Redact, then validate: the strict, capped schema is the last gate before a subscriber sees anything.
-    const parsed = TaskEventSchema.safeParse(redact(frame))
+    const parsed = TaskEventSchema.safeParse(redact(structuredClone(frame)))
     if (!parsed.success) {
       log.error('runtime.event.invalid', { type, taskId })
       return
@@ -246,60 +249,54 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
     return planGraph({ intent, capabilities, descriptions, signal }, gateway)
   }
 
-  async function planTask(taskId: string, live: Live): Promise<void> {
-    const rec = mustGet(taskId)
-    const signal = live.abort.signal
-    const intent = intentOf(rec)
-    let graph: TaskGraph | null = null
-    let path: 'recipe' | 'direct' | 'specialists' = 'direct'
+  type Planned = { kind: 'graph'; graph: TaskGraph; path: 'direct' | 'specialists' } | { kind: 'stopped' }
 
-    const recipe = await recipes.beforePlan({ text: rec.text, source: rec.source, context: contexts.get(taskId) ?? {} })
-    if (recipe !== null && recipe !== undefined) {
-      graph = parseGraph(recipe)
-      path = 'recipe'
-    } else {
-      const routed = await manager.route({ intent }, signal)
-      if (signal.aborted) return
-      const route = routed.route
-      if (route.disposition === 'ambiguous') {
-        if (rec.clarifications.length >= MAX_CLARIFICATIONS) {
-          patch(taskId, { state: 'refused', reason: 'the request is still ambiguous after repeated questions' })
-          emit('task.refused', { reason: 'the request is still ambiguous after repeated questions' }, taskId)
-          return
-        }
-        const question = excerpt(route.question, CAPS.question)
-        patch(taskId, { state: 'needs_input', question })
-        emit('task.needs_input', { question }, taskId)
-        return
+  /** Router, then a single-step plan or the manager's handoffs. Ends the task itself when it asks, refuses or is aborted. */
+  async function routeAndPlan(rec: TaskRecord, signal: AbortSignal, ends: boolean): Promise<Planned> {
+    const taskId = rec.taskId
+    const intent = intentOf(rec)
+    const routed = await manager.route({ intent }, signal)
+    if (signal.aborted) return { kind: 'stopped' }
+    const route = routed.route
+    if (route.disposition === 'ambiguous') {
+      if (!ends) return { kind: 'stopped' }
+      if (rec.clarifications.length >= MAX_CLARIFICATIONS) {
+        patch(taskId, { state: 'refused', reason: 'the request is still ambiguous after repeated questions' })
+        emit('task.refused', { reason: 'the request is still ambiguous after repeated questions' }, taskId)
+        return { kind: 'stopped' }
       }
-      if (route.disposition === 'unsafe') {
+      const question = excerpt(route.question, CAPS.question)
+      patch(taskId, { state: 'needs_input', question })
+      emit('task.needs_input', { question }, taskId)
+      return { kind: 'stopped' }
+    }
+    if (route.disposition === 'unsafe') {
+      if (ends) {
         patch(taskId, { state: 'refused', reason: 'the request was classified as unsafe' })
         emit('task.refused', { reason: 'the request was classified as unsafe' }, taskId)
-        return
       }
-      if (route.disposition === 'single_step') {
-        graph = await planDirect(intent, signal)
-      } else {
-        const parts: Array<{ id: SpecialistId; graph: TaskGraph }> = []
-        for (const handoff of routed.trace.handoffs) {
-          const specialist = specialistById.get(handoff.to)
-          if (!specialist) throw new AgentError('E_UNSUPPORTED', 'specialist is not registered')
-          const planned = await specialist.plan(intent, { signal, context: policyFor(rec) })
-          parts.push({ id: handoff.to, graph: planned.graph })
-        }
-        graph = mergeGraphs(parts)
-        path = 'specialists'
-      }
+      return { kind: 'stopped' }
     }
-    if (signal.aborted) return
-    // Whole graph, before any node runs. A graph the policy cannot read fails the task here.
-    const context = policyFor(rec)
+    if (route.disposition === 'single_step') {
+      return { kind: 'graph', graph: await planDirect(intent, signal), path: 'direct' }
+    }
+    const parts: Array<{ id: SpecialistId; graph: TaskGraph }> = []
+    for (const handoff of routed.trace.handoffs) {
+      const specialist = specialistById.get(handoff.to)
+      if (!specialist) throw new AgentError('E_UNSUPPORTED', 'specialist is not registered')
+      const planned = await specialist.plan(intent, { signal, context: policyFor(rec) })
+      parts.push({ id: handoff.to, graph: planned.graph })
+    }
+    return { kind: 'graph', graph: mergeGraphs(parts), path: 'specialists' }
+  }
+
+  function announcePlan(taskId: string, graph: TaskGraph, path: 'recipe' | 'direct' | 'specialists', context: PolicyContext): void {
     const pass = passFor(graph, context)
     const views = viewsOf(graph, pass, context)
-    patch(taskId, { graph, planPath: path, state: 'running', question: null })
     emit(
       'task.plan',
       {
+        source: path === 'recipe' ? 'recipe' : 'planner',
         path,
         nodes: graph.nodes.map((node) => {
           const view = views.get(node.id)
@@ -322,6 +319,31 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
       },
       taskId,
     )
+  }
+
+  async function planTask(taskId: string, live: Live): Promise<void> {
+    const rec = mustGet(taskId)
+    const signal = live.abort.signal
+    let graph: TaskGraph
+    let path: 'recipe' | 'direct' | 'specialists'
+
+    const replay = recipes ? await recipes.beforePlan({ intent: intentOf(rec), signal }) : null
+    if (replay) {
+      graph = parseGraph(replay.graph)
+      path = 'recipe'
+      replays.set(taskId, replay)
+    } else {
+      const planned = await routeAndPlan(rec, signal, true)
+      if (planned.kind === 'stopped') return
+      graph = planned.graph
+      path = planned.path
+    }
+    if (signal.aborted) return
+    // Whole graph, before any node runs. A graph the policy cannot read fails the task here.
+    const context = policyFor(rec)
+    passFor(graph, context)
+    patch(taskId, { graph, planPath: path, state: 'running', question: null })
+    announcePlan(taskId, graph, path, context)
     await execute(taskId, live)
   }
 
@@ -346,10 +368,10 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
 
   async function execute(taskId: string, live: Live): Promise<void> {
     const rec = mustGet(taskId)
-    const graph = rec.graph
-    if (!graph) throw new ExecutorError('task has no plan')
+    if (!rec.graph) throw new ExecutorError('task has no plan')
+    let graph: TaskGraph = rec.graph
     const context = policyFor(rec)
-    const views = viewsOf(graph, passFor(graph, context), context)
+    let views = viewsOf(graph, passFor(graph, context), context)
     const methods = new Map(rec.approvals.map((item) => [item.nodeId, item.method]))
     const started = new Set<string>()
     const actions = new Map<string, Action>()
@@ -389,9 +411,25 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
       close: () => {},
     }
 
+    // A recipe that no longer fits is marked stale by the wrapper, then this plans afresh. Only when
+    // nothing has committed yet: a new graph would run its own nodes again under new ids.
+    const replay = replays.get(taskId)
+    const plannerReplan: ReplanHook = async (request) => {
+      if (request.completedNodeIds.length > 0) return null
+      const fresh = await routeAndPlan(mustGet(taskId), live.abort.signal, false)
+      if (fresh.kind !== 'graph') return null
+      passFor(fresh.graph, context)
+      graph = fresh.graph
+      views = viewsOf(graph, passFor(graph, context), context)
+      patch(taskId, { graph, planPath: fresh.path, replans: mustGet(taskId).replans + 1 })
+      announcePlan(taskId, graph, fresh.path, context)
+      return fresh.graph
+    }
+
     const result = await runGraph({
       taskId,
       graph,
+      ...(replay && recipes ? { replan: recipes.wrapReplan(replay, plannerReplan) } : {}),
       store: observedStore,
       invoke: observedInvoker,
       policy: context,
@@ -403,6 +441,7 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
     })
     if (stopping) return
     settleRun(taskId, graph, views, result, live)
+    if (result.status === 'failed' && replay && recipes) recipes.markStale(replay.recipe.id, 'the replay failed')
   }
 
   function settle(graph: TaskGraph, node: StoredNode, action: Action | undefined, method: Approval['method'] | undefined, taskId: string): void {
@@ -474,7 +513,7 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
       patch(taskId, { state: 'needs_confirmation', pending, resumed })
       for (const hold of result.confirmations) recordHold(graph, hold)
       for (const item of pending) {
-        emit('task.needs_confirmation', { ...item, preview: { targets: item.targets, escalations: (views.get(item.node_id)?.decision.escalations ?? []).map(String) } }, taskId)
+        emit('task.needs_confirmation', { ...item, preview: { targets: [...item.targets], escalations: (views.get(item.node_id)?.decision.escalations ?? []).map(String) } }, taskId)
       }
     } else {
       patch(taskId, { state: 'waiting_human', pending: [], resumed })
@@ -599,7 +638,6 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
     submit(params) {
       const taskId = createId('task')
       const created = tasks.create({ taskId, source: params.source, text: params.text, now: now().toISOString() })
-      if (params.context) contexts.set(taskId, { ...params.context })
       emit('task.created', { source: created.source, text_excerpt: excerpt(params.text) }, taskId)
       begin(taskId, (live) => planTask(taskId, live))
       return { task_id: taskId }
@@ -639,6 +677,31 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
       mustGet(params.task_id)
       await abortTask(params.task_id, 'cancelled')
       return ack(params.task_id)
+    },
+
+    async saveRecipe(params) {
+      const rec = mustGet(params.task_id)
+      // Like an approval, saving is the user's act: a click or a key press, never a voice command.
+      if (params.method === 'voice') throw denied('voice cannot save a recipe')
+      if (!recipes) throw new RpcFailure('E_UNSUPPORTED', 'recipes are not enabled')
+      if (rec.state !== 'succeeded' || !rec.graph) throw wrongState()
+      try {
+        const saved = await recipes.record({
+          name: params.name,
+          request: rec.text,
+          graph: rec.graph,
+          run: {
+            status: 'succeeded',
+            replanCount: rec.replans,
+            outcomes: checkpoints.load(rec.taskId).nodes.map((node) => ({ nodeId: node.nodeId, status: node.status })),
+          },
+          taint: checkpoints.loadTaint(rec.taskId),
+        })
+        return { task_id: rec.taskId, recipe: { id: saved.id, name: saved.name, version: saved.version } }
+      } catch (error) {
+        if (error instanceof RecipeError) throw new RpcFailure(error.code, error.message)
+        throw error
+      }
     },
 
     status(params) {

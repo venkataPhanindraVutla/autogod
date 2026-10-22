@@ -10,6 +10,7 @@ export function createTaskHandlers(runtime: TaskRuntime): IpcHandlers {
     'task.reject': (params) => runtime.reject(params),
     'task.resume_human': (params) => runtime.resumeHuman(params),
     'task.cancel': (params) => runtime.cancel(params),
+    'task.save_recipe': (params) => runtime.saveRecipe(params),
     'task.status': (params) => runtime.status(params),
     'task.list': (params) => runtime.list(params),
   }

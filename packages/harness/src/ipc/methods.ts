@@ -87,6 +87,16 @@ export const TaskRejectParamsSchema = z.strictObject({ task_id: TaskIdSchema })
 export const TaskResumeHumanParamsSchema = z.strictObject({ task_id: TaskIdSchema, node_id: NodeIdSchema })
 export const TaskCancelParamsSchema = z.strictObject({ task_id: TaskIdSchema })
 export const TaskStatusParamsSchema = z.strictObject({ task_id: TaskIdSchema })
+/** Saving a recipe is a deliberate act: the method is checked in the runtime so a voice attempt is E_DENIED, not just malformed. */
+export const TaskSaveRecipeParamsSchema = z.strictObject({
+  task_id: TaskIdSchema,
+  name: z.string().trim().min(1).max(100),
+  method: ApprovalMethodSchema,
+})
+export const TaskSaveRecipeResultSchema = z.strictObject({
+  task_id: TaskIdSchema,
+  recipe: z.strictObject({ id: z.string().max(200), name: z.string().max(100), version: z.number().int() }),
+})
 export const TaskListParamsSchema = z.strictObject({ limit: z.number().int().min(1).max(200).default(50) })
 
 export const TaintSourceSchema = z.strictObject({
@@ -154,6 +164,7 @@ export const IPC_METHODS = {
   'task.reject': { params: TaskRejectParamsSchema, result: TaskAckSchema },
   'task.resume_human': { params: TaskResumeHumanParamsSchema, result: TaskAckSchema },
   'task.cancel': { params: TaskCancelParamsSchema, result: TaskAckSchema },
+  'task.save_recipe': { params: TaskSaveRecipeParamsSchema, result: TaskSaveRecipeResultSchema },
   'task.status': { params: TaskStatusParamsSchema, result: TaskStatusResultSchema },
   'task.list': { params: TaskListParamsSchema, result: TaskListResultSchema },
 } as const

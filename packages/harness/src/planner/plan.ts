@@ -126,6 +126,8 @@ function copyCapability(capability: Capability): Capability {
       trigger: rule.trigger,
       raise_to: rule.raise_to,
     })),
+    // Dropping this would let a planned graph skip tainting the tool's output (AGENTS.md rule 4).
+    ...(capability.untrusted_output !== undefined ? { untrusted_output: { ...capability.untrusted_output } } : {}),
   }
   const parsed = CapabilitySchema.safeParse(copy)
   if (!parsed.success) throw unsupported('capability catalog does not match the contract')
