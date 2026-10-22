@@ -47,7 +47,7 @@ docker run --rm \
     set -euo pipefail
     mkdir -p /work && cd /work
     tar -C /src --exclude=./target -cf - . | tar -xf -
-    CARGO_TARGET_DIR=/work/target CARGO_TERM_COLOR=never cargo build --locked --bin omnis-native-helper
+    CARGO_TARGET_DIR=/work/target CARGO_TERM_COLOR=never cargo build --locked -p omnis-helper-linux --bin omnis-native-helper
     install -m 755 /work/target/debug/omnis-native-helper /out/omnis-native-helper
     chmod 755 /out'
 
