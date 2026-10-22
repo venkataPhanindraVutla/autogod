@@ -106,6 +106,17 @@ describe('T-028 dictate voice client', () => {
     expect(r.client.state).toBe('idle')
   })
 
+  it('a transcript that arrives after stop is dropped, not submitted', async () => {
+    const r = await rig()
+    await r.client.pressTalk()
+    r.client.releaseTalk()
+    await r.client.stop()
+    r.h.emit({ event: 'listen.final', text: 'delete the old folder' })
+    await settle()
+    expect(r.methods()).not.toContain('task.submit')
+    expect(r.client.state).toBe('idle')
+  })
+
   it('the stop phrase flushes, cancels the task and submits nothing', async () => {
     const r = await rig()
     await r.client.pressTalk()

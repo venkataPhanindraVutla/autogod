@@ -252,10 +252,6 @@ function evaluate(check: Check, state: unknown): CheckOutcome {
   return sameValue(value, check.equals) ? 'pass' : 'fail'
 }
 
-function matches(check: Check, state: unknown): boolean {
-  return sameValue(fieldValue(state, check.field), check.equals)
-}
-
 function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
@@ -975,7 +971,12 @@ async function runNode(
         }
         return applied.finish
       }
-      if (!matches(node.precondition, observed.result.before)) {
+      const precondition = evaluate(node.precondition, observed.result.before)
+      // As with postconditions: a field the tool does not report cannot gate the step. Policy and confirmation still do.
+      if (precondition === 'unverifiable') {
+        args.log.info('executor.node.precondition_unverified', { nodeId: node.id, field: node.precondition.field })
+      }
+      if (precondition === 'fail') {
         const decision = decideRetry('retryable', rung, rungs, preconditionRetries)
         const applied = await applyDecision(decision, 'precondition', null, rung, tier, node, args, () => {
           preconditionRetries += 1

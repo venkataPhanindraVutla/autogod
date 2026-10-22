@@ -16,6 +16,8 @@ export function createDictateVoiceClient(options: DictateVoiceClientOptions) {
   let config: LocalConfig | null = null
   /** Bumped by each press and by stop, so a transcript that arrives after either is dropped. */
   let epoch = 0
+  /** The epoch of the press that started the current listen; a final from any other epoch is stale. */
+  let listenEpoch = -1
   let submitsInFlight = 0
   let subscribed = false
 
@@ -77,6 +79,11 @@ export function createDictateVoiceClient(options: DictateVoiceClientOptions) {
 
   async function onFinal(text: string): Promise<void> {
     listening = false
+    // Stopped, or pressed again, since this listen began: the user no longer wants this transcript.
+    if (listenEpoch !== epoch) {
+      settle()
+      return
+    }
     const mine = epoch
     const transcript = text.trim()
     if (!transcript) {
@@ -133,6 +140,7 @@ export function createDictateVoiceClient(options: DictateVoiceClientOptions) {
         const current = config ?? (await loadConfig())
         if (!held || mine !== epoch) return
         await link.send({ cmd: 'listen.start', engine: current.stt_engine, locale: options.locale ?? 'en-US', glossary: current.glossary })
+        listenEpoch = mine
         listening = true
         setState('listening')
       } catch (error) {

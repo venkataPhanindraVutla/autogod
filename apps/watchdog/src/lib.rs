@@ -69,6 +69,25 @@ impl Watchdog {
     }
 }
 
+/// Unix: true while any process is left in the group. A watchdog whose daemon is gone must exit: the heartbeat
+/// path is shared, so a newer daemon's heartbeat would keep it alive forever, holding the kill chord for a dead
+/// group whose id the OS may hand to another program.
+#[cfg(unix)]
+pub fn group_alive(pgid: u32) -> bool {
+    if pgid <= 1 {
+        return false;
+    }
+    // Signal 0 sends nothing; EPERM means the group exists under another user.
+    let rc = unsafe { libc::kill(-(pgid as i32), 0) };
+    rc == 0 || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+/// Windows: the shell's job object ends the watchdog with the daemon, so there is nothing to follow here.
+#[cfg(windows)]
+pub fn group_alive(_daemon_pid: u32) -> bool {
+    true
+}
+
 #[cfg(unix)]
 fn kill_tools(pgid: u32) -> Result<(), KillError> {
     kill_process_group(pgid)
@@ -348,6 +367,20 @@ mod tests {
         assert_eq!(report.kill, Err(KillError::Refused));
         assert!(report.lock_released);
         assert!(!lock.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn group_alive_follows_the_daemon_group() {
+        use std::os::unix::process::CommandExt;
+        assert!(!group_alive(0));
+        assert!(!group_alive(1));
+        let mut child = Command::new("sleep").arg("30").process_group(0).spawn().unwrap();
+        let pgid = child.id();
+        assert!(group_alive(pgid));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(!group_alive(pgid));
     }
 
     #[cfg(unix)]

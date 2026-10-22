@@ -523,6 +523,32 @@ describe('T-007 task graph and durable executor', () => {
     expect(dryRuns).toEqual([true, true])
   })
 
+  it('a precondition field the tool does not report is unverified, not a failure', async () => {
+    const calls: boolean[] = []
+    const { result, lines } = await runCase(
+      {
+        nodes: [
+          {
+            id: 'set',
+            capability: capability({ id: 'files.crud.run', tier: 1 }),
+            args: { path: '/tmp/work/a.txt' },
+            precondition: { field: 'file_is_ready', equals: true },
+          },
+        ],
+      },
+      async (call) => {
+        calls.push(call.dryRun)
+        return call.dryRun ? preview({ exists: true }) : applied({ exists: true })
+      },
+      { replan: () => Promise.resolve(null) },
+    )
+    expect(result.status).toBe('succeeded')
+    expect(calls).toEqual([true, false])
+    const note = lines.filter((line) => line.includes('executor.node.precondition_unverified'))
+    expect(note).toHaveLength(1)
+    expect(note[0]).toContain('file_is_ready')
+  })
+
   it('re-plan hook result runs only the remaining subgraph', async () => {
     const calls: string[] = []
     const { result } = await runCase(

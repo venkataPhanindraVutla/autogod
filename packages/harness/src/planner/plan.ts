@@ -258,7 +258,7 @@ async function planPrepared(prepared: Prepared, gateway: ModelGateway, signal?: 
     {
       task: 'emit a task graph',
       rules:
-        'Postconditions are only for state-changing steps. The field must be a key the tool returns in its after state. Omit the postcondition when unsure.',
+        'Postconditions are only for state-changing steps. The field must be a key the tool returns in its after state. Omit the postcondition when unsure. The same holds for preconditions, against the before state.',
       intent: prepared.intent,
       capabilities: prepared.promptCapabilities,
       json_schema: PLAN_JSON_SCHEMA,

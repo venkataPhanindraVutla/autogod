@@ -2,7 +2,7 @@
 //! `Watchdog::halt`, which reaps the tool processes and releases the lock.
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
-use omnis_watchdog::{HaltReport, KillError, Watchdog, DEFAULT_HEARTBEAT_TIMEOUT, KILL_CHORD};
+use omnis_watchdog::{group_alive, HaltReport, KillError, Watchdog, DEFAULT_HEARTBEAT_TIMEOUT, KILL_CHORD};
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -136,6 +136,12 @@ fn main() -> ExitCode {
     let trigger = HaltTrigger::install();
 
     loop {
+        // The daemon is gone: nothing left to guard. The input lock path is shared with any newer daemon,
+        // so it is left alone here.
+        if !group_alive(pgid) {
+            eprintln!("daemon group {pgid} is gone; exiting");
+            return ExitCode::SUCCESS;
+        }
         if hook.as_ref().is_some_and(|hook| hook.poll()) {
             return finish(watchdog.on_hotkey());
         }

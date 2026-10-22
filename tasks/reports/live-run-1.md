@@ -56,3 +56,24 @@ Two tests failed once under load and passed on rerun: `launcher.test.ts` "hides 
 - **Strict schemas:** the Responses request uses `strict: false`. Moving to strict schemas needs every field required and `additionalProperties: false`.
 - **Flaky tests:** the two tests in §4.
 - **Still from before this run:** T-025 (tools read the grant), the ADR-0011 security re-review, and the final live pass on Windows and the Linux desktop.
+
+## 6. Code review of the live-run changes (2026-10-23, main chat)
+Reviewed T-026 to T-031. All findings were fixed in the same commit.
+
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| 1 | High | With an empty plan, the direct answer could claim an action ("I've turned on your hotspot"). | `answerDirectly` sends a rule: no action was taken, never imply one, and say plainly when something can't be done. |
+| 5 | High (safety) | An orphaned watchdog never exited. The heartbeat path is shared, so a newer daemon's heartbeat kept it alive, and it held ⌃⌥⇧. for a dead group. A stale heartbeat could SIGKILL a reused pgid. | The watchdog exits as soon as `kill(-pgid, 0)` reports the group gone. It does not release the shared input lock. Verified live. |
+| 3 | Medium | One specialist with no steps threw away the other specialists' steps. | `routeAndPlan` skips `E_NO_STEPS` parts and answers directly only when every part is empty. |
+| 4 | Medium | A dictation transcript arriving after stop was still submitted. | The listen epoch is recorded at `listen.start`, and stale finals are dropped. |
+| 6 | Medium | A missing precondition field failed state-changing steps, the same class of bug as live failure 5. | A missing field counts as unverified and is logged by name. The planner rule now covers preconditions. Tier and confirmation remain the safety gate. |
+| 8 | Medium (privacy) | The answer step sent mail, document, page, clipboard and screen content to OpenAI. | Owner decision: such results go to the model as shape only (field names, counts, types), using `untrusted`/`untrusted_output` or the prefixes `util.clipboard.`, `gui.`, `comms.`, `docs.`, `browser.`. Plain device state is sent as values. |
+| 2 | Low | The answer request ignored the user's clarification answers. | It uses `intentOf()`. |
+| 7 | Low | Replies built from untrusted content were not labelled. | Resolved by #8: untrusted values never reach the reply model. |
+
+**Checked and fine:**
+- the T-027 request and reply mapping;
+- the T-029 postcondition logic;
+- T-030: the parent watch, socket ownership, the supervisor env, and the bridge retry. The retry happens only on a failed connect, so no request is ever sent twice.
+
+**Tests:** lint and typecheck green; `pnpm test` gives 2071 passed and 27 skipped; watchdog `cargo test` gives 12 passed; the Windows `cargo check` is clean.
