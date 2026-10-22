@@ -44,3 +44,20 @@ Environment for `omnisd` as in `packages/harness/src/daemon/main.ts` (`OMNIS_GAT
 ## Voice helper (T-308, ADR-0009)
 
 `voice_io.rs` supervises `$OMNIS_VOICE_HELPER --voice` (the `omnis-voice-helper` binary from T-307) as a process-group leader with the same restart backoff as the daemon, passing `OMNIS_SPEECH_SIDECAR` through. The kill switch kills its group at once (it restarts under backoff) and quit stops it with the daemon (`Supervisor::attach_voice`). Helper stdout lines that are JSON objects reach the webview as the `voice-io` event; a `{"event":"helper.exited"}` line is added when it dies. The webview's only door is the `voice_io_send(cmd)` command, which accepts the appendix A commands only, with caps (glossary 200 entries of at most 60 characters, segments 20 of at most 2,000 characters, `ref_voice` an absolute `.wav` path without `..`). With `OMNIS_VOICE_HELPER` unset the command fails with `voice engine not installed`.
+
+## Onboarding and permissions (T-501)
+
+| Module | Role |
+|---|---|
+| `permissions.rs` | `permissions_status` runs `$OMNIS_MACOS_HELPER` for one bridge request, `permissions.probe` (no params, so it cannot name an Automation target), and returns `accessibility`, `screen_recording`, `microphone`, `automation`, each `granted`, `denied`, `restricted` or `not_determined`. It reads only and never prompts. The helper gets an empty environment (plus `OMNIS_PERMISSION_FIXTURE` if set) and a 5 s timeout. `open_privacy_pane(name)` maps the four names to fixed `x-apple.systempreferences:` URLs (`privacy_url`); any other string is `E_INVALID_COMMAND` and nothing is opened. |
+| `settings.rs` | Adds `onboarded`, `onboarding_step` (0 to 4) and `mic_explained`. `settings_get` and `settings_patch` let the webview change only `roots` and those three keys (a patch with any other key is rejected); roots must be absolute paths without `..`. Unknown keys in `settings.json` are kept, the write is a temp file plus rename, and a broken file is never overwritten. New roots reach the daemon when the host next starts it. |
+| `lib.rs` | Commands `settings_get`, `settings_patch`, `shortcut_config` (the chord constants, so the UI never hard-codes them), `pick_folder` (`tauri-plugin-dialog`, called from Rust so the webview needs no dialog capability) and `open_privacy_pane` (`tauri-plugin-opener`, called from Rust only). The webview capability is still `core:event:default`. |
+
+Manual check (fresh data dir, needs a desktop session, as in the manual check above):
+
+1. `export OMNIS_DATA_DIR=$(mktemp -d)`, build the macOS helper (see `packages/tools/native-os/helpers/macos-swift/README.md`) and set `OMNIS_MACOS_HELPER` to it. Leave `OMNIS_PERMISSION_FIXTURE` unset to read the real grants. Start the shell as above.
+2. The window opens on **Setup, step 1 of 5**. The kill switch line shows the chord from `shortcut_config`.
+3. Next: the API key step shows the key field. Next: Add folder opens the native picker; the folder is listed and written to `$OMNIS_DATA_DIR/settings.json`; Remove takes it out. Next: the voice step shows the T-308 panel; nothing downloads until you press Install. Next: the permissions overview lists the four grants with their status. No macOS prompt appears anywhere in setup.
+4. Quit and start again with the same `OMNIS_DATA_DIR`: setup resumes at the step you left. Skip setup, then press "Setup and permissions": it reopens at the saved step. Finish sets `onboarded: true` and it does not reappear.
+5. Hold `Ctrl+Alt+Space` for the first time: the card "Omnis listens only while you hold the key" appears and nothing is captured. Click Got it, press again: macOS asks for the microphone (from the voice helper). Deny it, press again: the card says Microphone is off, with Open System Settings (opens Privacy, Microphone) and Check again.
+6. Run a task that needs a permission you have not granted (for example a `gui.*` step without Accessibility). When it fails with `E_DENIED` the card appears with the reason. Grant it in System Settings, come back, press Check again: the card closes.

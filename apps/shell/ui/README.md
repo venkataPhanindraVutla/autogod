@@ -37,3 +37,16 @@ Without `?mock=1` the page expects the Tauri host (it calls `invoke`). shadcn pi
 ## Local voice (T-308)
 
 `src/voice/localClient.ts` is `createLocalVoiceClient`, the same surface as `createVoiceClient`; `VoicePanel` picks it by `voice.mode` (`local` or `realtime`, from Voice settings, kept in `localStorage` with a try/catch fallback). Press sends `stop`, reads `voice.local_config`, then `listen.start`; release sends `listen.stop`. On `listen.final`: a stop phrase cancels; a pending voice approval relays `voice.tool_call {tool:'approve'}` and speaks the reply neutrally; anything else goes to `voice.turn` and the returned segments are spoken. Narration is spoken directly, with no model call. `helperLink.ts` frames the helper's lines (`event` names, replies carry no `event`), `localSettings.ts` holds settings, models, prepare and audition, and `VoiceSettings.tsx` is the panel (mode, engine, persona voice, system voice with quality and a Premium/Enhanced hint, model sizes with an explicit Install, Prepare voices, Audition). The bridge gained `voiceIoSend` (Tauri command `voice_io_send`) and `onVoiceIo` (event `voice-io`).
+
+## Onboarding and permissions (T-501)
+
+`src/onboarding` holds the first-run flow and the permission cards; `Shell` only mounts them through its `onboarding` prop. The host commands (settings, folder picker, permission status, System Settings) sit in `hostApi.ts` / `tauriHost.ts`, separate from `IpcBridge`. There is deliberately no "request permission" call.
+
+| File | Role |
+|---|---|
+| `flow.ts`, `OnboardingPanel.tsx` | Five steps (welcome, API key, folders, voice, permissions overview), persisted as `onboarded` and `onboarding_step`; skip and resume. The API key and voice steps reuse `ApiKeyPanel` and `VoiceSettingsPanel`. |
+| `permissions.ts` | `PERMISSION_FOR_CAPABILITY` (longest capability-id prefix wins), `NEEDS_NO_PERMISSION`, the controller that turns an `E_DENIED` task event into a card, and the microphone gate. |
+| `PermissionCard.tsx` | The card (why, Open System Settings, Check again) and the one-time microphone explainer. |
+| `OnboardingHost.tsx` | Wires the controllers to daemon task events and window focus (one status read, no loop). |
+
+`VoiceHost` takes an optional `micGate`: the first press shows the explainer instead of starting capture, and a press is held back while the microphone is known denied. `onboarding.test.ts` covers the flow, resume, the probe taking no arguments, the cards, the gate and a source scan that every capability id in `native-os`, `gui-automation` and `media` is mapped or listed as needing none.
