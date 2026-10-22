@@ -1,0 +1,63 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "capture",
+        "capability": {
+          "id": "media.screen.capture",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "media.screen.capture",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "mode": "region",
+          "target": "file",
+          "dest": "/tmp/work/shot.png",
+          "region": {
+            "x": 0,
+            "y": 0,
+            "width": 800,
+            "height": 600
+          },
+          "roots": [
+            "/tmp/work"
+          ]
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "target",
+          "equals": "file"
+        },
+        "rollback": "delete the new image (undo handle)"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "capture",
+      "after": {
+        "target": "file"
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "capture",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

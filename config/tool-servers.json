@@ -36,6 +36,9 @@
       ],
       "cwd": "..",
       "enabled": true,
+      "optionalEnv": [
+        "OMNIS_MACOS_HELPER"
+      ],
       "grantedRoots": [
         "~/Documents",
         "~/Downloads",

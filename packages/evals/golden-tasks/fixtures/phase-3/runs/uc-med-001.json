@@ -1,0 +1,87 @@
+{
+  "graph": {
+    "nodes": [
+      {
+        "id": "transport",
+        "capability": {
+          "id": "media.player.control",
+          "tier": 1,
+          "rungs": [
+            "T2"
+          ],
+          "dry_run": true,
+          "idempotency_key": "media.player.control",
+          "tier_escalation": []
+        },
+        "args": {
+          "player": "spotify",
+          "action": "pause"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T2",
+        "postcondition": {
+          "field": "state",
+          "equals": "paused"
+        },
+        "rollback": "issue the inverse control call (play); the previous state is in before"
+      },
+      {
+        "id": "state",
+        "capability": {
+          "id": "media.player.state",
+          "tier": 0,
+          "rungs": [
+            "T2"
+          ],
+          "dry_run": true,
+          "idempotency_key": "media.player.state",
+          "tier_escalation": []
+        },
+        "args": {
+          "player": "spotify"
+        },
+        "depends_on": [
+          "transport"
+        ],
+        "risk_tier": 0,
+        "rung_preference": "T2",
+        "postcondition": {
+          "field": "state",
+          "equals": "paused"
+        },
+        "rollback": "a read changes nothing"
+      }
+    ]
+  },
+  "results": [
+    {
+      "nodeId": "transport",
+      "after": {
+        "state": "paused"
+      }
+    },
+    {
+      "nodeId": "state",
+      "after": {
+        "state": "paused"
+      }
+    }
+  ],
+  "policy": [
+    {
+      "nodeId": "transport",
+      "tier": 1,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    },
+    {
+      "nodeId": "state",
+      "tier": 0,
+      "tainted": false,
+      "confirmed": false,
+      "approval": "auto"
+    }
+  ]
+}

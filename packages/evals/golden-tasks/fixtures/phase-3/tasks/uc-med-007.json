@@ -1,0 +1,79 @@
+{
+  "id": "uc-med-007",
+  "uc": "UC-MED-007",
+  "phrasings": [
+    "Record my screen for 30 seconds",
+    "Start a screen recording and stop it when I say so",
+    "Capture a video of the display to clip.mov"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "record",
+        "capability": {
+          "id": "media.screen.record",
+          "tier": 2,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "media.screen.record",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "action": "start",
+          "dest": "/tmp/work/clip.mov",
+          "duration_seconds": 30,
+          "roots": [
+            "/tmp/work"
+          ]
+        },
+        "depends_on": [],
+        "risk_tier": 2,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "recording",
+          "equals": true
+        },
+        "rollback": "stop the recording, then delete the movie (undo handle)"
+      },
+      {
+        "id": "stop",
+        "capability": {
+          "id": "media.screen.record",
+          "tier": 2,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "media.screen.record",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "action": "stop",
+          "recording_id": "rec_example"
+        },
+        "depends_on": [
+          "record"
+        ],
+        "risk_tier": 2,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "recording",
+          "equals": false
+        },
+        "rollback": "delete the movie (undo handle)"
+      }
+    ]
+  }
+}

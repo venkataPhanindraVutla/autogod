@@ -1,0 +1,39 @@
+{
+  "id": "uc-med-002",
+  "uc": "UC-MED-002",
+  "phrasings": [
+    "Jump to 2:30 in the current song",
+    "Seek to two minutes thirty in Music",
+    "Turn the volume down to 30 percent"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "seek",
+        "capability": {
+          "id": "media.player.control",
+          "tier": 1,
+          "rungs": [
+            "T2"
+          ],
+          "dry_run": true,
+          "idempotency_key": "media.player.control",
+          "tier_escalation": []
+        },
+        "args": {
+          "player": "music",
+          "action": "seek",
+          "position_seconds": 150
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T2",
+        "postcondition": {
+          "field": "position_seconds",
+          "equals": 150
+        },
+        "rollback": "seek back to the previous position, which is in before"
+      }
+    ]
+  }
+}
