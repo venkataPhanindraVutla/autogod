@@ -11,6 +11,7 @@ export function Shell({
   onThemeChange,
   actions,
   voice,
+  onboarding,
 }: {
   view: ShellView
   theme: 'light' | 'dark'
@@ -18,6 +19,8 @@ export function Shell({
   actions?: ShellActions
   /** T-301 mount point: `<VoicePanel options={...} />` from `../voice`. */
   voice?: ReactNode
+  /** T-501 mount point: first-run setup, permission cards (`../onboarding`). */
+  onboarding?: ReactNode
 }) {
   return (
     <div data-theme={theme} className={theme === 'dark' ? 'dark' : 'light'}>
@@ -41,6 +44,7 @@ export function Shell({
               {view.notice}
             </p>
           ) : null}
+          {onboarding}
           <CommandBar view={view.command} actions={actions} />
           {voice}
           {actions?.setApiKey ? <ApiKeyPanel actions={actions} /> : null}
@@ -107,7 +111,7 @@ export function handleApiKeySubmit(key: string, actions?: ShellActions): boolean
   return true
 }
 
-function ApiKeyPanel({ actions }: { actions: ShellActions }) {
+export function ApiKeyPanel({ actions }: { actions: ShellActions }) {
   return (
     <Panel name="api-key" title="API key">
       <form

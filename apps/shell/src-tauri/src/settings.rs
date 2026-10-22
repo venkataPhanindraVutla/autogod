@@ -1,15 +1,43 @@
 //! Host settings and the environment the daemon gets from them. The data dir is `~/.omnis`
 //! (override `OMNIS_DATA_DIR`), the same default as `omnisd`.
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Default, Deserialize, PartialEq)]
+pub const MAX_ROOTS: usize = 100;
+pub const LAST_ONBOARDING_STEP: u64 = 4;
+
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
     pub roots: Vec<String>,
     pub org_domains: Vec<String>,
     /// `notify` or `ask`; anything else is treated as `notify`, matching the daemon.
     pub tier2_mode: String,
+    /// First-run setup finished or skipped (T-501).
+    pub onboarded: bool,
+    /// Where setup resumes (0 welcome .. 4 permissions overview).
+    pub onboarding_step: u8,
+    /// The one-time "Omnis listens only while you hold the key" explainer was acknowledged.
+    pub mic_explained: bool,
+}
+
+/// The keys the webview may change. Everything else in `settings.json` is left as it is.
+#[derive(Debug, Default, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct SettingsPatch {
+    pub roots: Option<Vec<String>>,
+    pub onboarded: Option<bool>,
+    pub onboarding_step: Option<u64>,
+    pub mic_explained: Option<bool>,
+}
+
+/// A granted folder is an absolute path without `..` or control characters.
+fn valid_root(root: &str) -> bool {
+    root.starts_with('/')
+        && root.chars().count() <= 1000
+        && !root.chars().any(|c| c.is_control())
+        && !root.split('/').any(|part| part == "..")
 }
 
 pub fn data_dir(env_override: Option<&str>, home: Option<&str>) -> PathBuf {
@@ -32,6 +60,52 @@ impl Settings {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(format!("settings.json is unreadable: {e}")),
         }
+    }
+
+    /// Applies a patch to `settings.json`: validates it, keeps unknown keys, writes through a temp
+    /// file and a rename so a crash cannot leave half a file. Returns the settings now on disk.
+    pub fn patch(data_dir: &Path, patch: &SettingsPatch) -> Result<Self, String> {
+        let path = data_dir.join("settings.json");
+        let mut object = match std::fs::read_to_string(&path) {
+            Ok(text) => match serde_json::from_str::<Value>(&text) {
+                Ok(Value::Object(map)) => map,
+                _ => return Err("settings.json is invalid; fix or remove it first".into()),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Map::new(),
+            Err(e) => return Err(format!("settings.json is unreadable: {e}")),
+        };
+        if let Some(roots) = &patch.roots {
+            if roots.len() > MAX_ROOTS || roots.iter().any(|r| !valid_root(r)) {
+                return Err("a granted folder must be an absolute path".into());
+            }
+            let mut unique: Vec<&str> = Vec::new();
+            for root in roots {
+                if !unique.contains(&root.as_str()) {
+                    unique.push(root.as_str());
+                }
+            }
+            object.insert("roots".into(), Value::from(unique));
+        }
+        if let Some(done) = patch.onboarded {
+            object.insert("onboarded".into(), Value::Bool(done));
+        }
+        if let Some(step) = patch.onboarding_step {
+            if step > LAST_ONBOARDING_STEP {
+                return Err("unknown onboarding step".into());
+            }
+            object.insert("onboarding_step".into(), Value::from(step));
+        }
+        if let Some(explained) = patch.mic_explained {
+            object.insert("mic_explained".into(), Value::Bool(explained));
+        }
+        let text = serde_json::to_string_pretty(&Value::Object(object))
+            .map_err(|e| format!("settings could not be written: {e}"))?;
+        let fail = |e: std::io::Error| format!("settings could not be written: {e}");
+        std::fs::create_dir_all(data_dir).map_err(fail)?;
+        let tmp = data_dir.join("settings.json.tmp");
+        std::fs::write(&tmp, text).map_err(fail)?;
+        std::fs::rename(&tmp, &path).map_err(fail)?;
+        Self::load(data_dir)
     }
 
     pub fn daemon_env(&self, data_dir: &Path, socket: &Path) -> Vec<(String, String)> {
@@ -81,6 +155,7 @@ mod tests {
             roots: vec!["/a".into(), "/b".into()],
             org_domains: vec!["x.com".into(), "y.org".into()],
             tier2_mode: "ask".into(),
+            ..Settings::default()
         };
         let env = settings.daemon_env(Path::new("/d"), Path::new("/s.sock"));
         let get = |k: &str| {
@@ -119,5 +194,105 @@ mod tests {
         assert_eq!(Settings::load(&dir).unwrap().roots, vec!["/r".to_string()]);
         std::fs::write(dir.join("settings.json"), "{nope").unwrap();
         assert!(Settings::load(&dir).is_err());
+    }
+
+    fn temp(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("omnis-settings-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn a_fresh_data_dir_is_not_onboarded() {
+        let settings = Settings::load(&temp("fresh")).unwrap();
+        assert!(!settings.onboarded);
+        assert_eq!(settings.onboarding_step, 0);
+        assert!(!settings.mic_explained);
+    }
+
+    #[test]
+    fn patch_persists_flags_and_keeps_unknown_keys() {
+        let dir = temp("patch");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("settings.json"),
+            r#"{"tier2_mode":"ask","future":{"a":1}}"#,
+        )
+        .unwrap();
+        let after = Settings::patch(
+            &dir,
+            &SettingsPatch {
+                onboarded: Some(true),
+                onboarding_step: Some(3),
+                mic_explained: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(after.onboarded && after.mic_explained);
+        assert_eq!(after.onboarding_step, 3);
+        assert_eq!(after.tier2_mode, "ask");
+        let raw: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("settings.json")).unwrap())
+                .unwrap();
+        assert_eq!(raw["future"]["a"], 1);
+        assert!(!dir.join("settings.json.tmp").exists());
+    }
+
+    #[test]
+    fn patch_validates_roots_and_dedupes() {
+        let dir = temp("roots");
+        let ok = SettingsPatch {
+            roots: Some(vec![
+                "/Users/a/Docs".into(),
+                "/Users/a/Docs".into(),
+                "/tmp/x".into(),
+            ]),
+            ..Default::default()
+        };
+        assert_eq!(
+            Settings::patch(&dir, &ok).unwrap().roots,
+            vec!["/Users/a/Docs".to_string(), "/tmp/x".to_string()]
+        );
+        for bad in ["relative/path", "/a/../b", "", "/a\u{0}b", "~/x"] {
+            let patch = SettingsPatch {
+                roots: Some(vec![bad.to_string()]),
+                ..Default::default()
+            };
+            assert!(Settings::patch(&dir, &patch).is_err(), "{bad:?}");
+        }
+        assert_eq!(
+            Settings::load(&dir).unwrap().roots.len(),
+            2,
+            "a rejected patch changes nothing"
+        );
+        let step = SettingsPatch {
+            onboarding_step: Some(9),
+            ..Default::default()
+        };
+        assert!(Settings::patch(&dir, &step).is_err());
+    }
+
+    #[test]
+    fn patch_refuses_to_overwrite_a_broken_file() {
+        let dir = temp("broken");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("settings.json"), "{nope").unwrap();
+        let patch = SettingsPatch {
+            onboarded: Some(true),
+            ..Default::default()
+        };
+        assert!(Settings::patch(&dir, &patch).is_err());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("settings.json")).unwrap(),
+            "{nope"
+        );
+    }
+
+    #[test]
+    fn the_webview_cannot_patch_other_keys() {
+        assert!(serde_json::from_str::<SettingsPatch>(r#"{"tier2_mode":"notify"}"#).is_err());
+        assert!(serde_json::from_str::<SettingsPatch>(r#"{"org_domains":["x"]}"#).is_err());
     }
 }

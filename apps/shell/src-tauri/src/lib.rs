@@ -2,6 +2,7 @@
 //! The webview gets exactly two doors: the `ipc_call` command (allowlisted methods) and host events.
 pub mod allowlist;
 pub mod ipc;
+pub mod permissions;
 pub mod settings;
 pub mod shortcuts;
 pub mod supervisor;
@@ -27,6 +28,87 @@ pub const COMMAND_BAR_CHANNEL: &str = "omnis://command-bar";
 struct HostState {
     socket: PathBuf,
     supervisor: Arc<Supervisor>,
+    data_dir: PathBuf,
+}
+
+fn failure(code: &str, message: impl Into<String>) -> ipc::IpcFailure {
+    ipc::IpcFailure {
+        code: code.to_string(),
+        message: message.into(),
+    }
+}
+
+/// Settings the first-run flow reads: granted folders, the onboarding flags and the mic explainer flag.
+#[tauri::command]
+fn settings_get(state: State<'_, HostState>) -> Result<settings::Settings, ipc::IpcFailure> {
+    settings::Settings::load(&state.data_dir).map_err(|e| failure("E_SETTINGS", e))
+}
+
+/// Changes only the keys `SettingsPatch` names (roots and onboarding flags); anything else is rejected.
+/// New roots reach the daemon the next time the host starts it.
+#[tauri::command]
+fn settings_patch(
+    patch: settings::SettingsPatch,
+    state: State<'_, HostState>,
+) -> Result<settings::Settings, ipc::IpcFailure> {
+    settings::Settings::patch(&state.data_dir, &patch).map_err(|e| failure("E_SETTINGS", e))
+}
+
+/// The three chords as the user presses them, so the UI shows what is registered, not a copy.
+#[tauri::command]
+fn shortcut_config() -> Value {
+    serde_json::json!({
+        "command_bar": shortcuts::COMMAND_BAR_CHORD,
+        "push_to_talk": shortcuts::PUSH_TO_TALK_CHORD,
+        "kill_switch": shortcuts::KILL_SWITCH_CHORD,
+    })
+}
+
+/// Native folder picker. A click starts it; `None` means the user cancelled.
+#[tauri::command]
+async fn pick_folder(app: AppHandle) -> Result<Option<String>, ipc::IpcFailure> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked =
+        tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_folder())
+            .await
+            .map_err(|_| failure("E_DIALOG", "the folder picker did not open"))?;
+    match picked {
+        None => Ok(None),
+        Some(path) => path
+            .into_path()
+            .map(|p| Some(p.display().to_string()))
+            .map_err(|_| failure("E_DIALOG", "that folder cannot be used")),
+    }
+}
+
+/// Reads the four grants through the main helper. It never prompts.
+#[tauri::command]
+async fn permissions_status() -> Result<permissions::PermissionsStatus, ipc::IpcFailure> {
+    let helper = std::env::var_os("OMNIS_MACOS_HELPER")
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .ok_or_else(|| {
+            let e = permissions::ProbeError::HelperMissing;
+            failure(e.code(), e.message())
+        })?;
+    let fixture = std::env::var("OMNIS_PERMISSION_FIXTURE").ok();
+    tauri::async_runtime::spawn_blocking(move || {
+        permissions::probe(&helper, fixture.as_deref(), Duration::from_secs(5))
+    })
+    .await
+    .map_err(|_| failure("E_PROBE_FAILED", "the permission check did not finish"))?
+    .map_err(|e| failure(e.code(), e.message()))
+}
+
+/// Opens one fixed System Settings pane. The name must be one of the four permissions; nothing else is opened.
+#[tauri::command]
+fn open_privacy_pane(name: String, app: AppHandle) -> Result<(), ipc::IpcFailure> {
+    use tauri_plugin_opener::OpenerExt;
+    let url = permissions::privacy_url(&name)
+        .ok_or_else(|| failure("E_INVALID_COMMAND", "unknown permission"))?;
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|_| failure("E_OPEN", "System Settings did not open"))
 }
 
 #[tauri::command]
@@ -185,6 +267,8 @@ pub fn run() {
     let quit_supervisor = supervisor.clone();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(move |app, shortcut, event| {
@@ -201,8 +285,21 @@ pub fn run() {
                 })
                 .build(),
         )
-        .manage(HostState { socket, supervisor })
-        .invoke_handler(tauri::generate_handler![ipc_call, voice_io_send])
+        .manage(HostState {
+            socket,
+            supervisor,
+            data_dir,
+        })
+        .invoke_handler(tauri::generate_handler![
+            ipc_call,
+            voice_io_send,
+            settings_get,
+            settings_patch,
+            shortcut_config,
+            pick_folder,
+            permissions_status,
+            open_privacy_pane
+        ])
         .setup(move |app| {
             let handle = app.handle().clone();
             register_shortcuts(&handle)?;
