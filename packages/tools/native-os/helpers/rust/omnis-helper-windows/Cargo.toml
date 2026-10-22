@@ -1,0 +1,81 @@
+[package]
+name = "omnis-helper-windows"
+description = "omnis-native-helper for Windows: system methods over Win32 and WinRT"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The binary is `omnis-native-helper(.exe)`, the same name as the Linux helper's. Both crates live in
+# one workspace and one target directory, so a host build of this crate must not produce a file the
+# Linux binary tests would pick up by mistake. The binary is therefore built on request:
+#   cargo build --release -p omnis-helper-windows --features bin --target x86_64-pc-windows-msvc
+[features]
+bin = []
+
+[[bin]]
+name = "omnis-native-helper"
+path = "src/main.rs"
+required-features = ["bin"]
+
+[dependencies]
+omnis-helper-proto = { path = "../omnis-helper-proto" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+portable-pty = "0.9"
+windows-core = "0.62"
+windows = { version = "0.62", features = [
+  "Devices_Bluetooth",
+  "Devices_Enumeration",
+  "Devices_Radios",
+  "Data_Xml_Dom",
+  "Foundation",
+  "Foundation_Collections",
+  "UI_Notifications",
+  "Win32_Devices_DeviceAndDriverInstallation",
+  "Win32_Devices_Display",
+  "Win32_Devices_FunctionDiscovery",
+  "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+  "Win32_Media_Audio",
+  "Win32_Media_Audio_Endpoints",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_NetworkManagement_Ndis",
+  "Win32_NetworkManagement_WiFi",
+  "Win32_Networking_WinSock",
+  "Win32_Security",
+  "Win32_Security_Credentials",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_DataExchange",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_IO",
+  "Win32_System_Ioctl",
+  "Win32_System_Memory",
+  "Win32_System_Ole",
+  "Win32_System_Performance",
+  "Win32_System_Power",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Registry",
+  "Win32_System_RestartManager",
+  "Win32_System_Shutdown",
+  "Win32_System_SystemInformation",
+  "Win32_System_SystemServices",
+  "Win32_System_Threading",
+  "Win32_System_Variant",
+  "Win32_System_WindowsProgramming",
+  "Win32_System_Rpc",
+  "Wdk_System_SystemInformation",
+  "Win32_System_Wmi",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_PropertiesSystem",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+tempfile = "3"
