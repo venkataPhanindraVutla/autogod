@@ -18,7 +18,7 @@ Last updated: 2026-10-22, after B14 (main at `f50e831`+). All planned macOS buil
 - [x] **B14 wave B:** T-504, Settings window plus an accessibility pass. Merged as `f50e831`; see `tasks/reports/B14.md`.
 - [ ] **Phase 4: Windows and Linux (ADR-0010, `tasks/B15-builder-rules.md`).**
   - [x] Wave A: T-403 TS platform layer and IPC token (merged `973ee80`); T-404 Rust host portability (merged `142ab73`); T-410 Rust Linux helper (merged `a5ff9a1`).
-  - [ ] Wave B (T-405, T-400 and T-411 merged; T-401 and T-402 in progress): T-405 native-os server wiring; T-400 Windows helper; T-411 Linux tool adapters; T-401 Windows tool adapters; T-402 Windows browser, comms and docs.
+  - [x] Wave B (all merged): T-405 native-os server wiring; T-400 Windows helper; T-411 Linux tool adapters; T-401 Windows tool adapters; T-402 Windows browser, comms and docs.
   - [ ] Wave C: T-406 phase-4 golden evals in the Linux container and the gate-4 report; T-420 cross-platform local voice.
 - [ ] **Phase 5 product items that need outside accounts:**
   - [ ] T-500: ephemeral-key backend. Needs a hosting decision; v1 stays bring-your-own-key.
@@ -137,6 +137,9 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 - [ ] Credential Manager limits a blob to 2560 bytes, so large Gmail or Graph OAuth bundles may be refused on Windows. Split the item or store less (T-402).
 - [ ] Wire a caller for `installBridge`: a settings flow that installs the browser bridge on each platform. Nothing calls it yet (T-402).
 - [ ] The browser tool server now starts without `OMNIS_CHROMIUM_PATH` and answers `E_UNSUPPORTED`. Consider per-platform `requiredEnv` in the launcher.
+- [ ] `createHelperCall` in `packages/shared` maps every helper failure except `E_DENIED` to `E_UNSUPPORTED`, so a partial `proc.kill_tree` (survivors) loses `E_PARTIAL`. Pass `E_PARTIAL` and `E_TIMEOUT` through (T-401).
+- [ ] Windows screen capture uses GDI: DRM video comes out black and minimised windows are refused. Consider Windows.Graphics.Capture later (T-401).
+- [ ] Optional PowerShell profile managed block on Windows was not built (T-401).
 - [ ] Planner: add an instructions slot for specialist hints (`agents/README.md`).
 - [ ] Commit `SDKROOT` handling into the build scripts, or document it in the root README, so builds work without remembering it.
 
