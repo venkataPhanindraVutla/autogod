@@ -10,6 +10,8 @@
 
 DOCX → PDF uses LibreOffice's `pdf:writer_pdf_Export` filter. Pandoc is not a fallback for that pair. The four PRD conversions are the fidelity fixtures in `src/fidelity.ts`.
 
+`files.convert.av` also takes typed `trim`, `audio` (`replace_with` or `mix_with` plus `gain_db`) and `fade`. Extra audio paths are confined to the granted roots (`E_DENIED` otherwise). After a live run with planned properties the output is read back with `ffprobe` through the injected adapter; a mismatch returns `E_PARTIAL` with the undo handle.
+
 ffmpeg, vips, and ImageMagick arguments are built from enums and integers. There is no free-text flag field. Paths with a URL scheme are rejected so ffmpeg cannot open the network. `hwaccel: "videotoolbox"` is opt-in.
 
 SVG is an input format only. Writing SVG returns `E_UNSUPPORTED` because libvips does not vectorize a raster. JPEG cannot be written losslessly.

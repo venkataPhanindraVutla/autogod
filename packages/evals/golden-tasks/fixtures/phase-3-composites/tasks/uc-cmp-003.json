@@ -2,7 +2,7 @@
   "id": "uc-cmp-003",
   "uc": "UC-CMP-003",
   "phrasings": [
-    "Take the raw video in my Media folder, make a vertical 1080 by 1920 MP4, make a thumbnail, and upload both to a draft post",
+    "Take the raw video in my Media folder, trim it to 10 seconds, put the soundtrack MP3 under it, make a vertical 1080 by 1920 MP4, make a thumbnail, and upload both to a draft post",
     "Package the clip for social: export it vertical, resize the cover image, and put it on the upload page as a draft",
     "Get the raw footage from the Media folder ready for a vertical post, thumbnail included, and stop at the draft",
     "Prepare the video and cover for posting and upload them to the studio draft page, but do not publish"
@@ -70,7 +70,14 @@
           "height": 1920,
           "roots": [
             "/tmp/work"
-          ]
+          ],
+          "trim": {
+            "start_s": 0,
+            "duration_s": 10
+          },
+          "audio": {
+            "replace_with": "/tmp/work/Media/soundtrack.mp3"
+          }
         },
         "depends_on": [
           "find"

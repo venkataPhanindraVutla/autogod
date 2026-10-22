@@ -7,10 +7,12 @@ export interface CommandRequest {
   command: string
   args: string[]
   signal: AbortSignal | undefined
+  /** Collect stdout (ffprobe JSON). Off by default so output is never buffered or logged. */
+  capture?: boolean
 }
 
 export interface CommandRunner {
-  run(request: CommandRequest): Promise<{ status: number | null }>
+  run(request: CommandRequest): Promise<{ status: number | null; stdout?: string }>
 }
 
 export interface DocAdapter {
@@ -24,13 +26,15 @@ export interface ImageAdapter {
 
 export interface AvAdapter {
   run(argv: string[], signal: AbortSignal | undefined): Promise<void>
+  /** Runs ffprobe with the argv and returns its JSON stdout. */
+  probe(argv: string[], signal: AbortSignal | undefined): Promise<string>
 }
 
-export function spawnCommand(request: CommandRequest): Promise<{ status: number | null }> {
+export function spawnCommand(request: CommandRequest): Promise<{ status: number | null; stdout?: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(request.command, request.args, {
       shell: false,
-      stdio: 'ignore',
+      stdio: ['ignore', request.capture ? 'pipe' : 'ignore', 'ignore'],
       signal: request.signal,
       windowsHide: true,
     })
@@ -40,10 +44,15 @@ export function spawnCommand(request: CommandRequest): Promise<{ status: number 
       settled = true
       reject(error)
     }
+    let stdout = ''
+    child.stdout?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk: string) => {
+      if (stdout.length < 1_000_000) stdout += chunk
+    })
     const succeed = (status: number | null) => {
       if (settled) return
       settled = true
-      resolve({ status })
+      resolve(request.capture ? { status, stdout } : { status })
     }
     child.on('error', (error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') {
@@ -105,6 +114,12 @@ export function createSpawnAvAdapter(runner: CommandRunner = { run: spawnCommand
   return {
     run(argv, signal) {
       return runCommand(runner, 'ffmpeg', argv, signal)
+    },
+    async probe(argv, signal) {
+      const result = await runner.run({ command: 'ffprobe', args: argv, signal, capture: true })
+      if (signal?.aborted || result.status === null) throw new OmnisError('E_TIMEOUT', 'ffprobe timed out')
+      if (result.status !== 0) throw new OmnisError('E_UNSUPPORTED', `ffprobe exited with status ${result.status}`)
+      return result.stdout ?? ''
     },
   }
 }
