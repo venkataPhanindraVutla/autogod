@@ -132,7 +132,7 @@ describe('T-121 dev environment', () => {
     ToolResultSchema.parse(undone)
   })
 
-  it('dev.env.set returns E_UNSUPPORTED for an environment registry', async () => {
+  it('dev.env.set returns E_UNSUPPORTED for the Windows environment registry off Windows', async () => {
     const dir = await scratch()
     const result = await envSetTool.run(
       { action: 'inspect', target: 'registry', profile: path.join(dir, '.zshrc'), roots: [dir] },
@@ -140,7 +140,7 @@ describe('T-121 dev environment', () => {
     )
     expect(result.ok).toBe(false)
     expect(result.error?.code).toBe('E_UNSUPPORTED')
-    expect(result.error?.explanation).toBe('environment registries are not available in this build')
+    expect(result.error?.explanation).toContain('exists on Windows only')
   })
 
   it('a profile outside the granted root is not written', async () => {

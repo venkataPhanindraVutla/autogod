@@ -14,7 +14,7 @@ import { storeCached, takeCached } from './cache.js'
 import { resolveCwd } from './confine.js'
 import { callShell, shellExecutor, shellOutput, type ShellExecutor } from './executor.js'
 import { lsofCommand, parseLsof, parsePs, PS_COMMAND, type LsofRow, type ProcRow } from './lsof.js'
-import { procSourceFromEnv, type ProcSource } from './proc-helper.js'
+import { procSourceFromEnv, WINDOWS_OWN_UID, type ProcSource } from './proc-helper.js'
 import { errno, failed, settle, succeeded } from './result.js'
 import { currentPlatform, type PlatformOs } from '../../../../shared/src/platform/index.js'
 
@@ -64,7 +64,7 @@ export const portKillCapability = defineCapability({
 
 export interface PortHost {
   execute: ShellExecutor
-  /** macOS reads `lsof` and `ps` through the shell; Linux reads the native helper's `proc.*` methods. */
+  /** macOS reads `lsof` and `ps` through the shell; Linux and Windows read the native helper's `proc.*` methods. */
   os: PlatformOs
   proc?: ProcSource | undefined
   uid: number
@@ -142,15 +142,65 @@ const PROTECTED = new Set([
   'kthreadd',
 ])
 
+/**
+ * Windows system and shell processes (lower case, no `.exe`). A Windows process has no uid, so the
+ * helper's ownership flag is the first check and this list is the second: a service the user can
+ * technically open (svchost, lsass) is still never ended by a port kill.
+ */
+const WINDOWS_PROTECTED = new Set([
+  'system',
+  'system idle process',
+  'registry',
+  'memory compression',
+  'secure system',
+  'smss',
+  'csrss',
+  'wininit',
+  'winlogon',
+  'services',
+  'lsass',
+  'lsaiso',
+  'lsm',
+  'svchost',
+  'dwm',
+  'fontdrvhost',
+  'sihost',
+  'taskhostw',
+  'explorer',
+  'ctfmon',
+  'spoolsv',
+  'audiodg',
+  'searchindexer',
+  'msmpeng',
+  'nissrv',
+  'securityhealthservice',
+  'wlanext',
+  'dllhost',
+  'conhost',
+  'runtimebroker',
+  'startmenuexperiencehost',
+  'shellexperiencehost',
+  'wudfhost',
+  'vmms',
+  'vmcompute',
+  'com.docker.backend',
+])
+
+/** `Svchost.EXE` and `svchost` are the same image. */
+export function windowsImageName(command: string): string {
+  return command.toLowerCase().replace(/\.exe$/, '')
+}
+
 export function currentUid(): number {
-  return typeof process.getuid === 'function' ? process.getuid() : -1
+  if (typeof process.getuid === 'function') return process.getuid()
+  return currentPlatform().os === 'win32' ? WINDOWS_OWN_UID : -1
 }
 
 export function createPortHost(over: Partial<PortHost> = {}): PortHost {
   return {
     execute: shellExecutor,
     os: currentPlatform().os,
-    proc: currentPlatform().os === 'linux' ? procSourceFromEnv() : undefined,
+    proc: currentPlatform().os === 'darwin' ? undefined : procSourceFromEnv(process.env, currentPlatform().os),
     uid: currentUid(),
     selfPid: process.pid,
     signal(pid, signal) {
@@ -163,15 +213,16 @@ export function createPortHost(over: Partial<PortHost> = {}): PortHost {
   }
 }
 
-export function isOwned(proc: { pid: number; uid: number; command: string }, uid: number, selfPid: number): boolean {
+export function isOwned(proc: { pid: number; uid: number; command: string }, uid: number, selfPid: number, os: PlatformOs = 'darwin'): boolean {
   if (!Number.isInteger(proc.pid) || proc.pid <= 1 || proc.pid === selfPid) return false
   if (proc.uid !== uid) return false
+  if (os === 'win32') return !WINDOWS_PROTECTED.has(windowsImageName(proc.command))
   if (PROTECTED.has(proc.command)) return false
   return true
 }
 
-function killSet(target: ProcRow, rows: readonly ProcRow[], uid: number, selfPid: number): number[] | undefined {
-  if (!isOwned(target, uid, selfPid)) return undefined
+function killSet(target: ProcRow, rows: readonly ProcRow[], uid: number, selfPid: number, os: PlatformOs): number[] | undefined {
+  if (!isOwned(target, uid, selfPid, os)) return undefined
   const children = new Map<number, ProcRow[]>()
   for (const row of rows) {
     const list = children.get(row.ppid)
@@ -183,7 +234,7 @@ function killSet(target: ProcRow, rows: readonly ProcRow[], uid: number, selfPid
   const walk = (pid: number): void => {
     for (const child of children.get(pid) ?? []) {
       if (seen.has(child.pid)) continue
-      if (!isOwned(child, uid, selfPid)) continue
+      if (!isOwned(child, uid, selfPid, os)) continue
       seen.add(child.pid)
       walk(child.pid)
       ordered.push(child.pid)
@@ -214,12 +265,11 @@ async function readListeners(
   signal: AbortSignal | undefined,
   logger: Logger,
 ): Promise<Read<LsofRow>> {
-  if (host.os === 'linux') {
-    if (!host.proc) return { ok: false, failure: failed(false, 'E_UNSUPPORTED', 'the native helper is not configured: set OMNIS_NATIVE_HELPER to read ports on Linux') }
+  if (host.os !== 'darwin') {
+    if (!host.proc) return { ok: false, failure: failed(false, 'E_UNSUPPORTED', `the native helper is not configured: set OMNIS_NATIVE_HELPER to read ports on ${host.os === 'win32' ? 'Windows' : 'Linux'}`) }
     const read = await host.proc.listeners(protocol, port, signal)
     return read.ok ? read : { ok: false, failure: failed(false, read.failure.code, read.failure.explanation) }
   }
-  if (host.os === 'win32') return { ok: false, failure: failed(false, 'E_UNSUPPORTED', 'port lookup is not available on Windows yet') }
   const ran = await callShell(host.execute, lsofCommand(protocol, port), cwd, [cwd, ...roots], timeoutMs, signal, logger)
   if (!ran.ok && ran.error) return { ok: false, failure: failed(false, ran.error.code, ran.error.explanation) }
   const output = shellOutput(ran)
@@ -243,12 +293,11 @@ async function readProcs(
   signal: AbortSignal | undefined,
   logger: Logger,
 ): Promise<Read<ProcRow>> {
-  if (host.os === 'linux') {
-    if (!host.proc) return { ok: false, failure: failed(false, 'E_UNSUPPORTED', 'the native helper is not configured: set OMNIS_NATIVE_HELPER to read processes on Linux') }
+  if (host.os !== 'darwin') {
+    if (!host.proc) return { ok: false, failure: failed(false, 'E_UNSUPPORTED', `the native helper is not configured: set OMNIS_NATIVE_HELPER to read processes on ${host.os === 'win32' ? 'Windows' : 'Linux'}`) }
     const read = await host.proc.processes(signal)
     return read.ok ? read : { ok: false, failure: failed(false, read.failure.code, read.failure.explanation) }
   }
-  if (host.os === 'win32') return { ok: false, failure: failed(false, 'E_UNSUPPORTED', 'the process table is not available on Windows yet') }
   const ran = await callShell(host.execute, PS_COMMAND, cwd, [cwd, ...roots], timeoutMs, signal, logger)
   if (!ran.ok && ran.error) return { ok: false, failure: failed(false, ran.error.code, ran.error.explanation) }
   const output = shellOutput(ran)
@@ -272,6 +321,33 @@ function signalTree(pids: readonly number[], host: PortHost): { signaled: number
     }
   }
   return { signaled, denied: false }
+}
+
+/**
+ * Windows has no signals: the helper's `proc.kill_tree` ends the whole tree under the port owner,
+ * children first, and itself refuses the System process, its own parents and any tree that is not
+ * this user's. `planned` is what the ownership check above allowed, and it is what is reported.
+ */
+async function killOnWindows(
+  host: PortHost,
+  pid: number,
+  planned: readonly number[],
+  before: unknown,
+  signal: AbortSignal | undefined,
+  done: (body: ToolResultBody, store: boolean, fields?: Record<string, unknown>) => ToolResult,
+): Promise<ToolResult> {
+  if (!host.proc?.killTree) {
+    return done(failed(false, 'E_UNSUPPORTED', 'the native helper cannot end a process tree: set OMNIS_NATIVE_HELPER to the Windows helper', before), true)
+  }
+  const ended = await host.proc.killTree(pid, signal)
+  if (!ended.ok) {
+    return done(failed(false, ended.failure.code, ended.failure.explanation, before), true)
+  }
+  return done(
+    succeeded(false, before, { signaled: [...planned], signal: 'TERM' }, 'a terminated process cannot be restored'),
+    true,
+    { signaled: planned.length },
+  )
 }
 
 export async function lookupPort(input: unknown, ctx: ToolContext, host: PortHost, logger?: Logger): Promise<ToolResult> {
@@ -300,7 +376,7 @@ export async function lookupPort(input: unknown, ctx: ToolContext, host: PortHos
       uid: row.uid,
       command: row.command,
       addresses: row.addresses.map(safeAddress),
-      owned: isOwned(row, host.uid, host.selfPid),
+      owned: isOwned(row, host.uid, host.selfPid, host.os),
     })),
   }
   const parsed = settle(
@@ -343,7 +419,7 @@ export async function killPort(input: unknown, ctx: ToolContext, host: PortHost,
   if (!row || row.command !== listener.command || row.uid !== listener.uid) {
     return done(failed(ctx.dryRun, 'E_DENIED', 'the process is not owned'), true)
   }
-  const planned = killSet(row, table.rows, host.uid, host.selfPid)
+  const planned = killSet(row, table.rows, host.uid, host.selfPid, host.os)
   if (!planned) return done(failed(ctx.dryRun, 'E_DENIED', 'the process is not owned'), true)
 
   const before = { port: args.port, protocol: args.protocol, pid: args.pid, command: listener.command }
@@ -359,6 +435,7 @@ export async function killPort(input: unknown, ctx: ToolContext, host: PortHost,
   const still = again.rows.find((item) => item.pid === listener.pid && item.uid === listener.uid && item.command === listener.command)
   if (!still) return done(failed(false, 'E_DENIED', 'the pid does not own the port', before), true)
 
+  if (host.os === 'win32') return killOnWindows(host, args.pid, planned, before, ctx.signal, done)
   const { signaled, denied } = signalTree(planned, host)
   if (denied && signaled.length > 0) {
     return done(

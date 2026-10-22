@@ -17,6 +17,7 @@ export {
   portLookupCapability,
   PortKillArgsSchema,
   PortLookupArgsSchema,
+  windowsImageName,
 } from './ports.js'
 export type { PortHost, PortKillArgs, PortLookupArgs } from './ports.js'
 export {

@@ -29,8 +29,8 @@ export function createMediaTools(options: {
   const helper = options.helper ?? createHelperClientFromEnv()
   const shared = { roots: options.roots, ...(options.executor ? { executor: options.executor } : {}) }
   return [
-    createPlayerStateTool(shared),
-    createPlayerControlTool(shared),
+    createPlayerStateTool({ ...shared, helper }),
+    createPlayerControlTool({ ...shared, helper }),
     createImageEditTool({ roots: options.roots, ...(options.engine ? { engine: options.engine } : {}) }),
     createRemoveBackgroundTool({ helper, roots: options.roots }),
     createCaptureTool({ ...shared, helper }),

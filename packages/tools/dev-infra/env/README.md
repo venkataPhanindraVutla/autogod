@@ -15,6 +15,10 @@
 | `dev.pkg.install` | 1 | T0 | journal of the project manifests. pip runs only inside a virtualenv. gem, composer, and go are refused. |
 | `dev.sys.install` | 2 (3 for a Linux install, upgrade or remove) | T0 | macOS: Homebrew install journals the formula list and undo uninstalls it; apt, dnf, winget and choco return `E_UNSUPPORTED`. Linux: `apt-get` or `dnf` through `pkexec` at tier 3 (root), `dpkg -s` / `rpm -q` for a query, undo removes what an install journaled; homebrew, winget and choco return `E_UNSUPPORTED`. |
 
+**Windows (T-401).**
+- `dev.env.set` with `target: "registry"` edits `HKCU\Environment` through the helper's `env.user.read` and `env.user.write` (machine variables are never touched). A write is read back, then running programs are told (`WM_SETTINGCHANGE`). The previous value is saved before a change in the journal as `registry.json` (mode 0600) and `undo` restores or deletes it. `PATH` (the name `Path` too) is changed only by `append`, which prepends one absolute drive path once and keeps the expandable type; `set` and `clear` on it are `E_DENIED`. Results name keys; `inspect` lists a value only for `PATH`-style names. The optional PowerShell profile block was not built.
+- `dev.sys.install` with `manager: "winget"` runs `winget list|install|upgrade|uninstall --id <id> -e` through the dev shell (Git Bash). The optional `scope` is `user` (default, tier 2) or `machine` (UAC, tier 3, refused without `policy.allowed_tier` 3, and so is its undo). An install journals the ids and the scope; undo uninstalls them. `choco` and the other managers are `E_UNSUPPORTED`.
+
 Every mutation has `dry_run`, idempotency key equal to the capability id, and `path_outside_root` → tier 3. A live call needs its own idempotency key. Logs are the action, tier, dry_run, ok, and error code.
 
 `dev.sys.install` with `manager: "script"` is a curl pipe to `sh`. The effective tier is 3. A missing `policy`, or `policy.allowed_tier` below 3, is `E_DENIED` (`curl-pipe-to-shell is tier 3 and was not confirmed`) and does not spawn. The script URL is not copied into the result or the log. A piped install has no undo snapshot.

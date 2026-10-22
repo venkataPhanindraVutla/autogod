@@ -79,6 +79,14 @@ Run these with the owner after the last build merges. Record results in `tasks/r
   - Docs: with LibreOffice in `%ProgramFiles%\LibreOffice` (not on PATH) an xlsx recalculation runs; `pdftotext` on PATH extracts text; without either, `E_UNSUPPORTED` names the missing tool.
   - Comms OAuth: connect Gmail or Graph and check the token bundle fits Credential Manager's 2560-byte blob (a larger one fails with `E_UNSUPPORTED`); entries `omnis.oauth.*` appear in Credential Manager.
   - UI text: onboarding, voice settings and diagnostics say "Credential Manager", "this PC" and "Windows", not "Keychain", "this Mac" or "macOS".
+- [ ] T-401 tool adapters (files and dev), on Windows 11 with Git for Windows, ripgrep, Everything with `es.exe` (optional), Spotify, winget and the helper (`OMNIS_NATIVE_HELPER`):
+  - [ ] `files.search.query`: with `es.exe` on PATH (then renamed away: Windows Search through the helper, then with `rg` only); a name, an extension and a `content` search; an `author` filter says `E_UNSUPPORTED`; a folder the index does not cover is found by the `rg` walk.
+  - [ ] `files.crud.set_permissions` with `hidden: true`: the Hidden attribute shows in Explorer and `attrib`, a read back says `hidden`, undo clears it.
+  - [ ] `media.player.state` and `media.player.control` with Spotify: play, pause, seek, next; `volume` is `E_UNSUPPORTED`. `media.screen.capture`: full, region, a window (also covered), the clipboard, `.jpg` is `E_UNSUPPORTED`; `media.screen.record` is `E_UNSUPPORTED`.
+  - [ ] `dev.shell.run` in Git Bash through ConPTY: `echo`, a non-zero exit, a 2 s timeout on `sleep 30` (the whole tree ends), a background job, output has no escape sequences; with Git renamed away it is `E_UNSUPPORTED` with the install hint; the System32 `bash.exe` (WSL) is never used.
+  - [ ] `dev.port.lookup` and `dev.port.kill` on a dev server (`node`): owned, killed with its children; a port held by `svchost` or another account is refused; protected names are never ended.
+  - [ ] `dev.env.set` with `target: "registry"`: set, append a folder to `Path` (a new terminal sees it), clear, undo each; `Path` set and clear are `E_DENIED`; check `HKCU\Environment` in `regedit` and the 0600 `registry.json` backup.
+  - [ ] `dev.sys.install` with `manager: "winget"`: query, a user-scope install and its undo (tier 2), a machine-scope install (tier 3 refused without confirmation, UAC prompt after it).
 - [ ] Kill switch on Windows: the hotkey halts tasks and tool processes, and the daemon survives.
 - [ ] Windows resource embedding (icon and version info) in a real `tauri build`. T-404's cross-check stubbed the resource compiler.
 - [ ] Job Object assignment race: children are assigned right after spawn, not created suspended. Decide whether to switch to create-suspended and resume.

@@ -4,12 +4,12 @@
 
 | Capability | Tier | Rungs | Engine |
 |---|---|---|---|
-| `media.player.state` | 0 | T2 | `osascript` (Music, Spotify); Linux: MPRIS through `playerctl` (`spotify` by name, `music` means the active player) |
+| `media.player.state` | 0 | T2 | `osascript` (Music, Spotify); Linux: MPRIS through `playerctl` (`spotify` by name, `music` means the active player); Windows: SMTC sessions through the helper's `smtc.state` and `smtc.control` (`spotify` matches the app id, `music` is the current session; no volume, so `volume` is `E_UNSUPPORTED`) |
 | `media.player.control` | 1 | T2 | `osascript`: play, pause, next, previous, seek, volume; state read back |
 | `media.image.edit` | 1 | T0 | `sharp` (libvips, every OS; it replaced `sips`): crop, rotate, resize, flip, grayscale. png, jpeg, tiff and gif; bmp is `E_UNSUPPORTED` |
 | `media.image.remove_background` | 1 | T0 | macOS helper `vision.background.remove` (Vision foreground mask, macOS 14+) |
-| `media.screen.capture` | 1 | T0 | `screencapture` (full, window, region; file or clipboard). Linux: `E_UNSUPPORTED` until the helper has the xdg-desktop-portal Screenshot method |
-| `media.screen.record` | 2 | T0 | `screencapture -v -V` (start, stop; 300 s cap). Linux: `E_UNSUPPORTED` |
+| `media.screen.capture` | 1 | T0 | `screencapture` (full, window, region; file or clipboard). Linux: `E_UNSUPPORTED` until the helper has the xdg-desktop-portal Screenshot method; Windows: the helper's `screen.capture` (GDI and `PrintWindow`, png only, file or clipboard, no permission probe) |
+| `media.screen.record` | 2 | T0 | `screencapture -v -V` (start, stop; 300 s cap). Linux and Windows: `E_UNSUPPORTED` |
 
 **Server entry.** The tools are part of the existing `files-media` server (`../server.ts`), not a separate `media` entry: they share its granted roots, and the only extra need is the helper binary, declared as `optionalEnv: OMNIS_MACOS_HELPER` on that entry. Without the helper, background removal, capture and recording answer E_UNSUPPORTED with the reason, and the rest of files-media is unaffected.
 

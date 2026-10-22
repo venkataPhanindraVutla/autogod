@@ -10,6 +10,7 @@ import { currentPlatform } from '../../../../shared/src/platform/index.js'
 import type { PlatformOs } from '../../../../shared/src/platform/index.js'
 import { createSpawnExecutor } from './executor.js'
 import type { CommandExecutor } from './executor.js'
+import { captureOnWindows } from './capture-windows.js'
 import type { HelperClient } from './helper-client.js'
 import { checkOutput, confined, requireWritableDir } from './paths.js'
 import { requireScreenRecording } from './permissions.js'
@@ -55,7 +56,7 @@ export function createCaptureTool(deps: CaptureDeps) {
   return defineMediaTool({
     id: 'media.screen.capture',
     description:
-      'Capture the full screen, one window or a region to a png/jpg file under a granted root or to the clipboard. Needs Screen Recording permission.',
+      'Capture the full screen, one window or a region to a png/jpg file under a granted root or to the clipboard. Needs Screen Recording permission on macOS; Windows captures through the native helper.',
     tier: 1,
     rungs: ['T0'],
     mutating: true,
@@ -70,7 +71,7 @@ export function createCaptureTool(deps: CaptureDeps) {
           'screen capture on Linux needs the xdg-desktop-portal Screenshot method of the native helper, which is not available yet',
         )
       }
-      if (os !== 'darwin') throw new OmnisError('E_UNSUPPORTED', 'screen capture is not available on this system yet')
+      if (os !== 'darwin' && os !== 'win32') throw new OmnisError('E_UNSUPPORTED', 'screen capture is not available on this system yet')
       let dest: string | null = null
       if (args.target === 'file' && args.dest) {
         dest = await confined(args.dest, roots)
@@ -80,6 +81,8 @@ export function createCaptureTool(deps: CaptureDeps) {
         await requireWritableDir(path.dirname(dest), roots)
         await checkOutput(dest, '', false)
       }
+      // Windows has no screen-recording grant to probe: the helper captures the desktop directly.
+      if (os === 'win32') return captureOnWindows({ args, dest, helper: deps.helper, ctx, roots })
       await requireScreenRecording(deps.helper, ctx.signal)
       const argv = captureArgv(args, dest)
 

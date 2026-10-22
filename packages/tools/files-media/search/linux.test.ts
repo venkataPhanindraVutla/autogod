@@ -129,13 +129,6 @@ describe('Linux file listing (plocate, locate, fd, rg)', () => {
     })
   })
 
-  it('the Windows adapter does not exist yet: E_UNSUPPORTED', async () => {
-    await withDir(async (dir) => {
-      const result = await executeSearch({ path: dir, roots: [dir] }, CTX, createCliHost(scripted({}), 'win32'))
-      expect(result.error?.code).toBe('E_UNSUPPORTED')
-    })
-  })
-
   it('the process runner reports a missing binary instead of throwing', async () => {
     const result = await createProcessRunner().run('omnis-no-such-binary', [], undefined)
     expect(result.missing).toBe(true)

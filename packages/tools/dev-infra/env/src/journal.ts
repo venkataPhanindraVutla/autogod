@@ -13,6 +13,8 @@ export interface JournalEntry {
 export interface JournalPlan {
   manager: string
   packages: string[]
+  /** winget: where the install went, so undo asks for the same tier. */
+  scope?: 'user' | 'machine'
 }
 
 interface Manifest {

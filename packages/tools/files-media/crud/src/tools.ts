@@ -91,7 +91,7 @@ const rename = publish({
 const permissions = publish({
   id: 'files.crud.set_permissions',
   description:
-    'Read or set a POSIX mode and the hidden flag (UF_HIDDEN on macOS, a leading dot in the name on Linux) inside granted roots. ACL edits and ownership changes are refused. dry_run returns the mode plan.',
+    'Read or set a POSIX mode and the hidden flag (UF_HIDDEN on macOS, a leading dot in the name on Linux, the Hidden attribute through attrib on Windows) inside granted roots. ACL edits and ownership changes are refused. dry_run returns the mode plan.',
   args: PermissionArgsSchema,
   execute: executePermissions,
 })
