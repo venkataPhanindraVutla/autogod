@@ -54,7 +54,7 @@ async function main(): Promise<void> {
     manifest: await loadManifest(manifestPath),
     manifestDir: path.dirname(manifestPath),
     retriever: createToolRetriever({ gateway, store: createMemoryVectorStore() }),
-    runtime: { gateway, ledger, checkpoints, tasks, policy: () => policy, recipesDir: path.join(dataDir, 'recipes'), voice: {} },
+    runtime: { gateway, ledger, checkpoints, tasks, policy: () => policy, recipesDir: path.join(dataDir, 'recipes'), triggers: { dbPath: path.join(dataDir, 'triggers.sqlite') }, voice: {} },
   })
   const shutdown = () => {
     void daemon

@@ -1,0 +1,247 @@
+{
+  "id": "uc-cmp-003",
+  "uc": "UC-CMP-003",
+  "phrasings": [
+    "Take the raw video in my Media folder, make a vertical 1080 by 1920 MP4, make a thumbnail, and upload both to a draft post",
+    "Package the clip for social: export it vertical, resize the cover image, and put it on the upload page as a draft",
+    "Get the raw footage from the Media folder ready for a vertical post, thumbnail included, and stop at the draft",
+    "Prepare the video and cover for posting and upload them to the studio draft page, but do not publish"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "find",
+        "capability": {
+          "id": "files.search.query",
+          "tier": 0,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": false,
+          "idempotency_key": "files.search.query:declared",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "path": "/tmp/work/Media",
+          "roots": [
+            "/tmp/work"
+          ],
+          "name": "raw-clip.mov"
+        },
+        "depends_on": [],
+        "risk_tier": 0,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "searched",
+          "equals": true
+        }
+      },
+      {
+        "id": "vertical",
+        "capability": {
+          "id": "files.convert.av",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "files.convert.av",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "source": "/tmp/work/Media/raw-clip.mov",
+          "dest": "/tmp/work/Media/post.mp4",
+          "from": "mov",
+          "mode": "transcode",
+          "container": "mp4",
+          "video_codec": "libx264",
+          "audio_codec": "aac",
+          "width": 1080,
+          "height": 1920,
+          "roots": [
+            "/tmp/work"
+          ]
+        },
+        "depends_on": [
+          "find"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "exists",
+          "equals": true
+        },
+        "rollback": "delete the exported file; the source is never changed"
+      },
+      {
+        "id": "thumb",
+        "capability": {
+          "id": "media.image.edit",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "media.image.edit",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "source": "/tmp/work/Media/cover.png",
+          "dest": "/tmp/work/Media/thumb.png",
+          "operations": [
+            {
+              "op": "resize",
+              "width": 1280,
+              "height": 720,
+              "fit": "force"
+            }
+          ],
+          "roots": [
+            "/tmp/work"
+          ]
+        },
+        "depends_on": [
+          "find"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "width",
+          "equals": 1280
+        },
+        "rollback": "delete the new file (undo handle); the source is never changed"
+      },
+      {
+        "id": "open",
+        "capability": {
+          "id": "browser.page.navigate",
+          "tier": 1,
+          "rungs": [
+            "T3"
+          ],
+          "dry_run": true,
+          "idempotency_key": "browser.page.navigate",
+          "tier_escalation": [
+            {
+              "trigger": "payment_or_purchase",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "url": "https://studio.example.com/upload"
+        },
+        "depends_on": [
+          "vertical",
+          "thumb"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T3",
+        "postcondition": {
+          "field": "loaded",
+          "equals": true
+        },
+        "rollback": "close the tab"
+      },
+      {
+        "id": "snapshot",
+        "capability": {
+          "id": "browser.page.snapshot",
+          "tier": 0,
+          "rungs": [
+            "T3"
+          ],
+          "dry_run": false,
+          "tier_escalation": []
+        },
+        "args": {},
+        "depends_on": [
+          "open"
+        ],
+        "risk_tier": 0,
+        "rung_preference": "T3",
+        "postcondition": {
+          "field": "snapshot_taken",
+          "equals": true
+        }
+      },
+      {
+        "id": "attach",
+        "capability": {
+          "id": "browser.page.upload",
+          "tier": 2,
+          "rungs": [
+            "T3"
+          ],
+          "dry_run": true,
+          "idempotency_key": "browser.page.upload",
+          "tier_escalation": [
+            {
+              "trigger": "payment_or_purchase",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "ref": "e12",
+          "files": [
+            "/tmp/work/Media/post.mp4",
+            "/tmp/work/Media/thumb.png"
+          ],
+          "page_url": "https://studio.example.com/upload",
+          "field_purpose": "video file",
+          "roots": [
+            "/tmp/work"
+          ]
+        },
+        "depends_on": [
+          "snapshot"
+        ],
+        "risk_tier": 2,
+        "rung_preference": "T3",
+        "postcondition": {
+          "field": "uploaded_files",
+          "equals": 2
+        },
+        "rollback": "remove the files from the draft; nothing is published"
+      },
+      {
+        "id": "verify",
+        "capability": {
+          "id": "browser.page.snapshot",
+          "tier": 0,
+          "rungs": [
+            "T3"
+          ],
+          "dry_run": false,
+          "tier_escalation": []
+        },
+        "args": {},
+        "depends_on": [
+          "attach"
+        ],
+        "risk_tier": 0,
+        "rung_preference": "T3",
+        "postcondition": {
+          "field": "draft_visible",
+          "equals": true
+        }
+      }
+    ]
+  }
+}

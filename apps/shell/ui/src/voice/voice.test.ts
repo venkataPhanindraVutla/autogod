@@ -123,6 +123,17 @@ describe('T-301 voice UI client (fakes, no audio device, no network)', () => {
     expect(ch.sent.some((e) => e.type === 'response.create')).toBe(true)
   })
 
+  it('a model function_call named approve is refused by the relay and never reaches IPC', async () => {
+    const r = rig()
+    await r.client.pressTalk()
+    const ch = r.pcs[0]!.channel
+    ch.emit({ type: 'response.done', response: { output: [{ type: 'function_call', name: 'approve', call_id: 'a1', arguments: JSON.stringify({ transcript: 'yes' }) }] } })
+    await flush()
+    expect(r.calls.filter((c) => c.method === 'voice.tool_call')).toHaveLength(0)
+    const out = ch.sent.find((e) => e.type === 'conversation.item.create')
+    expect(JSON.parse(out!.item.output).ok).toBe(false)
+  })
+
   it('Cancel stops speech and the task: a spoken stop clears playback and calls cancel', async () => {
     const r = rig()
     await r.client.pressTalk()
