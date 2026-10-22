@@ -21,7 +21,7 @@ Last updated: 2026-10-22, after B14 (main at `f50e831`+). All planned macOS buil
   - [x] Wave B (all merged): T-405 native-os server wiring; T-400 Windows helper; T-411 Linux tool adapters; T-401 Windows tool adapters; T-402 Windows browser, comms and docs.
   - [x] Wave C: T-406 phase-4 evals (merged; Linux 38/44 grade A end to end, 6 tool gaps; Windows 37/37 aligned) and T-420 local voice (merged).
   - [ ] Gate 4: draft in `tasks/reports/gate-4.md`. It passes only after the live Windows and Linux desktop runs (§3).
-  - [ ] T-407 (pending security review): planner-supplied confirmation fields (`policy.allowed_tier`, `confirmed`); tool and harness tier mismatches (e.g. `dev.sys.install` apt); static per-capability idempotency key; dev-infra manifest helper env.
+  - [ ] **Safety fix first (ADR-0011, B16):** T-024 (grant envelope, reserved keys, tier probe, per-call idempotency), then T-025 (tools read the grant, parity test, dev-infra helper env). The security review confirmed planner-controlled elevation, tier mismatches and static idempotency keys, all reproduced.
   - [ ] Tool gaps from T-406: `dev.ide.open` not wired; git clone and push remote boundary; docker build and run need ids on stdout; `files.convert.doc` md to docx; Wi-Fi connect needs the credential broker in native-os.
 - [ ] **Phase 5 product items that need outside accounts:**
   - [ ] T-500: ephemeral-key backend. Needs a hosting decision; v1 stays bring-your-own-key.
