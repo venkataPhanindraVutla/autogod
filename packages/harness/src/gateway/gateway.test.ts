@@ -189,3 +189,46 @@ describe('T-301 realtime client secret minting', () => {
     await expect(gateway.mintRealtimeSecret({ type: 'realtime' })).rejects.toMatchObject({ code: 'E_UNSUPPORTED' })
   })
 })
+
+describe('T-309 record_content', () => {
+  function capture(output: unknown) {
+    const spans: unknown[] = []
+    const lines: string[] = []
+    const fake = scripted([{ output, usage: { inputTokens: 3, outputTokens: 4 } }])
+    const gateway = createModelGateway({
+      config: config(100),
+      transport: fake.transport,
+      tracer: { record: (span) => spans.push(span) },
+      log: { write: (line) => lines.push(line) },
+    })
+    return { gateway, spans, lines }
+  }
+
+  it('record_content false keeps metadata and drops content', async () => {
+    const { gateway, spans, lines } = capture({ text: 'REPLY-MARKER' })
+    const out = await gateway.complete('fast', { say: 'INPUT-MARKER', tool: { arguments: { a: 'ARG-MARKER' } } }, { record_content: false })
+    expect(out.output).toEqual({ text: 'REPLY-MARKER' })
+    const all = JSON.stringify([spans, lines])
+    for (const marker of ['INPUT-MARKER', 'REPLY-MARKER', 'ARG-MARKER']) expect(all).not.toContain(marker)
+    expect(spans[0]).toMatchObject({ alias: 'fast', model: 'alias-fast', usage: { inputTokens: 3, outputTokens: 4 }, status: 'ok', content: false })
+    expect((spans[0] as { inputLength: number }).inputLength).toBeGreaterThan(0)
+    expect((spans[0] as { outputLength: number }).outputLength).toBeGreaterThan(0)
+    expect(typeof (spans[0] as { latencyMs: number }).latencyMs).toBe('number')
+  })
+
+  it('a failed call logs the error code and no content', async () => {
+    const lines: string[] = []
+    const fake = scripted([new TransportError('boom INPUT-MARKER', false)])
+    const gateway = createModelGateway({ config: config(100), transport: fake.transport, log: { write: (l) => lines.push(l) } })
+    await expect(gateway.complete('fast', { say: 'INPUT-MARKER' }, { record_content: false })).rejects.toBeInstanceOf(TransportError)
+    expect(lines.join('')).not.toContain('INPUT-MARKER')
+    expect(JSON.parse(lines[0]!)).toMatchObject({ status: 'error', error_code: 'E_TRANSPORT' })
+  })
+
+  it('a default call still records content', async () => {
+    const { gateway, spans, lines } = capture({ text: 'REPLY-MARKER' })
+    await gateway.complete('fast', { say: 'INPUT-MARKER' })
+    expect(spans[0]).toMatchObject({ input: { say: 'INPUT-MARKER' }, output: { text: 'REPLY-MARKER' } })
+    expect(lines.join('')).toContain('INPUT-MARKER')
+  })
+})

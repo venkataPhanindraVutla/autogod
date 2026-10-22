@@ -161,7 +161,7 @@ export function createLocalVoice(deps: LocalVoiceDeps) {
     for (let step = 0; step < MAX_STEPS && reply === null; step += 1) {
       let output: unknown
       try {
-        output = (await gateway.complete('fast', { task: 'voice front-of-house turn', instructions, tools: VOICE_TOOLS, messages, json_schema: TURN_JSON_SCHEMA })).output
+        output = (await gateway.complete('fast', { task: 'voice front-of-house turn', instructions, tools: VOICE_TOOLS, messages, json_schema: TURN_JSON_SCHEMA }, { record_content: false })).output
       } catch {
         throw new RpcFailure('E_UNSUPPORTED', 'could not reach the voice model; use the text bar')
       }
