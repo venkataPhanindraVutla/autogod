@@ -14,7 +14,7 @@ Six specialists: System, Files, Dev (T-131), Browser, Comms, Docs (T-231). `gui.
 
 Core tools (`ask_user`, `observe`, `finish`) and `search_tools` stay on the view. They are the retriever's always-on tools, not another specialist's capabilities. Catalog descriptions are not copied onto the view.
 
-`plan` calls `planGraph` with alias `reason` and only the capabilities just retrieved. It does not forward descriptions or a persona. `review` runs `evaluateGraph` on the whole node list, then the taint tracker when one was passed. A voice approval is rejected when any confirmation is tier 3.
+`plan` calls `planGraph` with alias `reason` and only the capabilities just retrieved. It does not forward descriptions. Agents take no persona: their schemas are strict, so a persona field is rejected (persona affects voice delivery only, see `packages/persona-catalog`). `review` runs `evaluateGraph` on the whole node list, then the taint tracker when one was passed. A voice approval is rejected when any confirmation is tier 3.
 
 `createManager` calls `classifyIntent` (alias `fast`).
 
@@ -44,7 +44,7 @@ The brief names no new capability. Nothing in this folder declares one.
 - Logs record specialist ids, capability ids, and error codes. Queries, descriptions, arguments, and file bodies are not logged. `no secret or file body in logs, errors, or results`.
 - Tainted tool text in a tier ≥2 argument is denied unless the taint confirmation names the source. Voice cannot satisfy a tier 3 taint confirmation.
 - Model calls go through `ModelGateway`: `fast` for routing and handoff selection, `reason` inside `planGraph`, `embed` inside the retriever. No other alias is used.
-- `persona does not change policy`. `tier 3 is not approvable by voice` (click and key still return the policy pass; tier 2 voice is unchanged).
+- `tier 3 is not approvable by voice` (click and key still return the policy pass; tier 2 voice is unchanged).
 - This folder does not import `packages/tools`.
 
 ## Questions

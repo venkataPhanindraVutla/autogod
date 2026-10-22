@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@omnis/capability-spec": "workspace:*",
+    "@omnis/persona-catalog": "workspace:*",
     "@omnis/shared": "workspace:*",
     "zod": "^4.6.7"
   },

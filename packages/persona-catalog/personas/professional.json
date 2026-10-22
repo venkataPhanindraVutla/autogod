@@ -1,0 +1,11 @@
+{
+  "id": "professional",
+  "label": "Professional",
+  "base_voice": "alloy",
+  "style_instructions": "Speak in a neutral, clear, polished voice.",
+  "pace": "medium",
+  "energy": "medium",
+  "text_style": { "tone": "neutral and polished", "brevity": "normal", "emoji": "none" },
+  "contexts": ["meeting","focus"],
+  "neutral_for_confirmations": true
+}

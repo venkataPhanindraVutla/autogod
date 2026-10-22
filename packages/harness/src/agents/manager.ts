@@ -23,7 +23,6 @@ import { AgentTraceSchema, emptyTrace, type AgentTrace } from './trace.js'
 
 const RouteInputSchema = z.strictObject({
   intent: z.string(),
-  persona: z.string().min(1).optional(),
 })
 
 const HandoffSelectionSchema = z.strictObject({
@@ -201,8 +200,6 @@ export function createManager(options: {
       throwIfAborted(signal)
       const parsed = RouteInputSchema.safeParse(input)
       if (!parsed.success) throw new AgentError('E_UNSUPPORTED', 'a route argument is not part of the agent contract')
-      // Persona is delivery only. classifyIntent receives the intent string and nothing else.
-      void parsed.data.persona
       const route = await classifyIntent(gateway, parsed.data.intent, signal)
       if (route.disposition !== 'multi_step') {
         log.info('agents.route', { disposition: route.disposition, handoffs: 0 })

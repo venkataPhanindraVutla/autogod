@@ -1,7 +1,6 @@
 /**
  * A specialist plans and reviews only the tools its retriever surfaced.
- * Persona is accepted and ignored: it changes delivery, not the policy pass
- * (AGENTS.md). A tier on the request is not a contract field, so it is rejected
+ * Delivery settings are not an input here (AGENTS.md rule 7). A tier on the request is not a contract field, so it is rejected
  * instead of applied.
  */
 import { CapabilitySchema, type Capability } from '@omnis/capability-spec'
@@ -24,7 +23,6 @@ const TAINT_EXPLANATIONS = new Set([
 ])
 
 const OptionsSchema = z.strictObject({
-  persona: z.string().min(1).optional(),
   context: z.unknown().optional(),
   confirmation: z.unknown().optional(),
   approval: z
@@ -36,7 +34,6 @@ const OptionsSchema = z.strictObject({
 })
 
 interface ParsedOptions {
-  persona?: string
   context?: unknown
   confirmation?: unknown
   approval?: { nodeId: string; method: 'click' | 'key' | 'voice' }
@@ -247,8 +244,7 @@ export function createSpecialist(options: {
 
     async plan(intent, planOptions) {
       const parsed = parseOptions(planOptions, 'plan')
-      // Delivery only. The planner input is the intent and the scoped capability ids.
-      void parsed.persona
+      // The planner input is the intent and the scoped capability ids.
       const text = z.string().trim().min(1).safeParse(intent)
       if (!text.success) throw new AgentError('E_UNSUPPORTED', 'intent is empty')
       if (!gateway) throw new AgentError('E_UNSUPPORTED', 'specialist has no model gateway')
@@ -281,7 +277,6 @@ export function createSpecialist(options: {
 
     review(nodes, reviewOptions) {
       const parsed = parseOptions(reviewOptions, 'review')
-      void parsed.persona
       try {
         const read = readNodes(id, nodes)
         const policy = guard(id, read, parsed)
