@@ -1,4 +1,4 @@
-import type { NarrationPayload } from '../voice/types'
+import type { HelperMessage, NarrationPayload } from '../voice/types'
 import type { IpcMethodName, IpcParams, IpcResult, TaskEvent } from '@omnis/harness/ipc'
 
 export type { IpcMethodName, IpcParams, IpcResult, TaskEvent }
@@ -17,6 +17,10 @@ export interface IpcBridge {
   onPushToTalk(handler: (phase: PttPhase) => void): Promise<() => void>
   /** `voice.narration` stream events (T-301 speaks them). */
   onVoiceNarration(handler: (payload: NarrationPayload) => void): Promise<() => void>
+  /** A validated command to the local voice helper (ADR-0009 appendix A). Rejects when the engine is not installed. */
+  voiceIoSend(command: Record<string, unknown>): Promise<void>
+  /** Lines the voice helper printed, forwarded by the host as `voice-io`. */
+  onVoiceIo(handler: (message: HelperMessage) => void): Promise<() => void>
   /** The command-bar shortcut showed the window: focus the input. */
   onCommandBar(handler: () => void): Promise<() => void>
 }

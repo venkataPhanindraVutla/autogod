@@ -12,6 +12,8 @@ import {
   getPersona,
   loadCatalog,
   loadVoiceConfig,
+  localDelivery,
+  validateDesignPrompt,
   parsePersona,
   renderUtterance,
   resolvePersona,
@@ -185,5 +187,57 @@ describe('T-302 audition', () => {
     expect(JSON.parse(readFileSync(store.file, 'utf8')).entries).toHaveLength(2)
     // @ts-expect-error feedback is a closed set
     expect(() => store.record({ voice: 'x', feedback: 'meh' })).toThrow()
+  })
+})
+
+describe('T-308 local voice data', () => {
+  it('every persona has a valid synthetic design prompt and a kokoro voice', () => {
+    for (const persona of catalog.values()) {
+      expect(validateDesignPrompt(persona.local_voice.design_prompt), persona.id).toEqual({ ok: true, prompt: persona.local_voice.design_prompt })
+      expect(persona.local_voice.design_prompt, persona.id).toMatch(/synthetic adult female voice/)
+      expect(persona.local_voice.kokoro_voice.length).toBeGreaterThan(0)
+    }
+    expect(getPersona(catalog, 'velvet').local_voice.design_prompt).toMatch(/low, warm, slow/)
+  })
+  it('a persona whose design prompt breaks a rule fails the schema', () => {
+    const velvet = { ...getPersona(catalog, 'velvet'), local_voice: { design_prompt: 'sound like Morgan Freeman', kokoro_voice: 'x' } }
+    expect(() => parsePersona(velvet)).toThrow(PersonaCatalogError)
+  })
+  const prompts: Array<[string, string]> = [
+    ['sexual_content', 'a sexy, seductive voice'],
+    ['roleplay', 'act as a character from a film'],
+    ['relationship', 'a devoted, affectionate voice that misses you'],
+    ['relationship', 'a girlfriend voice'],
+    ['real_person', 'a voice like Morgan Freeman'],
+    ['real_person', 'the voice of Taylor Swift'],
+    ['real_person', 'a celebrity voice'],
+    ['empty', ' '],
+    ['too_long', 'a'.repeat(401)],
+  ]
+  it.each(prompts)('design prompt rejects %s', (rule, text) => {
+    const check = validateDesignPrompt(text)
+    expect(check.ok).toBe(false)
+    if (!check.ok) expect(check.rule === rule || (rule === 'relationship' && check.rule === 'sexual_content') || (rule === 'roleplay' && check.rule === 'sexual_content')).toBe(true)
+    expect(JSON.stringify(check)).not.toContain('Morgan')
+  })
+  it('custom style rejects roleplay and relationship framing too', () => {
+    expect(validateCustomStyle('a devoted, affectionate tone')).toEqual({ ok: false, rule: 'relationship' })
+    expect(validateCustomStyle('act as a pirate character')).toEqual({ ok: false, rule: 'roleplay' })
+  })
+  it('a custom persona gets a design prompt built from its validated style', () => {
+    const custom = resolvePersona(catalog, { personaId: 'custom', customStyle: 'calm and slightly raspy' }, {}).persona
+    expect(custom.local_voice.design_prompt).toBe('A synthetic adult female voice: calm and slightly raspy.')
+  })
+  it('localDelivery carries design prompt, kokoro voice, instruct and speed; strategy defaults to designed', () => {
+    const velvet = getPersona(catalog, 'velvet')
+    const d = localDelivery(velvet, { speed: 1.2 })
+    expect(d).toEqual({
+      strategy: 'designed',
+      design_prompt: velvet.local_voice.design_prompt,
+      kokoro_voice: velvet.local_voice.kokoro_voice,
+      instruct: velvet.style_instructions,
+      speed: 1.08,
+    })
+    expect(localDelivery(velvet, {}, { strategy: 'kokoro' }).strategy).toBe('kokoro')
   })
 })

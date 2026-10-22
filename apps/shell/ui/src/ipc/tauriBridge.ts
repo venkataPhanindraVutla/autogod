@@ -1,10 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { NarrationPayload } from '../voice/types'
+import type { HelperMessage, NarrationPayload } from '../voice/types'
 import { BridgeError, type IpcBridge, type PttPhase, type TaskEvent } from './bridge'
 
 export const EVENT_CHANNEL = 'omnis://event'
 export const PTT_CHANNEL = 'omnis://ptt'
+export const VOICE_IO_CHANNEL = 'voice-io'
 export const COMMAND_BAR_CHANNEL = 'omnis://command-bar'
 
 /**
@@ -54,6 +55,18 @@ export function createTauriBridge(): IpcBridge {
         if (event?.type === 'voice.narration' && typeof event.payload === 'object' && event.payload !== null) {
           handler(event.payload as NarrationPayload)
         }
+      })
+    },
+    async voiceIoSend(command) {
+      try {
+        await invoke('voice_io_send', { cmd: command })
+      } catch (error) {
+        throw failure(error)
+      }
+    },
+    onVoiceIo(handler) {
+      return listen<unknown>(VOICE_IO_CHANNEL, (message) => {
+        if (typeof message.payload === 'object' && message.payload !== null) handler(message.payload as HelperMessage)
       })
     },
     onCommandBar(handler) {

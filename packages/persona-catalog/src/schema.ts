@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { MAX_DESIGN_PROMPT_LENGTH, validateDesignPrompt } from './validator.js'
 
 export const PERSONA_IDS = [
   'velvet',
@@ -28,6 +29,15 @@ export const PersonaSchema = z.object({
     emoji: z.enum(['none', 'rare', 'some']),
   }),
   contexts: z.array(z.enum(['night', 'focus', 'meeting', 'casual'])),
+  /** Local voice (ADR-0009): data, not code. A design prompt describes a synthetic adult female voice. */
+  local_voice: z.object({
+    design_prompt: z
+      .string()
+      .min(1)
+      .max(MAX_DESIGN_PROMPT_LENGTH)
+      .refine((text) => validateDesignPrompt(text).ok, 'design prompt breaks a voice rule'),
+    kokoro_voice: z.string().min(1).max(60),
+  }),
   /** Always true: tier-3 text and errors are spoken neutrally (safety rule 7). */
   neutral_for_confirmations: z.literal(true),
 })

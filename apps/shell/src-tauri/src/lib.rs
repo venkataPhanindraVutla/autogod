@@ -5,6 +5,7 @@ pub mod ipc;
 pub mod settings;
 pub mod shortcuts;
 pub mod supervisor;
+pub mod voice_io;
 
 use serde_json::Value;
 use shortcuts::{Action, PttGate, Role};
@@ -35,6 +36,19 @@ async fn ipc_call(
     state: State<'_, HostState>,
 ) -> Result<Value, ipc::IpcFailure> {
     ipc::call(&state.socket, &method, params.unwrap_or(Value::Null)).await
+}
+
+/// The only door from the webview to the voice helper: validated appendix A commands, nothing else.
+/// Replies and events come back on the `voice-io` event.
+#[tauri::command]
+fn voice_io_send(
+    cmd: Value,
+    helper: State<'_, Arc<voice_io::VoiceHelper>>,
+) -> Result<(), ipc::IpcFailure> {
+    helper.send(&cmd).map_err(|error| ipc::IpcFailure {
+        code: error.code().to_string(),
+        message: error.message(),
+    })
 }
 
 /// Same per-user runtime directory the launcher uses (`<tmpdir>/omnis`, mode 0700), so the watchdog,
@@ -188,10 +202,28 @@ pub fn run() {
                 .build(),
         )
         .manage(HostState { socket, supervisor })
-        .invoke_handler(tauri::generate_handler![ipc_call])
+        .invoke_handler(tauri::generate_handler![ipc_call, voice_io_send])
         .setup(move |app| {
             let handle = app.handle().clone();
             register_shortcuts(&handle)?;
+
+            // ADR-0009: no OMNIS_VOICE_HELPER means no voice engine; the text bar keeps working.
+            let voice_events = handle.clone();
+            let helper = Arc::new(voice_io::VoiceHelper::start(
+                voice_io::voice_spec(
+                    std::env::var("OMNIS_VOICE_HELPER").ok().as_deref(),
+                    std::env::var("OMNIS_SPEECH_SIDECAR").ok().as_deref(),
+                ),
+                BackoffPolicy::default(),
+                Duration::from_millis(250),
+                Arc::new(move |event: Value| {
+                    let _ = voice_events.emit(voice_io::VOICE_IO_EVENT, event);
+                }),
+            ));
+            app.state::<HostState>()
+                .supervisor
+                .attach_voice(helper.clone());
+            app.manage(helper);
 
             let show = MenuItem::with_id(app, "show", "Show Omnis", true, None::<&str>)?;
             let kill = MenuItem::with_id(app, "kill", "Kill switch", true, None::<&str>)?;

@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use crate::voice_io::VoiceHelper;
+
 #[derive(Debug, Clone)]
 pub struct CommandSpec {
     pub program: PathBuf,
@@ -62,12 +64,21 @@ pub fn watchdog_args(
 /// Spawns as the leader of a new process group (`setpgid(0, 0)` in the child), so `kill(-pid, ..)` reaches
 /// the daemon and everything it starts. stdin is closed; output goes to the host's stderr.
 pub fn spawn_group_leader(spec: &CommandSpec) -> std::io::Result<Child> {
+    spawn_group_leader_with(spec, false)
+}
+
+/// Same, with stdin and stdout piped so the host can talk JSON lines to the child (the voice helper).
+pub fn spawn_group_leader_piped(spec: &CommandSpec) -> std::io::Result<Child> {
+    spawn_group_leader_with(spec, true)
+}
+
+fn spawn_group_leader_with(spec: &CommandSpec, piped: bool) -> std::io::Result<Child> {
     let mut command = Command::new(&spec.program);
     command
         .args(&spec.args)
         .envs(spec.env.iter().map(|(k, v)| (k, v)))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdin(if piped { Stdio::piped() } else { Stdio::null() })
+        .stdout(if piped { Stdio::piped() } else { Stdio::null() })
         .stderr(Stdio::inherit());
     if let Some(cwd) = &spec.cwd {
         command.current_dir(cwd);
@@ -94,23 +105,25 @@ struct Shared {
 pub struct Supervisor {
     shared: Arc<Shared>,
     handle: Mutex<Option<JoinHandle<()>>>,
+    /// The voice helper (ADR-0009). The kill switch and quit stop it together with the daemon.
+    voice: Mutex<Option<Arc<VoiceHelper>>>,
 }
 
-fn signal(pid: i32, sig: libc::c_int) -> bool {
+pub(crate) fn signal(pid: i32, sig: libc::c_int) -> bool {
     pid > 1 && unsafe { libc::kill(pid, sig) } == 0
 }
 
-fn signal_group(pgid: i32, sig: libc::c_int) -> bool {
+pub(crate) fn signal_group(pgid: i32, sig: libc::c_int) -> bool {
     pgid > 1 && unsafe { libc::kill(-pgid, sig) } == 0
 }
 
 #[cfg(test)]
-fn alive(pid: i32) -> bool {
+pub(crate) fn alive(pid: i32) -> bool {
     pid > 1 && unsafe { libc::kill(pid, 0) } == 0
 }
 
 /// SIGTERM, wait, then SIGKILL the group. Always reaps the leader so no zombie keeps the pgid alive.
-fn terminate_group(child: &mut Child, grace: Duration) {
+pub(crate) fn terminate_group(child: &mut Child, grace: Duration) {
     let pgid = child.id() as i32;
     signal_group(pgid, libc::SIGTERM);
     let deadline = Instant::now() + grace;
@@ -138,7 +151,12 @@ impl Supervisor {
         Self {
             shared,
             handle: Mutex::new(Some(handle)),
+            voice: Mutex::new(None),
         }
+    }
+
+    pub fn attach_voice(&self, helper: Arc<VoiceHelper>) {
+        *self.voice.lock().unwrap() = Some(helper);
     }
 
     /// Safety path, no delay: SIGUSR1 to the watchdog (kills the group, releases the lock) and SIGUSR2 to
@@ -149,6 +167,10 @@ impl Supervisor {
         let watchdog = self.shared.watchdog_pid.load(Ordering::SeqCst);
         let watchdog_signalled = signal(watchdog, libc::SIGUSR1);
         let daemon_signalled = signal(daemon, libc::SIGUSR2);
+        // Audio stops at once; the helper comes back under its own backoff like the daemon does.
+        if let Some(voice) = self.voice.lock().unwrap().as_ref() {
+            voice.kill();
+        }
         KillSwitchReport {
             daemon_signalled,
             watchdog_signalled,
@@ -165,6 +187,9 @@ impl Supervisor {
     /// Stops the loop, then the watchdog first (a clean daemon exit removes the heartbeat; the watchdog must
     /// not read that as a hang), then the daemon group.
     pub fn stop(&self) {
+        if let Some(voice) = self.voice.lock().unwrap().as_ref() {
+            voice.stop();
+        }
         self.shared.stop.store(true, Ordering::SeqCst);
         if let Some(handle) = self.handle.lock().unwrap().take() {
             let _ = handle.join();
@@ -184,9 +209,9 @@ impl Drop for Supervisor {
     }
 }
 
-fn sleep_unless_stopped(shared: &Shared, total: Duration) {
+pub(crate) fn sleep_unless(stop: &AtomicBool, total: Duration) {
     let deadline = Instant::now() + total;
-    while Instant::now() < deadline && !shared.stop.load(Ordering::SeqCst) {
+    while Instant::now() < deadline && !stop.load(Ordering::SeqCst) {
         thread::sleep(Duration::from_millis(20).min(total));
     }
 }
@@ -244,7 +269,7 @@ fn run(config: SupervisorConfig, shared: Arc<Shared>) {
         } else {
             failures + 1
         };
-        sleep_unless_stopped(&shared, config.backoff.delay(failures));
+        sleep_unless(&shared.stop, config.backoff.delay(failures));
     }
 }
 

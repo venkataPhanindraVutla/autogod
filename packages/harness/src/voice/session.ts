@@ -9,9 +9,10 @@ import {
   type PersonaCatalog,
   type PersonaId,
   type PersonaPrefs,
+  type ResolvedPersona,
   type SessionDelivery,
 } from '@omnis/persona-catalog'
-import { PERSONA_IDS } from '@omnis/persona-catalog'
+import { ALWAYS_AN_AI_LINE, PERSONA_IDS, type Persona } from '@omnis/persona-catalog'
 import type { ModelGateway } from '../gateway/index.js'
 import type { VoicePersonaContext } from '../ipc/index.js'
 import { VOICE_TOOLS } from './tools.js'
@@ -19,7 +20,7 @@ import { VOICE_TOOLS } from './tools.js'
 export const GLOSSARY_MAX_ENTRIES = 200
 export const GLOSSARY_MAX_ENTRY_LENGTH = 60
 
-const FRONT_OF_HOUSE = [
+export const FRONT_OF_HOUSE = [
   'You are the voice front-of-house for Omnis, a local assistant on the user\'s laptop. You do not do the work yourself.',
   'You have exactly three tools: delegate(task_text), status(task_id), cancel(task_id). Delegate every request that needs the computer; chat only for small talk.',
   'Narrate briefly: at most one short sentence per milestone, and stay silent for routine steps.',
@@ -45,11 +46,8 @@ export interface ResolvedDelivery {
   volume: number
 }
 
-export function resolveDelivery(
-  catalog: PersonaCatalog,
-  context: VoicePersonaContext,
-  available?: readonly string[],
-): ResolvedDelivery {
+/** The persona and delivery mode for a context, shared by the Realtime and local paths. */
+export function resolveContext(catalog: PersonaCatalog, context: VoicePersonaContext): ResolvedPersona {
   const prefs: PersonaPrefs = {
     ...(context.persona_id && (PERSONA_IDS as readonly string[]).includes(context.persona_id)
       ? { personaId: context.persona_id as PersonaId }
@@ -58,7 +56,7 @@ export function resolveDelivery(
     ...(context.keep_professional !== undefined ? { keepProfessional: context.keep_professional } : {}),
     ...(context.nearby_behavior !== undefined ? { nearbyBehavior: context.nearby_behavior } : {}),
   }
-  const resolved = resolvePersona(catalog, prefs, {
+  return resolvePersona(catalog, prefs, {
     profile: context.profile,
     screenSharing: context.screen_sharing,
     activeCall: context.active_call,
@@ -67,6 +65,14 @@ export function resolveDelivery(
     headphones: context.headphones,
     hour: context.hour,
   })
+}
+
+export function resolveDelivery(
+  catalog: PersonaCatalog,
+  context: VoicePersonaContext,
+  available?: readonly string[],
+): ResolvedDelivery {
+  const resolved = resolveContext(catalog, context)
   const delivery = sessionDelivery(resolved.persona, { speed: context.speed }, { available })
   return { delivery, mode: resolved.mode, volume: 1 }
 }
@@ -101,4 +107,22 @@ export function buildSessionConfig(options: {
     tools: VOICE_TOOLS,
     tool_choice: 'auto',
   }
+}
+
+/** Text-mode front-of-house prompt (ADR-0009): the same rules as the Realtime one, plus the persona's text style and the reply protocol. */
+export function buildTurnInstructions(
+  persona: Persona,
+  glossary: readonly string[],
+  openTaskIds: readonly string[] = [],
+): string {
+  const { tone, brevity, emoji } = persona.text_style
+  const parts = [
+    FRONT_OF_HOUSE,
+    'Your reply is spoken aloud by a separate voice. In this mode the system speaks confirmation read-backs and task updates itself, so do not repeat them. Reply in plain sentences with no markdown or lists.',
+    `Text style: ${tone}; ${brevity} replies; emoji ${emoji === 'none' ? 'never' : emoji}. Style changes wording only, never what you do or what you say about risk.`,
+    ALWAYS_AN_AI_LINE,
+  ]
+  if (glossary.length > 0) parts.push(`Names you may hear (spell them as written): ${glossary.join('; ')}`)
+  if (openTaskIds.length > 0) parts.push(`Tasks already running from before: ${openTaskIds.join(', ')}. Use status or cancel with these ids.`)
+  return parts.join('\n\n')
 }

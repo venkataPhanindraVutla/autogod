@@ -8,6 +8,12 @@
  */
 import { z } from 'zod'
 import {
+  VoiceCloseParamsSchema,
+  VoiceCloseResultSchema,
+  VoiceLocalConfigParamsSchema,
+  VoiceLocalConfigResultSchema,
+  VoiceTurnParamsSchema,
+  VoiceTurnResultSchema,
   VoiceSessionParamsSchema,
   VoiceSessionResultSchema,
   VoiceToolCallParamsSchema,
@@ -183,6 +189,9 @@ export const IPC_METHODS = {
   'task.list': { params: TaskListParamsSchema, result: TaskListResultSchema },
   'voice.session': { params: VoiceSessionParamsSchema, result: VoiceSessionResultSchema },
   'voice.tool_call': { params: VoiceToolCallParamsSchema, result: VoiceToolCallResultSchema },
+  'voice.local_config': { params: VoiceLocalConfigParamsSchema, result: VoiceLocalConfigResultSchema },
+  'voice.turn': { params: VoiceTurnParamsSchema, result: VoiceTurnResultSchema },
+  'voice.close': { params: VoiceCloseParamsSchema, result: VoiceCloseResultSchema },
   ...SETTINGS_METHODS,
   ...TRIGGER_METHODS,
 } as const

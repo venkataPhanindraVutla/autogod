@@ -1,19 +1,19 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { Button } from '../components/ui/button'
 import type { IpcBridge, PttPhase } from '../ipc/bridge'
-import { VoicePanel } from '../voice'
-import type { VoiceClient } from '../voice'
-import type { IpcCall, NarrationPayload, VoiceClientOptions } from '../voice/types'
+import { VoicePanel, VoiceSettingsPanel, createVoiceSettingsController } from '../voice'
+import type { IpcCall, LocalVoiceClientOptions, NarrationPayload, VoiceClientOptions, VoiceClientSurface, VoiceIo } from '../voice/types'
 import { usePushToTalk } from './BridgeContext'
 
 /** Host press/release drives the client's talk gate. Exported so tests can wire it to a fake bridge. */
-export function pushToTalkHandler(client: Pick<VoiceClient, 'pressTalk' | 'releaseTalk'>) {
+export function pushToTalkHandler(client: Pick<VoiceClientSurface, 'pressTalk' | 'releaseTalk'>) {
   return (phase: PttPhase) => {
     if (phase === 'press') void client.pressTalk()
     else client.releaseTalk()
   }
 }
 
-export function narrationHandler(client: Pick<VoiceClient, 'handleNarration'>) {
+export function narrationHandler(client: Pick<VoiceClientSurface, 'handleNarration'>) {
   return (payload: NarrationPayload) => client.handleNarration(payload)
 }
 
@@ -31,13 +31,39 @@ function voiceOptions(bridge: IpcBridge): Omit<VoiceClientOptions, 'onState'> {
   }
 }
 
-/** The real voice panel, with the host's push-to-talk and narration events wired to its client. */
+function browserStorage(): Storage | null {
+  try {
+    return globalThis.localStorage ?? null
+  } catch {
+    return null
+  }
+}
+
+/** The shell's two voice doors as the local client and the settings panel see them. */
+export function voiceIoOf(bridge: IpcBridge): VoiceIo {
+  return { send: (command) => bridge.voiceIoSend(command), onEvent: (handler) => bridge.onVoiceIo(handler) }
+}
+
+/**
+ * The real voice panel, with the host's push-to-talk and narration events wired to its client.
+ * `voice.mode` (Settings) picks the client: local (helper plus `voice.turn`) or Realtime.
+ */
 export function VoiceHost({ bridge }: { bridge: IpcBridge }) {
-  const client = useRef<VoiceClient | null>(null)
+  const client = useRef<VoiceClientSurface | null>(null)
   const options = useRef(voiceOptions(bridge))
+  const ipc: IpcCall = options.current.ipc
+  const controller = useMemo(() => createVoiceSettingsController({ ipc, io: voiceIoOf(bridge), storage: browserStorage() }), [bridge])
+  const settings = useSyncExternalStore(controller.subscribe, controller.settings)
+  const [showSettings, setShowSettings] = useState(false)
+  const local: Omit<LocalVoiceClientOptions, 'onState' | 'onError'> = useMemo(
+    () => ({ ipc, io: voiceIoOf(bridge), settings: controller.settings, preparedVoice: controller.preparedVoice }),
+    [bridge, controller],
+  )
   usePushToTalk((phase) => {
     if (client.current) pushToTalkHandler(client.current)(phase)
   })
+  useEffect(() => controller.subscribe(() => client.current?.requestReconfigure()), [controller])
+  useEffect(() => () => controller.dispose(), [controller])
   useEffect(() => {
     let off: (() => void) | null = null
     let cancelled = false
@@ -50,5 +76,15 @@ export function VoiceHost({ bridge }: { bridge: IpcBridge }) {
       off?.()
     }
   }, [bridge])
-  return <VoicePanel options={options.current} onClient={(c) => (client.current = c)} />
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <VoicePanel options={options.current} local={local} mode={settings.mode} onClient={(c) => (client.current = c)} />
+        <Button variant="outline" size="sm" aria-expanded={showSettings} onClick={() => setShowSettings((v) => !v)}>
+          Voice settings
+        </Button>
+      </div>
+      {showSettings ? <VoiceSettingsPanel controller={controller} /> : null}
+    </div>
+  )
 }

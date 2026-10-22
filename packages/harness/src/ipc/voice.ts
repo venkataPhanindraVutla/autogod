@@ -104,3 +104,62 @@ export const VoiceNarrationPayloadSchema = z.strictObject({
   awaiting_voice_approval: z.boolean(),
 })
 export type VoiceNarrationPayload = z.infer<typeof VoiceNarrationPayloadSchema>
+
+/** Local voice (ADR-0009): the helper listens and speaks, the daemon decides what to say. */
+export const LOCAL_STT_ENGINES = ['apple', 'parakeet'] as const
+export const LOCAL_STRATEGY_NAMES = ['designed', 'instruct', 'kokoro', 'native'] as const
+
+export const VoiceLocalSettingsSchema = z.strictObject({
+  stt_engine: z.enum(LOCAL_STT_ENGINES).optional(),
+  /** A native voice id from the helper's `voices.native`; empty means the system default. */
+  native_voice: z.string().max(200).optional(),
+  strategy: z.enum(LOCAL_STRATEGY_NAMES).optional(),
+})
+
+export type VoiceLocalSettings = z.infer<typeof VoiceLocalSettingsSchema>
+
+export const VoiceLocalConfigParamsSchema = z.strictObject({
+  persona_context: VoicePersonaContextSchema.default({}),
+  /** The user's local-voice preferences from Settings; the UI owns them. */
+  settings: VoiceLocalSettingsSchema.default({}),
+})
+
+export const HelperPersonaSchema = z.strictObject({
+  id: z.string().min(1).max(40),
+  strategy: z.enum(LOCAL_STRATEGY_NAMES),
+  ref_voice: z.string().max(1000).optional(),
+  instruct: z.string().max(400).optional(),
+  kokoro_voice: z.string().max(60).optional(),
+  speed: z.number().min(0.25).max(1.5),
+})
+
+export const VoiceLocalConfigResultSchema = z.strictObject({
+  mode: z.enum(['voice', 'whisper']),
+  glossary: z.array(z.string().max(60)).max(200),
+  stt_engine: z.enum(LOCAL_STT_ENGINES),
+  native_voice: z.string().max(200),
+  persona: HelperPersonaSchema,
+  /** For `persona.prepare`, and a hash that tells the UI whether its prepared clip is still current. */
+  design_prompt: z.string().max(400),
+  design_prompt_hash: z.string().max(64),
+})
+export type VoiceLocalConfigResult = z.infer<typeof VoiceLocalConfigResultSchema>
+
+const SegmentSchema = z.strictObject({
+  kind: z.string().max(40),
+  text: z.string().max(2200),
+  register: z.enum(['neutral', 'persona']),
+})
+
+export const VoiceTurnParamsSchema = z.strictObject({
+  conversation_id: z.string().min(1).max(100),
+  transcript: z.string().trim().min(1).max(2000),
+  persona_context: VoicePersonaContextSchema.default({}),
+})
+
+export const VoiceTurnResultSchema = z.strictObject({ segments: z.array(SegmentSchema).max(20) })
+export type VoiceTurnResult = z.infer<typeof VoiceTurnResultSchema>
+
+/** Drops a conversation's in-memory history. */
+export const VoiceCloseParamsSchema = z.strictObject({ conversation_id: z.string().min(1).max(100) })
+export const VoiceCloseResultSchema = z.strictObject({ closed: z.boolean() })

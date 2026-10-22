@@ -57,3 +57,36 @@ export function sessionDelivery(
   ].join('\n')
   return { voice: resolveVoice(persona, options), instructions, speed: Math.round(speed * 100) / 100 }
 }
+
+export const LOCAL_STRATEGIES = ['designed', 'instruct', 'kokoro', 'native'] as const
+export type LocalStrategy = (typeof LOCAL_STRATEGIES)[number]
+
+/** What the local speech engine needs for a persona's own lines. Neutral segments never use it. */
+export interface LocalDelivery {
+  strategy: LocalStrategy
+  design_prompt: string
+  kokoro_voice: string
+  /** Style instruction for the live `instruct` strategy. */
+  instruct: string
+  speed: number
+}
+
+export interface LocalDeliveryOptions {
+  strategy?: LocalStrategy
+}
+
+export function localDelivery(
+  persona: Persona,
+  sliders: Sliders = {},
+  options: LocalDeliveryOptions = {},
+): LocalDelivery {
+  const slider = Math.min(1.5, Math.max(0.5, sliders.speed ?? 1))
+  const speed = Math.min(SPEED_MAX, Math.max(SPEED_MIN, PACE_BASE[persona.pace] * slider))
+  return {
+    strategy: options.strategy ?? 'designed',
+    design_prompt: persona.local_voice.design_prompt,
+    kokoro_voice: persona.local_voice.kokoro_voice,
+    instruct: persona.style_instructions,
+    speed: Math.round(speed * 100) / 100,
+  }
+}

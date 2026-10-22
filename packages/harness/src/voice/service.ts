@@ -22,6 +22,7 @@ import {
   type VoiceToolCallParams,
   type VoiceToolCallResult,
 } from '../ipc/index.js'
+import { createLocalVoice } from './local.js'
 import { narrate } from './narration.js'
 import { buildInstructions, buildSessionConfig, cleanGlossary, resolveDelivery } from './session.js'
 
@@ -224,11 +225,23 @@ export function createVoiceService(options: VoiceServiceOptions) {
     })
   }
 
+  const local = createLocalVoice({
+    gateway,
+    catalog,
+    glossary: () => options.glossary?.() ?? [],
+    openTaskIds,
+    // Only delegate, status and cancel reach this; the local loop refuses every other name first.
+    toolCall,
+  })
+
   const handlers: IpcHandlers = {
     'voice.session': (params) => session(params),
     'voice.tool_call': (params) => toolCall(params),
+    'voice.local_config': async (params) => local.localConfig(params),
+    'voice.turn': (params) => local.turn(params),
+    'voice.close': (params) => local.close(params.conversation_id),
   }
-  return { handlers, handleEvent, toolCall, session }
+  return { handlers, handleEvent, toolCall, session, local }
 }
 
 export type VoiceService = ReturnType<typeof createVoiceService>

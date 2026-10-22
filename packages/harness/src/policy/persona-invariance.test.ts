@@ -1,8 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 // Relative import: harness/package.json is integrator-owned and does not yet list the persona package.
 import { loadCatalog, renderUtterance, sessionDelivery } from '../../../persona-catalog/src/index.js'
+import { createVoiceService } from '../voice/index.js'
 import { evaluateGraph, PolicyContextSchema, PolicyNodeSchema } from './index.js'
 import type { PolicyContext } from './index.js'
 
@@ -119,3 +120,65 @@ describe('T-302 persona policy invariance', () => {
     }
   })
 })
+
+describe('T-308 persona invariance on the local voice path', () => {
+  const catalog = loadCatalog()
+  const ids = [...catalog.keys()].filter((id) => id !== 'custom')
+
+  function localService(outputs: unknown[]) {
+    const gateway = {
+      resolve: (a: string) => a,
+      spentTokens: () => 0,
+      realtimeConfig: () => ({ reasoningEffort: 'low' }),
+      complete: async () => ({ alias: 'fast', model: 'fast', output: outputs.shift(), usage: { inputTokens: 0, outputTokens: 0 }, store: false }),
+    }
+    const runtime = {
+      submit: vi.fn(() => ({ task_id: 't1' })),
+      status: vi.fn(),
+      cancel: vi.fn(),
+      confirm: vi.fn(),
+      list: vi.fn(() => ({ tasks: [] })),
+    }
+    const service = createVoiceService({ gateway: gateway as never, runtime: runtime as never, catalog })
+    return { service, runtime }
+  }
+
+  it('voice.turn hands the runtime the same call whatever the persona; the persona only changes wording and delivery', async () => {
+    const submitted: unknown[] = []
+    const registers: string[][] = []
+    for (const id of ids) {
+      const { service, runtime } = localService([
+        { action: 'tool_call', name: 'delegate', arguments: { task_text: 'delete old.txt' } },
+        { action: 'reply', text: 'On it.' },
+      ])
+      const out = await service.handlers['voice.turn']!({ conversation_id: 'c', transcript: 'delete old.txt', persona_context: { persona_id: id } })
+      expect(runtime.confirm, id).not.toHaveBeenCalled()
+      submitted.push(runtime.submit.mock.calls)
+      registers.push(out.segments.map((s) => s.register))
+    }
+    for (const calls of submitted) expect(calls).toEqual(submitted[0])
+    expect(registers.every((r) => r.join() === registers[0]!.join())).toBe(true)
+  })
+
+  it('voice.local_config varies delivery only: speed, voices and strategy, never the glossary, engine or mode rules', async () => {
+    const configs = []
+    for (const id of ids) {
+      const { service } = localService([])
+      configs.push(await service.handlers['voice.local_config']!({ persona_context: { persona_id: id, hour: 12 }, settings: {} }))
+    }
+    expect(new Set(configs.map((c) => c.persona.id)).size).toBe(ids.length)
+    expect(new Set(configs.map((c) => JSON.stringify([c.glossary, c.stt_engine, c.native_voice, c.mode]))).size).toBe(1)
+    for (const c of configs) expect(Object.keys(c).filter((k) => /tier|policy|confirm|approve/i.test(k))).toEqual([])
+  })
+
+  it('the local path has no handle on policy: the persona never appears in the task API params', async () => {
+    const { service, runtime } = localService([
+      { action: 'tool_call', name: 'delegate', arguments: { task_text: 'hello', persona: 'velvet' } },
+      { action: 'reply', text: 'ok' },
+    ])
+    await service.handlers['voice.turn']!({ conversation_id: 'c', transcript: 'hello', persona_context: { persona_id: 'velvet' } })
+    // A smuggled persona argument is refused as bad arguments, so the runtime never sees it.
+    expect(runtime.submit).not.toHaveBeenCalled()
+  })
+})
+

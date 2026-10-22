@@ -1,4 +1,4 @@
-import type { NarrationPayload } from '../voice/types'
+import type { HelperMessage, NarrationPayload } from '../voice/types'
 import type { IpcBridge, IpcMethodName, PttPhase, TaskEvent } from '../ipc/bridge'
 
 export interface RecordedCall {
@@ -13,6 +13,8 @@ export function createFakeBridge(results: Partial<Record<IpcMethodName, (params:
   const pttHandlers = new Set<(phase: PttPhase) => void>()
   const narrationHandlers = new Set<(payload: NarrationPayload) => void>()
   const barHandlers = new Set<() => void>()
+  const ioHandlers = new Set<(message: HelperMessage) => void>()
+  const ioSent: Array<Record<string, unknown>> = []
   const bridge: IpcBridge = {
     async call(method, params) {
       calls.push({ method, params })
@@ -32,6 +34,13 @@ export function createFakeBridge(results: Partial<Record<IpcMethodName, (params:
       narrationHandlers.add(handler)
       return () => void narrationHandlers.delete(handler)
     },
+    async voiceIoSend(command) {
+      ioSent.push(command)
+    },
+    async onVoiceIo(handler) {
+      ioHandlers.add(handler)
+      return () => void ioHandlers.delete(handler)
+    },
     async onCommandBar(handler) {
       barHandlers.add(handler)
       return () => void barHandlers.delete(handler)
@@ -43,7 +52,9 @@ export function createFakeBridge(results: Partial<Record<IpcMethodName, (params:
     emit: (event: TaskEvent) => eventHandlers.forEach((h) => h(event)),
     press: (phase: PttPhase) => pttHandlers.forEach((h) => h(phase)),
     narrate: (payload: NarrationPayload) => narrationHandlers.forEach((h) => h(payload)),
+    ioSent,
+    helperSays: (message: HelperMessage) => ioHandlers.forEach((h) => h(message)),
     showBar: () => barHandlers.forEach((h) => h()),
-    listenerCount: () => eventHandlers.size + pttHandlers.size + barHandlers.size + narrationHandlers.size,
+    listenerCount: () => eventHandlers.size + pttHandlers.size + barHandlers.size + narrationHandlers.size + ioHandlers.size,
   }
 }

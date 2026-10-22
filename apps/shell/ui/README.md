@@ -33,3 +33,7 @@ Without `?mock=1` the page expects the Tauri host (it calls `invoke`). shadcn pi
 ## Voice (T-301)
 
 `src/voice` holds the WebRTC client, the orb and `VoicePanel`. `src/host/VoiceHost.tsx` builds the real panel (IPC through the bridge) and `App` passes it to `Shell`'s `voice` prop. The host push-to-talk event drives `pressTalk()`/`releaseTalk()`, and `voice.narration` stream events go to `handleNarration()`.
+
+## Local voice (T-308)
+
+`src/voice/localClient.ts` is `createLocalVoiceClient`, the same surface as `createVoiceClient`; `VoicePanel` picks it by `voice.mode` (`local` or `realtime`, from Voice settings, kept in `localStorage` with a try/catch fallback). Press sends `stop`, reads `voice.local_config`, then `listen.start`; release sends `listen.stop`. On `listen.final`: a stop phrase cancels; a pending voice approval relays `voice.tool_call {tool:'approve'}` and speaks the reply neutrally; anything else goes to `voice.turn` and the returned segments are spoken. Narration is spoken directly, with no model call. `helperLink.ts` frames the helper's lines (`event` names, replies carry no `event`), `localSettings.ts` holds settings, models, prepare and audition, and `VoiceSettings.tsx` is the panel (mode, engine, persona voice, system voice with quality and a Premium/Enhanced hint, model sizes with an explicit Install, Prepare voices, Audition). The bridge gained `voiceIoSend` (Tauri command `voice_io_send`) and `onVoiceIo` (event `voice-io`).

@@ -5,7 +5,17 @@
   "style_instructions": "Speak with warm hospitality and formal courtesy.",
   "pace": "medium",
   "energy": "medium",
-  "text_style": { "tone": "courteous and formal", "brevity": "normal", "emoji": "none" },
-  "contexts": ["meeting"],
-  "neutral_for_confirmations": true
+  "text_style": {
+    "tone": "courteous and formal",
+    "brevity": "normal",
+    "emoji": "none"
+  },
+  "contexts": [
+    "meeting"
+  ],
+  "neutral_for_confirmations": true,
+  "local_voice": {
+    "design_prompt": "A synthetic adult female voice: warm, courteous and formal, medium pitch, polished hospitality, measured pace.",
+    "kokoro_voice": "bf_emma"
+  }
 }

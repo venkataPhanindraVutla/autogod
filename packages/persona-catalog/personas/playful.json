@@ -5,7 +5,17 @@
   "style_instructions": "Speak with quick, teasing, dry humour; keep it light and short.",
   "pace": "medium",
   "energy": "medium",
-  "text_style": { "tone": "teasing and dry", "brevity": "brief", "emoji": "rare" },
-  "contexts": ["casual"],
-  "neutral_for_confirmations": true
+  "text_style": {
+    "tone": "teasing and dry",
+    "brevity": "brief",
+    "emoji": "rare"
+  },
+  "contexts": [
+    "casual"
+  ],
+  "neutral_for_confirmations": true,
+  "local_voice": {
+    "design_prompt": "A synthetic adult female voice: quick, light and dry-humoured, medium pitch, teasing but brief, lively rhythm.",
+    "kokoro_voice": "af_nova"
+  }
 }
