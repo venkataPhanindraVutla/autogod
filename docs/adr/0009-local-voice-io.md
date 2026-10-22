@@ -71,6 +71,12 @@ The Settings audition plays the same three lines in each persona per engine. The
 ## Appendix A — helper `--voice` protocol (JSON lines over stdio; integrator-owned)
 All messages carry `id` (the caller's request id; events about a request echo it). Audio never crosses this protocol; only the helper touches devices.
 
+Framing:
+- A command line is `{"id", "cmd", ...fields}`.
+- A direct reply is `{"id", "ok": true|false, ...fields}`, with no `event` key; failures add `code` and `message`.
+- An event line is `{"id"?, "event": "<name>", ...fields}`. `id` echoes the request it belongs to and is absent for unsolicited events such as `speech.detected`.
+- The shell adds one synthetic event of its own, `{"event":"helper.exited"}`.
+
 **Commands (shell → helper)**
 | `cmd` | Fields | Reply / events |
 |---|---|---|
