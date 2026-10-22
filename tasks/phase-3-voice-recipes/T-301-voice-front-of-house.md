@@ -24,5 +24,6 @@ Speak to Omnis: push-to-talk opens a Realtime session over WebRTC from the UI; t
 - [ ] Session config contains only the three tools, persona delivery and the glossary; the client secret is short-lived and the API key never appears in IPC payloads (tests).
 - [ ] Cancel stops speech and the task (test).
 - [ ] A voice attempt to approve tier 3 is rejected; tier 2 without the read-back is rejected (tests through IPC).
-- [ ] Persona switch reconfigures delivery only (session.update payload test) and changes no policy outcome.
+- [ ] Persona switch reconfigures delivery only and changes no policy outcome. Instructions and speed change live through `session.update`; a different base voice cannot be changed once the session has produced audio, so a voice change closes the session and mints a new one at the next turn boundary, carrying the open task ids (tests for both paths).
+- [ ] Model is the `voice` alias (configured as `gpt-realtime-2.1`, reasoning effort low); no model name appears in code.
 - [ ] Lint, typecheck, full suite pass; README lists the manual live check with a real key.
