@@ -1,0 +1,23 @@
+[package]
+name = "omnis-helper-linux"
+description = "omnis-native-helper for Linux: system methods over D-Bus and CLI tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "omnis-native-helper"
+path = "src/main.rs"
+
+[dependencies]
+omnis-helper-proto = { path = "../omnis-helper-proto" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+zbus = "5"
+secret-service = { version = "5", features = ["rt-async-io-crypto-rust"] }
+nix = { version = "0.30", default-features = false, features = ["term", "process", "signal", "fs", "user", "poll"] }
+
+[dev-dependencies]
+tempfile = "3"
