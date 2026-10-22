@@ -1,3 +1,4 @@
+import type { NarrationPayload } from '../voice/types'
 import type { IpcMethodName, IpcParams, IpcResult, TaskEvent } from '@omnis/harness/ipc'
 
 export type { IpcMethodName, IpcParams, IpcResult, TaskEvent }
@@ -14,6 +15,8 @@ export interface IpcBridge {
   onTaskEvent(handler: (event: TaskEvent) => void): Promise<() => void>
   /** Push-to-talk shortcut, forwarded by the host as press and release. T-301 consumes it. */
   onPushToTalk(handler: (phase: PttPhase) => void): Promise<() => void>
+  /** `voice.narration` stream events (T-301 speaks them). */
+  onVoiceNarration(handler: (payload: NarrationPayload) => void): Promise<() => void>
   /** The command-bar shortcut showed the window: focus the input. */
   onCommandBar(handler: () => void): Promise<() => void>
 }

@@ -8,7 +8,15 @@
     "task.cancel",
     "task.save_recipe",
     "task.status",
-    "task.list"
+    "task.list",
+    "voice.session",
+    "voice.tool_call",
+    "trigger.create",
+    "trigger.enable",
+    "trigger.disable",
+    "trigger.delete",
+    "trigger.list",
+    "trigger.cancel_fire"
   ],
-  "extra": ["voice.session", "voice.tool_call"]
+  "extra": []
 }

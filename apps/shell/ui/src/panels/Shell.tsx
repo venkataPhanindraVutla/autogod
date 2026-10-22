@@ -10,14 +10,14 @@ export function Shell({
   theme,
   onThemeChange,
   actions,
-  voiceSlot,
+  voice,
 }: {
   view: ShellView
   theme: 'light' | 'dark'
   onThemeChange?: (theme: 'light' | 'dark') => void
   actions?: ShellActions
-  /** T-301's panel. Always rendered inside `#voice-mount`, which exists even when the slot is empty. */
-  voiceSlot?: ReactNode
+  /** T-301 mount point: `<VoicePanel options={...} />` from `../voice`. */
+  voice?: ReactNode
 }) {
   return (
     <div data-theme={theme} className={theme === 'dark' ? 'dark' : 'light'}>
@@ -42,9 +42,7 @@ export function Shell({
             </p>
           ) : null}
           <CommandBar view={view.command} actions={actions} />
-          <div id="voice-mount" data-slot="voice-mount">
-            {voiceSlot}
-          </div>
+          {voice}
           <Timeline steps={view.timeline} />
           {view.confirm ? <ConfirmSheet view={view.confirm} actions={actions} /> : null}
           {view.takeover ? <TakeoverPanel view={view.takeover} actions={actions} /> : null}

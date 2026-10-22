@@ -61,6 +61,7 @@ export interface TaintSnapshot {
   label: string
   grams: string[]
   entities: string[]
+  leaves?: string[]
 }
 
 export interface TaintTrackerOptions {
@@ -218,6 +219,7 @@ export function createTaintTracker(options: TaintTrackerOptions = {}): TaintTrac
                 label: record.label,
                 grams: [...record.print.grams],
                 entities: [...record.print.entities],
+                leaves: [...record.print.leaves],
               },
             ]
           : [],
@@ -232,7 +234,7 @@ export function createTaintTracker(options: TaintTrackerOptions = {}): TaintTrac
           source: item.source,
           label: item.label,
           text: '',
-          print: { grams: new Set(item.grams), entities: new Set(item.entities) },
+          print: { grams: new Set(item.grams), entities: new Set(item.entities), leaves: new Set(item.leaves ?? []) },
         })
       }
     },

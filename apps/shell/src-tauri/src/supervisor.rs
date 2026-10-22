@@ -83,9 +83,6 @@ pub struct SupervisorConfig {
     pub lock: PathBuf,
     pub backoff: BackoffPolicy,
     pub poll: Duration,
-    /// Pause between SIGUSR2 to the daemon and SIGUSR1 to the watchdog, so the daemon can mark tasks aborted
-    /// before the watchdog kills its group.
-    pub kill_grace: Duration,
 }
 
 struct Shared {
@@ -96,7 +93,6 @@ struct Shared {
 
 pub struct Supervisor {
     shared: Arc<Shared>,
-    kill_grace: Duration,
     handle: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -137,24 +133,22 @@ impl Supervisor {
             daemon_pid: AtomicI32::new(0),
             watchdog_pid: AtomicI32::new(0),
         });
-        let kill_grace = config.kill_grace;
         let worker = shared.clone();
         let handle = thread::spawn(move || run(config, worker));
         Self {
             shared,
-            kill_grace,
             handle: Mutex::new(Some(handle)),
         }
     }
 
-    /// SIGUSR2 to `omnisd` (aborts every running node), then SIGUSR1 to the watchdog (kills the group and
-    /// releases the lock). The watchdog's own hotkey stays independent of this path.
+    /// Safety path, no delay: SIGUSR1 to the watchdog (kills the group, releases the lock) and SIGUSR2 to
+    /// `omnisd` (aborts every running node) go out back to back, watchdog first. Task bookkeeping may
+    /// finish afterwards or not at all; the kill must not wait for it. The watchdog's own hotkey stays independent.
     pub fn kill_switch(&self) -> KillSwitchReport {
         let daemon = self.shared.daemon_pid.load(Ordering::SeqCst);
         let watchdog = self.shared.watchdog_pid.load(Ordering::SeqCst);
-        let daemon_signalled = signal(daemon, libc::SIGUSR2);
-        thread::sleep(self.kill_grace);
         let watchdog_signalled = signal(watchdog, libc::SIGUSR1);
+        let daemon_signalled = signal(daemon, libc::SIGUSR2);
         KillSwitchReport {
             daemon_signalled,
             watchdog_signalled,
@@ -302,7 +296,6 @@ mod tests {
                 stable_after: Duration::from_secs(60),
             },
             poll: Duration::from_millis(25),
-            kill_grace: Duration::from_millis(100),
         }
     }
 
@@ -359,7 +352,7 @@ mod tests {
     }
 
     #[test]
-    fn kill_switch_signals_the_daemon_then_the_watchdog_and_quit_stops_both() {
+    fn kill_switch_signals_both_at_once_and_quit_stops_both() {
         let dir = temp("kill");
         let daemon = script(&dir, "fake-omnisd", "trap 'echo usr2 >> \"$D/daemon.log\"' USR2\necho $$ > \"$D/daemon.pid\"\nwhile :; do sleep 0.05; done");
         let watchdog = script(&dir, "fake-watchdog", "trap 'echo \"usr1 $*\" >> \"$D/watchdog.log\"' USR1\necho ready > \"$D/watchdog.ready\"\nwhile :; do sleep 0.05; done");
@@ -375,7 +368,12 @@ mod tests {
         let (daemon_pid, watchdog_pid) = supervisor.pids();
         assert_eq!(unsafe { libc::getpgid(daemon_pid) }, daemon_pid);
 
+        let sent_at = Instant::now();
         let report = supervisor.kill_switch();
+        assert!(
+            sent_at.elapsed() < Duration::from_millis(50),
+            "no grace delay on the kill path"
+        );
         assert_eq!(
             report,
             KillSwitchReport {

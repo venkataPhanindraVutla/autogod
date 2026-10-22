@@ -18,7 +18,9 @@
     "./agents": "./src/agents/index.ts",
     "./extract": "./src/extract/index.ts",
     "./recipes": "./src/recipes/index.ts",
-    "./runtime": "./src/runtime/index.ts"
+    "./runtime": "./src/runtime/index.ts",
+    "./scheduler": "./src/scheduler/index.ts",
+    "./voice": "./src/voice/index.ts"
   },
   "dependencies": {
     "@omnis/capability-spec": "workspace:*",

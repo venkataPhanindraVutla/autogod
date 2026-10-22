@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest'
 import { IPC_METHODS } from '@omnis/harness/ipc'
 
 const file = path.resolve(import.meta.dirname, '../../src-tauri/allowed-methods.json')
-const EXTRA = ['voice.session', 'voice.tool_call']
+// T-301 moved the voice methods into IPC_METHODS, so nothing is added by hand any more.
+const EXTRA: string[] = []
 const derived = { ipc_methods: Object.keys(IPC_METHODS), extra: EXTRA }
 
 describe('T-305 Rust allowlist source', () => {

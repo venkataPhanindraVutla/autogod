@@ -179,3 +179,13 @@ describe('T-004 ModelGateway', () => {
     expect(fake.seen).toHaveLength(0)
   })
 })
+
+describe('T-301 realtime client secret minting', () => {
+  it('refuses with E_UNSUPPORTED when the transport cannot mint', async () => {
+    const gateway = createModelGateway({
+      config: loadGatewayConfig({ aliases: { fast: 'a', reason: 'b', computer: 'c', voice: 'd', embed: 'e', transcribe: 'f' }, budget: { maxTotalTokens: 10 } }),
+      transport: { complete: async () => ({ output: null, usage: { inputTokens: 0, outputTokens: 0 } }) },
+    })
+    await expect(gateway.mintRealtimeSecret({ type: 'realtime' })).rejects.toMatchObject({ code: 'E_UNSUPPORTED' })
+  })
+})

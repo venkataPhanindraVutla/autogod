@@ -1,3 +1,4 @@
+import type { NarrationPayload } from '../voice/types'
 import type { IpcBridge, IpcMethodName, PttPhase, TaskEvent } from '../ipc/bridge'
 
 export interface RecordedCall {
@@ -10,6 +11,7 @@ export function createFakeBridge(results: Partial<Record<IpcMethodName, (params:
   const calls: RecordedCall[] = []
   const eventHandlers = new Set<(event: TaskEvent) => void>()
   const pttHandlers = new Set<(phase: PttPhase) => void>()
+  const narrationHandlers = new Set<(payload: NarrationPayload) => void>()
   const barHandlers = new Set<() => void>()
   const bridge: IpcBridge = {
     async call(method, params) {
@@ -26,6 +28,10 @@ export function createFakeBridge(results: Partial<Record<IpcMethodName, (params:
       pttHandlers.add(handler)
       return () => void pttHandlers.delete(handler)
     },
+    async onVoiceNarration(handler) {
+      narrationHandlers.add(handler)
+      return () => void narrationHandlers.delete(handler)
+    },
     async onCommandBar(handler) {
       barHandlers.add(handler)
       return () => void barHandlers.delete(handler)
@@ -36,7 +42,8 @@ export function createFakeBridge(results: Partial<Record<IpcMethodName, (params:
     calls,
     emit: (event: TaskEvent) => eventHandlers.forEach((h) => h(event)),
     press: (phase: PttPhase) => pttHandlers.forEach((h) => h(phase)),
+    narrate: (payload: NarrationPayload) => narrationHandlers.forEach((h) => h(payload)),
     showBar: () => barHandlers.forEach((h) => h()),
-    listenerCount: () => eventHandlers.size + pttHandlers.size + barHandlers.size,
+    listenerCount: () => eventHandlers.size + pttHandlers.size + barHandlers.size + narrationHandlers.size,
   }
 }

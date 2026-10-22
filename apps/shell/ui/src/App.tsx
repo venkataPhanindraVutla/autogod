@@ -3,7 +3,7 @@ import { BridgeContext, useCommandBarShown } from './host/BridgeContext'
 import type { IpcBridge } from './ipc/bridge'
 import { createShellController } from './ipc/controller'
 import { Shell } from './panels/Shell'
-import { VoiceSlot } from './voiceSlot'
+import { VoiceHost } from './host/VoiceHost'
 
 function FocusOnShow() {
   useCommandBarShown(() => document.querySelector<HTMLInputElement>('input[name="command"]')?.focus())
@@ -22,7 +22,7 @@ export function App({ bridge }: { bridge: IpcBridge }) {
   return (
     <BridgeContext.Provider value={bridge}>
       <FocusOnShow />
-      <Shell view={view} theme={theme} onThemeChange={setTheme} actions={controller.actions} voiceSlot={<VoiceSlot />} />
+      <Shell view={view} theme={theme} onThemeChange={setTheme} actions={controller.actions} voice={<VoiceHost bridge={bridge} />} />
     </BridgeContext.Provider>
   )
 }

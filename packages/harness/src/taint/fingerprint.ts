@@ -23,6 +23,8 @@ export const MIN_FRAGMENT = 8
 export interface Fingerprint {
   grams: Set<string>
   entities: Set<string>
+  /** Digests of whole untrusted leaf strings (one per line), matched exactly. */
+  leaves: Set<string>
 }
 
 const ZERO_WIDTH = /[​-‏⁠﻿­]/g
@@ -33,6 +35,9 @@ const NUMBER = /(?<![\w.])\d[\d,]*(?:\.\d+)?(?![\w])/g
 /** A token with a glob or shell metacharacter, such as `*.md`: short, but it widens what an action touches. */
 const SHELL_TOKEN = /[^\s]*[*?~$|&;<>{}\[\]\\`][^\s]*/g
 const PATH = /(?:~|\.{1,2})?\/[^\s"'<>|;,()]{2,}/g
+
+/** Shortest whole-leaf exact match that counts. Real buttons are short words ("Post", "Buy"). */
+export const MIN_LEAF = 3
 
 export function normalize(text: string): string {
   return text.normalize('NFKC').replace(ZERO_WIDTH, '').toLowerCase().replace(/\s+/g, ' ').trim()
@@ -73,11 +78,23 @@ export function fingerprintOf(text: string): Fingerprint {
     grams.add(digest(normalized.slice(index, index + MIN_FRAGMENT)))
   }
   const entities = new Set(entityList(normalized).map(digest))
-  return { grams, entities }
+  const leaves = new Set<string>()
+  for (const line of text.split('\n')) {
+    const leaf = normalize(line)
+    if (leaf.length >= MIN_LEAF) leaves.add(digest(leaf))
+  }
+  return { grams, entities, leaves }
+}
+
+/** A whole argument value equal to a whole untrusted leaf, whatever its length (floor MIN_LEAF). */
+export function matchesLeaf(record: Fingerprint, value: string): boolean {
+  const normalized = normalize(value)
+  return normalized.length >= MIN_LEAF && record.leaves.has(digest(normalized))
 }
 
 export function sharesFragment(record: Fingerprint, value: string): boolean {
   const normalized = normalize(value)
+  if (matchesLeaf(record, value)) return true
   for (const entity of entityList(normalized)) {
     if (record.entities.has(digest(entity))) return true
   }

@@ -94,9 +94,9 @@ Filled in as tasks merge (each task updates its rows; see `tasks/README.md`). Gr
 | UC-UTL-004 | Notifications and Focus | util.notify.send | T0 | B | T-130 | uc-utl-004 | Done |
 | UC-SAF-001 | Destructive confirmation | policy.confirm | — | — | T-005 | — | Planned (policy engine landed; golden task still open) |
 | UC-SAF-002 | Ledger and kill switch | ledger, watchdog | — | — | T-006, T-012 | — | Planned (watchdog T-012 and ledger T-006 landed; golden task still open) |
-| UC-CMP-001 | Meeting prep | recipe | composite | — | T-304, T-306 | — | Planned |
+| UC-CMP-001 | Meeting prep | util.calendar.run, files.search.query, comms.message.search, docs.docx.create, native.app.launch_quit, comms.meeting.join | T0, T1, T4 | — | T-304, T-306 | uc-cmp-001 | Built (golden task aligned; recipe in T-304) |
 | UC-CMP-002 | Expense audit | recipe | composite | — | T-232 | uc-cmp-002 | Planned (golden task written; comms.message.draft pending in T-211) |
-| UC-CMP-003 | Media packaging | recipe | composite | — | T-306 | — | Planned |
+| UC-CMP-003 | Media packaging | files.search.query, files.convert.av, media.image.edit, browser.page.navigate, browser.page.snapshot, browser.page.upload | T0, T3 | — | T-306 | uc-cmp-003 | Built (ends at a draft; no trim or audio swap in files.convert.av) |
 | UC-CMP-004 | Feature to PR | recipe | composite | — | T-232 | uc-cmp-004 | Planned (golden task written; dev.git.pr_create pending) |
 | UC-CMP-005 | Incident recovery | recipe | composite | — | T-125, T-124 | — | Planned |
 

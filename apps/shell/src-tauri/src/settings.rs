@@ -38,6 +38,8 @@ impl Settings {
         vec![
             ("OMNIS_DATA_DIR".into(), data_dir.display().to_string()),
             ("OMNIS_SOCKET".into(), socket.display().to_string()),
+            // The host starts the watchdog itself; omnisd must not start a second one.
+            ("OMNIS_WATCHDOG_EXTERNAL".into(), "1".into()),
             ("OMNIS_ROOTS".into(), self.roots.join(":")),
             ("OMNIS_ORG_DOMAINS".into(), self.org_domains.join(",")),
             (
@@ -91,6 +93,7 @@ mod tests {
         assert_eq!(get("OMNIS_TIER2_MODE"), Some("ask"));
         assert_eq!(get("OMNIS_DATA_DIR"), Some("/d"));
         assert_eq!(get("OMNIS_SOCKET"), Some("/s.sock"));
+        assert_eq!(get("OMNIS_WATCHDOG_EXTERNAL"), Some("1"));
         assert_eq!(
             Settings::default()
                 .daemon_env(Path::new("/d"), Path::new("/s"))

@@ -1,0 +1,208 @@
+{
+  "id": "uc-cmp-001",
+  "uc": "UC-CMP-001",
+  "phrasings": [
+    "Get me ready for my next meeting: pull the calendar event, find related files and emails, build a prep doc, open my notes, and join when it starts",
+    "Prep for the Q3 planning call: gather what I have on it, put it in one document, open Notes, and join at start time",
+    "Ten minutes before my next meeting, collect the files and mail about it into a brief, open Notes, then join the call when it begins",
+    "Meeting prep for Q3 planning, and join the link at the start time once I have armed it for this meeting"
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "calendar",
+        "capability": {
+          "id": "util.calendar.run",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "util.calendar.run:declared",
+          "tier_escalation": [
+            {
+              "trigger": "external_recipient",
+              "raise_to": 2
+            }
+          ]
+        },
+        "args": {
+          "action": "query",
+          "store": "event",
+          "start": "2026-11-02T09:50:00Z",
+          "end": "2026-11-02T11:00:00Z"
+        },
+        "depends_on": [],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "event_found",
+          "equals": true
+        }
+      },
+      {
+        "id": "files",
+        "capability": {
+          "id": "files.search.query",
+          "tier": 0,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": false,
+          "idempotency_key": "files.search.query:declared",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "path": "/tmp/work/Documents",
+          "roots": [
+            "/tmp/work"
+          ],
+          "name": "Q3 planning"
+        },
+        "depends_on": [
+          "calendar"
+        ],
+        "risk_tier": 0,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "searched",
+          "equals": true
+        }
+      },
+      {
+        "id": "mail",
+        "capability": {
+          "id": "comms.message.search",
+          "tier": 0,
+          "rungs": [
+            "T1"
+          ],
+          "dry_run": false,
+          "idempotency_key": "comms.message.search:read-only",
+          "tier_escalation": []
+        },
+        "args": {
+          "connector": "gmail",
+          "account": "work",
+          "query": "Q3 planning",
+          "limit": 10
+        },
+        "depends_on": [
+          "calendar"
+        ],
+        "risk_tier": 0,
+        "rung_preference": "T1",
+        "postcondition": {
+          "field": "searched",
+          "equals": true
+        }
+      },
+      {
+        "id": "brief",
+        "capability": {
+          "id": "docs.docx.create",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "docs.docx.create:declared",
+          "tier_escalation": [
+            {
+              "trigger": "path_outside_root",
+              "raise_to": 3
+            }
+          ]
+        },
+        "args": {
+          "roots": [
+            "/tmp/work"
+          ],
+          "path": "/tmp/work/briefs/q3-planning-brief.docx",
+          "blocks": [
+            {
+              "type": "heading",
+              "level": 1,
+              "text": "Q3 planning: prep brief"
+            }
+          ]
+        },
+        "depends_on": [
+          "files",
+          "mail"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "created",
+          "equals": true
+        },
+        "rollback": "set the new brief aside with the undo handle"
+      },
+      {
+        "id": "notes",
+        "capability": {
+          "id": "native.app.launch_quit",
+          "tier": 1,
+          "rungs": [
+            "T0"
+          ],
+          "dry_run": true,
+          "idempotency_key": "native.app.launch_quit",
+          "tier_escalation": []
+        },
+        "args": {
+          "action": "launch",
+          "app": "Notes"
+        },
+        "depends_on": [
+          "brief"
+        ],
+        "risk_tier": 1,
+        "rung_preference": "T0",
+        "postcondition": {
+          "field": "running",
+          "equals": true
+        },
+        "rollback": "quit Notes if Omnis launched it"
+      },
+      {
+        "id": "join",
+        "capability": {
+          "id": "comms.meeting.join",
+          "tier": 2,
+          "rungs": [
+            "T0",
+            "T4"
+          ],
+          "dry_run": true,
+          "idempotency_key": "comms.meeting.join:caller-key",
+          "tier_escalation": []
+        },
+        "args": {
+          "url": "https://zoom.us/j/123456789"
+        },
+        "depends_on": [
+          "brief",
+          "notes"
+        ],
+        "risk_tier": 2,
+        "rung_preference": "T0",
+        "precondition": {
+          "field": "meeting_armed",
+          "equals": true
+        },
+        "postcondition": {
+          "field": "in_call",
+          "equals": true
+        },
+        "rollback": "leave the call with comms.meeting.leave"
+      }
+    ]
+  }
+}

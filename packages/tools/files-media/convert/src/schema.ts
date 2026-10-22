@@ -54,6 +54,33 @@ export const VIDEO_CODECS = ['libx264', 'libx265', 'libvpx-vp9', 'h264_videotool
 export const AUDIO_CODECS = ['aac', 'libmp3lame', 'pcm_s16le', 'libopus'] as const
 export const CONTAINERS = ['mp4', 'mov', 'avi', 'mkv', 'webm', 'mp3', 'wav', 'aac'] as const
 
+const seconds = z.number().min(0).max(86_400)
+
+export const TrimSchema = z
+  .strictObject({
+    start_s: seconds,
+    duration_s: seconds.positive().optional(),
+    end_s: seconds.positive().optional(),
+  })
+  .refine((trim) => (trim.duration_s === undefined) !== (trim.end_s === undefined), 'set exactly one of duration_s or end_s')
+  .refine((trim) => trim.end_s === undefined || trim.end_s > trim.start_s, 'end_s must be after start_s')
+
+export const AudioSchema = z.union([
+  z.strictObject({ replace_with: localPath }),
+  z.strictObject({ mix_with: localPath, gain_db: z.number().min(-60).max(20) }),
+])
+
+export const FadeSchema = z
+  .strictObject({ in_s: z.number().positive().max(60).optional(), out_s: z.number().positive().max(60).optional() })
+  .refine((fade) => fade.in_s !== undefined || fade.out_s !== undefined, 'set in_s or out_s')
+
+export type AvTrim = z.infer<typeof TrimSchema>
+export type AvAudio = z.infer<typeof AudioSchema>
+
+export function trimDuration(trim: AvTrim): number {
+  return trim.duration_s ?? (trim.end_s as number) - trim.start_s
+}
+
 export const AvArgsSchema = z
   .strictObject({
     source: localPath,
@@ -69,8 +96,21 @@ export const AvArgsSchema = z
     width: z.number().int().positive().max(16384).optional(),
     height: z.number().int().positive().max(16384).optional(),
     hwaccel: z.enum(['videotoolbox']).optional(),
+    trim: TrimSchema.optional(),
+    audio: AudioSchema.optional(),
+    fade: FadeSchema.optional(),
   })
   .superRefine((args, ctx) => {
+    if (args.mode === 'extract_audio' && (args.trim || args.audio || args.fade)) {
+      ctx.addIssue({ code: 'custom', message: 'trim, audio and fade apply to transcode only', path: ['mode'] })
+    }
+    if (args.fade?.out_s !== undefined) {
+      if (!args.trim) {
+        ctx.addIssue({ code: 'custom', message: 'a fade-out needs trim so the end is known', path: ['fade'] })
+      } else if (args.fade.out_s > trimDuration(args.trim)) {
+        ctx.addIssue({ code: 'custom', message: 'fade out is longer than the clip', path: ['fade'] })
+      }
+    }
     if ((args.width === undefined) !== (args.height === undefined)) {
       ctx.addIssue({ code: 'custom', message: 'width and height are set together', path: ['width'] })
     }

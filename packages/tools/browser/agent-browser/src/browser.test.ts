@@ -134,8 +134,15 @@ describe('T-200 contract', () => {
   })
 
   it('page-driven mutations carry the payment trigger; read-only tools stay at tier 0', () => {
-    for (const tool of [tools.navigate, tools.click, tools.fill, tools.select, tools.upload, tools.download]) {
+    for (const tool of [tools.navigate, tools.select, tools.upload, tools.download]) {
       expect(tool.tier_escalation).toEqual([{ trigger: 'payment_or_purchase', raise_to: 3 }])
+    }
+    // ADR-0008: click and fill also declare publish_or_post.
+    for (const tool of [tools.click, tools.fill]) {
+      expect(tool.tier_escalation).toEqual([
+        { trigger: 'payment_or_purchase', raise_to: 3 },
+        { trigger: 'publish_or_post', raise_to: 3 },
+      ])
     }
     expect(tools.snapshot.tier).toBe(0)
     expect(tools.hover.tier).toBe(0)
@@ -217,6 +224,17 @@ describe('T-200 behaviour', () => {
       live,
     )
     expect(good.ok).toBe(true)
+  })
+
+  it('T-022 a misdeclared Publish label on the live page is E_DENIED and nothing runs', async () => {
+    driver.elements.push({ ref: 'e9', role: 'button', name: 'Publish' })
+    for (const action_label of ['Save draft', 'Preview', undefined]) {
+      const result = await tools.click.run({ ref: 'e9', page_url: PAGE, ...(action_label ? { action_label } : {}) }, live)
+      expect(result.error?.code).toBe('E_DENIED')
+    }
+    expect(driver.calls).toEqual([])
+    const ok = await tools.click.run({ ref: 'e9', page_url: PAGE, action_label: ' publish ', action_purpose: 'publish' }, live)
+    expect(ok.ok).toBe(true)
   })
 
   it('the page URL matches by origin and path, ignoring query and trailing slash', async () => {

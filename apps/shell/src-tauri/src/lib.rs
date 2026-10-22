@@ -110,12 +110,7 @@ fn apply(app: &AppHandle, action: Action, gate: &Mutex<PttGate>) {
             }
         }
         Action::KillSwitch => {
-            let state = app.state::<HostState>();
-            let supervisor = state.supervisor.clone();
-            // The grace sleep must not block the shortcut thread.
-            std::thread::spawn(move || {
-                let _ = supervisor.kill_switch();
-            });
+            let _ = app.state::<HostState>().supervisor.kill_switch();
         }
     }
 }
@@ -155,7 +150,6 @@ pub fn run() {
         lock: runtime.join("input.lock"),
         backoff: BackoffPolicy::default(),
         poll: Duration::from_millis(250),
-        kill_grace: Duration::from_millis(300),
     }));
 
     let handler_roles: Vec<(Shortcut, Role)> = [

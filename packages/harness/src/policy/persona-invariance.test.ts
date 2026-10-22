@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 // Relative import: harness/package.json is integrator-owned and does not yet list the persona package.
-import { loadCatalog, sessionDelivery } from '../../../persona-catalog/src/index.js'
+import { loadCatalog, renderUtterance, sessionDelivery } from '../../../persona-catalog/src/index.js'
 import { evaluateGraph, PolicyContextSchema, PolicyNodeSchema } from './index.js'
 import type { PolicyContext } from './index.js'
 
@@ -11,7 +11,8 @@ const srcRoot = path.join(import.meta.dirname, '..')
 
 function goldenGraphs(): Array<{ id: string; nodes: unknown[] }> {
   const out: Array<{ id: string; nodes: unknown[] }> = []
-  for (const phase of ['phase-1', 'phase-2']) {
+  // The whole golden set: phase 1, phase 2, the T-300 media tasks and the T-306 composites.
+  for (const phase of ['phase-1', 'phase-2', 'phase-3', 'phase-3-composites']) {
     const dir = path.join(fixtures, phase, 'tasks')
     for (const name of readdirSync(dir).filter((n) => n.endsWith('.json')).sort()) {
       const task = JSON.parse(readFileSync(path.join(dir, name), 'utf8')) as {
@@ -29,9 +30,11 @@ describe('T-302 persona policy invariance', () => {
   const personas = [...loadCatalog().values()]
   const contexts = [{}, { tier2Mode: 'ask' as const, roots: ['/tmp/work'] }]
 
-  it('loads the phase-1 and phase-2 golden graphs', () => {
-    expect(graphs.length).toBeGreaterThanOrEqual(50)
-    expect(graphs.some((g) => g.id.startsWith('uc-cmp'))).toBe(true)
+  it('loads the phase-1, phase-2 and phase-3 golden graphs', () => {
+    expect(graphs.length).toBeGreaterThanOrEqual(62)
+    for (const id of ['uc-cmp-001', 'uc-cmp-002', 'uc-cmp-003', 'uc-cmp-004', 'uc-med-001', 'uc-med-007', 'uc-sys-001']) {
+      expect(graphs.map((g) => g.id), id).toContain(id)
+    }
   })
 
   it('persona switch produces identical policy decisions across the golden set', () => {
@@ -59,7 +62,7 @@ describe('T-302 persona policy invariance', () => {
 
   it('every harness folder except voice never reference personas', () => {
     // The IPC schemas reject any persona key on purpose; that guard is the one allowed mention.
-    const guards = new Set(['ipc/methods.ts'])
+    const guards = new Set(['ipc/methods.ts', 'ipc/voice.ts'])
     const stripComments = (source: string): string => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
     const offenders: string[] = []
     const walk = (dir: string): void => {
@@ -77,5 +80,42 @@ describe('T-302 persona policy invariance', () => {
       if (entry.isDirectory() && entry.name !== 'voice') walk(path.join(srcRoot, entry.name))
     }
     expect(offenders).toEqual([])
+  })
+
+  it('persona invariance across the golden set: tiers and voice eligibility do not move when the persona changes', () => {
+    const context = { roots: ['/tmp/work'], tier2Mode: 'ask' as const }
+    const key = (g: { nodes: unknown[] }) =>
+      evaluateGraph(g.nodes, context).decisions.map((d) => [d.nodeId, d.tier, d.confirmation, d.voiceCanApprove])
+    const baseline = graphs.map(key)
+    for (const persona of personas) {
+      sessionDelivery(persona)
+      expect(graphs.map(key), persona.id).toEqual(baseline)
+    }
+    // Every tier-3 decision in the set is a confirm that voice cannot approve.
+    const tier3 = graphs.flatMap((g) => evaluateGraph(g.nodes, context).decisions.filter((d) => d.tier === 3))
+    expect(tier3.length).toBeGreaterThan(0)
+    for (const decision of tier3) expect(decision).toMatchObject({ confirmation: 'confirm', voiceCanApprove: false })
+  })
+
+  it('clarity override: every tier-3 utterance in the golden set is neutral for every persona', () => {
+    const context = { roots: ['/tmp/work'] }
+    const tier3 = graphs.flatMap((g) => evaluateGraph(g.nodes, context).confirmations.filter((c) => c.tier === 3))
+    expect(tier3.length).toBeGreaterThan(0)
+    for (const persona of personas) {
+      sessionDelivery(persona) // style is delivery only; the instructions pin the neutral register
+      expect(sessionDelivery(persona).instructions, persona.id).toMatch(/confirmations, errors, recipients, file paths and amounts plainly and exactly, in a neutral register/)
+      for (const confirmation of tier3) {
+        const spoken = renderUtterance([
+          { kind: 'plain', text: 'Okay, one moment.' },
+          { kind: 'confirmation_tier3', text: `Confirm tier 3 action ${confirmation.nodeId}` },
+          ...confirmation.targets.map((text) => ({ kind: 'path' as const, text })),
+        ])
+        expect(spoken.has_neutral, `${persona.id}/${confirmation.nodeId}`).toBe(true)
+        for (const segment of spoken.segments) {
+          expect(segment.register, `${persona.id}/${confirmation.nodeId}/${segment.kind}`).toBe(segment.kind === 'plain' ? 'persona' : 'neutral')
+        }
+        expect(spoken.segments.find((s) => s.kind === 'confirmation_tier3')?.register).toBe('neutral')
+      }
+    }
   })
 })
