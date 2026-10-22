@@ -12,7 +12,7 @@
  * that wins over it. Without either the daemon starts and model calls fail until `settings.set_api_key`.
  * OMNIS_DATA_DIR (default `dataDir()`, ADR-0010) holds the ledger, the executor checkpoints and the task table.
  * OMNIS_ROOTS (a JSON array of absolute paths), OMNIS_ORG_DOMAINS (comma-separated) and OMNIS_TIER2_MODE (`notify`|`ask`)
- * set the policy context. SIGUSR2 (and the authenticated `daemon.halt` call) is the kill switch: it aborts every unfinished task.
+ * set the policy context. OMNIS_PARENT_PID (the shell's pid) makes the daemon shut down gracefully when that process is gone. SIGUSR2 (and the authenticated `daemon.halt` call) is the kill switch: it aborts every unfinished task.
  */
 import { mkdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -28,6 +28,7 @@ import { createMemoryVectorStore, createToolRetriever } from '../retriever/index
 import { createHelperKeychainBackend, createKeychainAdapter } from '../credentials/index.js'
 import { createApiKeySource } from './api-key.js'
 import { startDaemon } from './daemon.js'
+import { parsePid, watchParent } from './parent-watch.js'
 import { parseRoots } from './roots.js'
 
 async function main(): Promise<void> {
@@ -72,7 +73,10 @@ async function main(): Promise<void> {
     retriever: createToolRetriever({ gateway, store: createMemoryVectorStore() }),
     runtime: { gateway, ledger, checkpoints, tasks, policy: () => policy, recipesDir: path.join(dataDir, 'recipes'), triggers: { dbPath: path.join(dataDir, 'triggers.sqlite') }, voice: {} },
   })
+  let stopping = false
   const shutdown = () => {
+    if (stopping) return
+    stopping = true
     void daemon
       .stop()
       .finally(() => {
@@ -82,6 +86,9 @@ async function main(): Promise<void> {
         process.exit(0)
       })
   }
+  // The shell may die without stopping us (Ctrl+C on `tauri dev`); follow it out. Unset, there is nothing to follow.
+  const parentPid = parsePid(process.env.OMNIS_PARENT_PID)
+  if (parentPid) watchParent({ parentPid, onGone: shutdown })
   // Windows has no SIGUSR2 or SIGHUP: the shell uses the authenticated `daemon.halt` call there.
   if (process.platform !== 'win32') {
     process.on('SIGUSR2', () => {

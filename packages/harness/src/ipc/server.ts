@@ -12,7 +12,7 @@ import path from 'node:path'
 import { currentPlatform } from '@omnis/shared/platform'
 import { RPC_APP_ERROR, RpcFailure } from './errors.js'
 import { IPC_METHODS, isIpcMethod, type IpcHandlers } from './methods.js'
-import { isAliveSocket, unlinkStaleSocket } from './socket.js'
+import { holdForeignSocket, isAliveSocket, socketIdentity, unlinkOwnedSocket, unlinkStaleSocket, type SocketIdentity } from './socket.js'
 
 const MAX_LINE_BYTES = 1_048_576
 
@@ -77,7 +77,7 @@ export async function startOmnisd(options: OmnisdOptions): Promise<Omnisd> {
     ;(options.warn ?? ((message) => process.emitWarning(message)))('OMNIS_IPC_TOKEN is not set: IPC connections are unauthenticated (development only)')
   }
   if (await isAliveSocket(socketPath)) {
-    throw new Error(`omnisd is already listening on ${socketPath}`)
+    throw new Error(`another omnisd is already listening on ${socketPath}`)
   }
   if (!isPipe) {
     await unlinkStaleSocket(socketPath)
@@ -86,6 +86,7 @@ export async function startOmnisd(options: OmnisdOptions): Promise<Omnisd> {
 
   const subscribers = new Set<net.Socket>()
   let stopped = false
+  let owned: SocketIdentity | undefined
 
   const server = net.createServer((socket) => {
     socket.setEncoding('utf8')
@@ -226,6 +227,8 @@ export async function startOmnisd(options: OmnisdOptions): Promise<Omnisd> {
     server.once('listening', onListening)
     server.listen(socketPath)
   })
+  // Recorded so `stop` never unlinks a path that a newer daemon has since taken over.
+  owned = await socketIdentity(socketPath)
 
   return {
     socketPath,
@@ -233,27 +236,18 @@ export async function startOmnisd(options: OmnisdOptions): Promise<Omnisd> {
       const frame = `${JSON.stringify({ jsonrpc: '2.0', method: 'event', params: event })}\n`
       for (const socket of subscribers) socket.write(frame)
     },
-    stop() {
-      if (stopped) return Promise.resolve()
+    async stop() {
+      if (stopped) return
       stopped = true
       for (const socket of subscribers) socket.destroy()
       subscribers.clear()
-      return new Promise((resolve, reject) => {
-        server.close((error) => {
-          if (error) {
-            reject(error)
-            return
-          }
-          if (isPipe) {
-            resolve()
-            return
-          }
-          fs.rm(socketPath, { force: true }, (rmError) => {
-            if (rmError) reject(rmError)
-            else resolve()
-          })
-        })
-      })
+      const restore = isPipe ? async () => {} : await holdForeignSocket(socketPath, owned)
+      try {
+        await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())))
+        if (!isPipe) await unlinkOwnedSocket(socketPath, owned)
+      } finally {
+        await restore()
+      }
     },
   }
 }
