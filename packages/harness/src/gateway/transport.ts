@@ -74,6 +74,83 @@ const ResponsesBodySchema = z.object({
   }),
 })
 
+const SYSTEM_SENTENCE =
+  'You are a component of Omnis, a local laptop agent. The user message is a JSON payload; follow its "task" field.'
+const FORMAT_SENTENCE = 'Reply with JSON only, matching the response schema.'
+
+interface ResponsesFormat {
+  /** The schema as sent, wrapped when the caller's root was not an object. */
+  schema: Record<string, unknown>
+  wrapped: boolean
+}
+
+interface ResponsesBody {
+  instructions?: string
+  input: string | Array<{ role: 'user'; content: string }>
+  format: ResponsesFormat | null
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** OpenAI wants an object root, so any other root rides inside `result`. */
+function formatFrom(schema: Record<string, unknown>): ResponsesFormat {
+  const { $schema: _dropped, ...rest } = schema
+  if (rest.type === 'object') return { schema: rest, wrapped: false }
+  return {
+    schema: { type: 'object', properties: { result: rest }, required: ['result'], additionalProperties: false },
+    wrapped: true,
+  }
+}
+
+/** A string goes through as is. An object is split into prefix, schema and payload. */
+function buildBody(input: unknown): ResponsesBody {
+  if (typeof input === 'string') return { input, format: null }
+  const source = isRecord(input) ? input : { input }
+  const { schema, json_schema: jsonSchema, instructions, ...rest } = source
+  const chosen = schema ?? jsonSchema
+  const format = isRecord(chosen) ? formatFrom(chosen) : null
+  const prefix = typeof instructions === 'string' && instructions.length > 0 ? `${instructions}\n\n` : ''
+  return {
+    instructions: `${prefix}${SYSTEM_SENTENCE}${format ? ` ${FORMAT_SENTENCE}` : ''}`,
+    input: [{ role: 'user', content: JSON.stringify(rest) }],
+    format,
+  }
+}
+
+/** Joins the output_text parts of every message item. Refusal text is never copied out. */
+function replyText(output: unknown): { text: string; refused: boolean } {
+  let text = ''
+  let refused = false
+  if (Array.isArray(output)) {
+    for (const item of output) {
+      if (!isRecord(item) || item.type !== 'message' || !Array.isArray(item.content)) continue
+      for (const part of item.content) {
+        if (!isRecord(part)) continue
+        if (part.type === 'output_text' && typeof part.text === 'string') text += part.text
+        else if (part.type === 'refusal') refused = true
+      }
+    }
+  }
+  return { text, refused }
+}
+
+function parseReply(output: unknown, format: ResponsesFormat | null): unknown {
+  const { text, refused } = replyText(output)
+  if (text.length === 0 && refused) throw new GatewayError('E_DENIED', 'the model refused the request')
+  if (!format) return text
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new GatewayError('E_UNSUPPORTED', 'model reply was not valid JSON')
+  }
+  if (!format.wrapped) return parsed
+  if (!isRecord(parsed) || !('result' in parsed)) throw new GatewayError('E_UNSUPPORTED', 'model reply was not valid JSON')
+  return parsed.result
+}
+
 /**
  * Responses API transport. The provider key stays in this closure and is
  * never copied into an error message. `store` is hard-coded false.
@@ -159,6 +236,7 @@ export function createResponsesTransport(options: {
         throw new GatewayError('E_UNSUPPORTED', 'Responses calls must set store: false')
       }
       const apiKey = await keyOf()
+      const mapped = buildBody(request.input)
       let response: Response
       try {
         response = await fetchImpl(options.endpoint, {
@@ -169,7 +247,11 @@ export function createResponsesTransport(options: {
           },
           body: JSON.stringify({
             model: request.model,
-            input: request.input,
+            ...(mapped.instructions === undefined ? {} : { instructions: mapped.instructions }),
+            input: mapped.input,
+            ...(mapped.format
+              ? { text: { format: { type: 'json_schema', name: 'omnis_output', schema: mapped.format.schema, strict: false } } }
+              : {}),
             store: false,
           }),
           signal: request.signal,
@@ -195,7 +277,7 @@ export function createResponsesTransport(options: {
         )
       }
       return {
-        output: parsed.data.output,
+        output: parseReply(parsed.data.output, mapped.format),
         usage: {
           inputTokens: parsed.data.usage.input_tokens,
           outputTokens: parsed.data.usage.output_tokens,
