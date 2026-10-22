@@ -2,7 +2,12 @@
 
 The single list of everything still open. `tasks/STATUS.md` remains the per-task board; this file also tracks live checks, owner actions and follow-ups. Tick items as they close and add new ones at the bottom of their section.
 
-Last updated: 2026-10-22, after B14 (main at `f50e831`+). All planned macOS builds are merged; next are the final live pass (§3) and phase 4.
+Last updated: 2026-10-22, at the session wrap-up. Pushed to `origin/main`.
+
+**Resume here:**
+1. **T-025 (tools read the grant).** It was stopped mid-build at the wrap-up; if it committed anything, it is on its own local branch. Restart it from its brief. Until it lands, risky dev actions (shell outside roots, apt, dnf, script or winget-machine installs, `env.set` outside roots) are blocked rather than held for confirmation, and computer-use calls fail closed.
+2. **Re-run the security review** of ADR-0011 after T-025 merges.
+3. **Final live test pass** (§3): macOS voice and permissions, Windows, and the Linux desktop.
 
 ## 1. Builds in flight
 - [x] **B13 — local voice (ADR-0009).** Merged; see `tasks/reports/B13.md`.
