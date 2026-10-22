@@ -7,6 +7,8 @@
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import net from 'node:net'
+import { RPC_APP_ERROR, RpcFailure } from './errors.js'
+import { IPC_METHODS, isIpcMethod, type IpcHandlers } from './methods.js'
 import { isAliveSocket, unlinkStaleSocket } from './socket.js'
 
 const MAX_LINE_BYTES = 1_048_576
@@ -29,8 +31,15 @@ interface JsonRpcRequest {
   params?: unknown
 }
 
-export async function startOmnisd(options: { socketPath: string }): Promise<Omnisd> {
+export interface OmnisdOptions {
+  socketPath: string
+  /** Task API handlers. Params and results are validated against `IPC_METHODS`; an unregistered method is `-32601`. */
+  methods?: IpcHandlers
+}
+
+export async function startOmnisd(options: OmnisdOptions): Promise<Omnisd> {
   const { socketPath } = options
+  const methods = options.methods ?? {}
   if (await isAliveSocket(socketPath)) {
     throw new Error(`omnisd is already listening on ${socketPath}`)
   }
@@ -90,11 +99,51 @@ export async function startOmnisd(options: { socketPath: string }): Promise<Omni
       write(socket, { jsonrpc: '2.0', id: message.id ?? null, result: { subscribed: true } })
       return
     }
+    const name = message.method
+    if (isIpcMethod(name) && methods[name]) {
+      void dispatch(socket, message.id ?? null, name, message.params)
+      return
+    }
     write(socket, {
       jsonrpc: '2.0',
       id: message.id ?? null,
       error: { code: -32601, message: `method not found: ${message.method}` },
     })
+  }
+
+  async function dispatch(
+    socket: net.Socket,
+    id: number | string | null,
+    name: keyof typeof IPC_METHODS,
+    params: unknown,
+  ): Promise<void> {
+    const spec = IPC_METHODS[name]
+    const parsed = spec.params.safeParse(params ?? {})
+    if (!parsed.success) {
+      // Paths and codes only: an issue message can echo a value the caller sent.
+      write(socket, {
+        jsonrpc: '2.0',
+        id,
+        error: {
+          code: -32602,
+          message: 'invalid params',
+          data: { issues: parsed.error.issues.slice(0, 10).map((issue) => ({ path: issue.path.join('.'), code: issue.code })) },
+        },
+      })
+      return
+    }
+    try {
+      const handler = methods[name] as (input: unknown) => unknown
+      const result = spec.result.parse(await handler(parsed.data))
+      write(socket, { jsonrpc: '2.0', id, result })
+    } catch (error) {
+      if (error instanceof RpcFailure) {
+        write(socket, { jsonrpc: '2.0', id, error: { code: error.rpcCode, message: error.message, data: { code: error.code } } })
+        return
+      }
+      // Never forward an unexpected error's text: it may carry task content.
+      write(socket, { jsonrpc: '2.0', id, error: { code: RPC_APP_ERROR, message: 'internal error', data: { code: 'E_UNSUPPORTED' } } })
+    }
   }
 
   await new Promise<void>((resolve, reject) => {

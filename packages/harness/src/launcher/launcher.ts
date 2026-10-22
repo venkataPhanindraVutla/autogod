@@ -63,6 +63,8 @@ export interface Launcher {
   readonly watchdogArgs: readonly string[]
   status(): ServerStatus[]
   capabilities(): CapabilityStatus[]
+  /** Validated contracts (from `_meta`) with the MCP `inputSchema`, for every capability of a server that is up. */
+  contracts(): Array<{ capability: Capability; inputSchema?: unknown }>
   isAvailable(capabilityId: string): boolean
   /** Id of the server that offers the capability, or undefined when none does. */
   serverOf(capabilityId: string): string | undefined
@@ -81,6 +83,7 @@ const ListSchema = z.object({
     z.object({
       name: z.string(),
       description: z.string().default(''),
+      inputSchema: z.unknown().optional(),
       _meta: z.record(z.string(), z.unknown()).optional(),
     }),
   ),
@@ -89,6 +92,7 @@ const ListSchema = z.object({
 interface Listed {
   capability: Capability
   description: string
+  inputSchema?: unknown
 }
 
 interface ServerEntry {
@@ -227,6 +231,7 @@ export async function startLauncher(options: LauncherOptions): Promise<Launcher>
       listed.push({
         capability: meta.data,
         description: tool.description.trim() || tool.name,
+        ...(tool.inputSchema !== undefined ? { inputSchema: tool.inputSchema } : {}),
       })
     }
     return listed
@@ -463,6 +468,16 @@ export async function startLauncher(options: LauncherOptions): Promise<Launcher>
           available: entry.state === 'up',
         })),
       )
+    },
+    contracts() {
+      return [...entries.values()]
+        .filter((entry) => entry.state === 'up')
+        .flatMap((entry) =>
+          entry.listed.map((item) => ({
+            capability: item.capability,
+            ...(item.inputSchema !== undefined ? { inputSchema: item.inputSchema } : {}),
+          })),
+        )
     },
     isAvailable(capabilityId) {
       return entryOf(capabilityId)?.state === 'up'

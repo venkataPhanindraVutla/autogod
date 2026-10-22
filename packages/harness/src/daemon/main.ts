@@ -7,13 +7,21 @@
  * Environment: OMNIS_TOOL_SERVERS (manifest path, default `config/tool-servers.json`
  * next to the repo), OMNIS_SOCKET (default a per-user temp socket), OMNIS_GATEWAY_CONFIG
  * (JSON file), OMNIS_MODEL_ENDPOINT and OMNIS_MODEL_API_KEY for the embed alias.
+ * OMNIS_DATA_DIR (default `~/.omnis`) holds the ledger, the executor checkpoints and the task table.
+ * OMNIS_ROOTS (path-delimited), OMNIS_ORG_DOMAINS (comma-separated) and OMNIS_TIER2_MODE (`notify`|`ask`)
+ * set the policy context. SIGUSR2 is the kill switch: it aborts every unfinished task.
  */
+import { mkdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createModelGateway, createResponsesTransport, loadGatewayConfig } from '../gateway/index.js'
 import { defaultSocketPath } from '../ipc/index.js'
+import { openCheckpointStore } from '../executor/index.js'
+import { openLedger } from '../ledger/index.js'
 import { loadManifest } from '../launcher/manifest.js'
+import { openTaskStore } from '../runtime/index.js'
 import { createMemoryVectorStore, createToolRetriever } from '../retriever/index.js'
 import { startDaemon } from './daemon.js'
 
@@ -30,15 +38,37 @@ async function main(): Promise<void> {
     config: loadGatewayConfig(JSON.parse(await readFile(configPath, 'utf8'))),
     transport: createResponsesTransport({ endpoint, apiKey }),
   })
+  const dataDir = path.resolve(process.env.OMNIS_DATA_DIR ?? path.join(homedir(), '.omnis'))
+  mkdirSync(dataDir, { recursive: true, mode: 0o700 })
+  const ledger = openLedger(path.join(dataDir, 'ledger.sqlite'))
+  const checkpoints = openCheckpointStore(path.join(dataDir, 'checkpoints.sqlite'))
+  mkdirSync(path.join(dataDir, 'recipes'), { recursive: true, mode: 0o700 })
+  const tasks = openTaskStore(path.join(dataDir, 'tasks.sqlite'))
+  const policy = {
+    roots: (process.env.OMNIS_ROOTS ?? '').split(path.delimiter).filter(Boolean),
+    orgDomains: (process.env.OMNIS_ORG_DOMAINS ?? '').split(',').filter(Boolean),
+    tier2Mode: process.env.OMNIS_TIER2_MODE === 'ask' ? 'ask' : 'notify',
+  }
   const daemon = await startDaemon({
     socketPath: process.env.OMNIS_SOCKET ?? defaultSocketPath(),
     manifest: await loadManifest(manifestPath),
     manifestDir: path.dirname(manifestPath),
     retriever: createToolRetriever({ gateway, store: createMemoryVectorStore() }),
+    runtime: { gateway, ledger, checkpoints, tasks, policy: () => policy, recipesDir: path.join(dataDir, 'recipes') },
   })
   const shutdown = () => {
-    void daemon.stop().finally(() => process.exit(0))
+    void daemon
+      .stop()
+      .finally(() => {
+        tasks.close()
+        checkpoints.close()
+        ledger.close()
+        process.exit(0)
+      })
   }
+  process.on('SIGUSR2', () => {
+    void daemon.killSwitch()
+  })
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.once(signal, shutdown)
 }
 

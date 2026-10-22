@@ -17,7 +17,8 @@
     "./daemon": "./src/daemon/index.ts",
     "./agents": "./src/agents/index.ts",
     "./extract": "./src/extract/index.ts",
-    "./recipes": "./src/recipes/index.ts"
+    "./recipes": "./src/recipes/index.ts",
+    "./runtime": "./src/runtime/index.ts"
   },
   "dependencies": {
     "@omnis/capability-spec": "workspace:*",

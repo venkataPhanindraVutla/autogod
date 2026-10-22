@@ -1,6 +1,11 @@
 import { createLogger, type Logger } from '@omnis/shared'
 import type { ToolInvoker } from '../executor/index.js'
 import { startOmnisd, type Omnisd } from '../ipc/index.js'
+import type { ModelGateway } from '../gateway/index.js'
+import type { Ledger } from '../ledger/index.js'
+import type { CheckpointStore } from '../executor/index.js'
+import { createRecipes } from '../recipes/index.js'
+import { createTaskHandlers, createTaskRuntime, type TaskRuntime, type TaskRuntimeOptions } from '../runtime/index.js'
 import { createLauncherInvoker, withAvailability } from '../launcher/availability.js'
 import { startLauncher, type Launcher, type LauncherOptions } from '../launcher/launcher.js'
 import type { ToolServerManifest } from '../launcher/manifest.js'
@@ -14,6 +19,26 @@ export interface DaemonOptions {
   retriever: ToolRetriever
   /** Test and packaging overrides for the launcher (runtime dir, pgid check, backoff). */
   launcher?: Partial<Omit<LauncherOptions, 'manifest' | 'manifestDir' | 'index'>>
+  /**
+   * The task API. Without it the daemon answers only `ping` and `subscribe`.
+   * The caller owns (and closes) the ledger and the stores; `invoker` is for tests and
+   * sits behind the launcher's availability check, so a down server still refuses.
+   */
+  runtime?: {
+    gateway: ModelGateway
+    ledger: Ledger
+    checkpoints: CheckpointStore
+    tasks: TaskRuntimeOptions['tasks']
+    policy?: TaskRuntimeOptions['policy']
+    recipes?: TaskRuntimeOptions['recipes']
+    /** When set (and `recipes` is not), the daemon creates T-303 recipes there over the launcher's live contracts. */
+    recipesDir?: string
+    agents?: TaskRuntimeOptions['agents']
+    invoker?: ToolInvoker
+    now?: TaskRuntimeOptions['now']
+    backoffMs?: number
+    cancelGraceMs?: number
+  }
   log?: Logger
 }
 
@@ -24,6 +49,10 @@ export interface Daemon {
   retriever: ToolRetriever
   /** Executor invoker over the launcher; refuses calls to down servers. */
   invoker: ToolInvoker
+  /** Present when `options.runtime` was given. */
+  runtime?: TaskRuntime
+  /** The watchdog's abort reaching the daemon: aborts every unfinished task. Returns how many. */
+  killSwitch(): Promise<number>
   stop(): Promise<void>
 }
 
@@ -41,23 +70,54 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     index: options.retriever,
     log,
   })
-  let omnisd: Omnisd
+  const invoker = createLauncherInvoker(launcher, options.runtime?.invoker)
+  const retriever = withAvailability(options.retriever, launcher)
+  let omnisd: Omnisd | undefined
+  const rt = options.runtime
+  const ownRecipes = rt && !rt.recipes && rt.recipesDir ? createRecipes({ dir: rt.recipesDir, gateway: rt.gateway, listCapabilities: () => launcher.contracts(), log }) : undefined
+  const runtime = rt
+    ? createTaskRuntime({
+        gateway: rt.gateway,
+        retriever,
+        invoker,
+        ledger: rt.ledger,
+        checkpoints: rt.checkpoints,
+        tasks: rt.tasks,
+        policy: rt.policy,
+        recipes: rt.recipes ?? ownRecipes,
+        agents: rt.agents,
+        now: rt.now,
+        backoffMs: rt.backoffMs,
+        cancelGraceMs: rt.cancelGraceMs,
+        log,
+        emit: (event) => omnisd?.emit(event),
+      })
+    : undefined
   try {
-    omnisd = await startOmnisd({ socketPath: options.socketPath })
+    omnisd = await startOmnisd({ socketPath: options.socketPath, methods: runtime ? createTaskHandlers(runtime) : undefined })
   } catch (error) {
     await launcher.stop()
     throw error
   }
+  // After the socket is up, so a resumed task's events have a listener.
+  runtime?.recover()
   let stopped: Promise<void> | undefined
+  const started: Omnisd = omnisd
   return {
-    omnisd,
+    omnisd: started,
     launcher,
-    retriever: withAvailability(options.retriever, launcher),
-    invoker: createLauncherInvoker(launcher),
+    retriever,
+    invoker,
+    ...(runtime ? { runtime } : {}),
+    async killSwitch() {
+      return runtime ? runtime.killSwitch() : 0
+    },
     stop() {
       // Idempotent: a signal and a normal shutdown can both arrive.
       stopped ??= (async () => {
-        await omnisd.stop()
+        await runtime?.stop()
+        await omnisd?.stop()
+        ownRecipes?.close()
         await launcher.stop()
         log.info('daemon.stopped')
       })()
