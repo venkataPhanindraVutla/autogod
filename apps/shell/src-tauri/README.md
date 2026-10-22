@@ -44,3 +44,7 @@ Environment for `omnisd` as in `packages/harness/src/daemon/main.ts` (`OMNIS_GAT
 ## Voice helper (T-308, ADR-0009)
 
 `voice_io.rs` supervises `$OMNIS_VOICE_HELPER --voice` (the `omnis-voice-helper` binary from T-307) as a process-group leader with the same restart backoff as the daemon, passing `OMNIS_SPEECH_SIDECAR` through. The kill switch kills its group at once (it restarts under backoff) and quit stops it with the daemon (`Supervisor::attach_voice`). Helper stdout lines that are JSON objects reach the webview as the `voice-io` event; a `{"event":"helper.exited"}` line is added when it dies. The webview's only door is the `voice_io_send(cmd)` command, which accepts the appendix A commands only, with caps (glossary 200 entries of at most 60 characters, segments 20 of at most 2,000 characters, `ref_voice` an absolute `.wav` path without `..`). With `OMNIS_VOICE_HELPER` unset the command fails with `voice engine not installed`.
+
+## Ledger export (T-503)
+
+`reveal.rs` backs the `reveal_export(path)` command. The ledger panel calls `ledger.export` (the daemon picks the path under `<data dir>/exports`) and then asks the host to show that file in Finder with `/usr/bin/open -R`. The host canonicalizes the path first and accepts only a regular file named `ledger-*.jsonl` or `diagnostics-*.jsonl` directly inside the exports folder; symlinks and `..` that leave it are refused. The webview supplies no program or arguments.

@@ -23,6 +23,8 @@ export interface IpcBridge {
   onVoiceIo(handler: (message: HelperMessage) => void): Promise<() => void>
   /** The command-bar shortcut showed the window: focus the input. */
   onCommandBar(handler: () => void): Promise<() => void>
+  /** T-503: shows an export file in Finder. The host accepts only a file the daemon wrote under its exports folder. */
+  revealInFinder?(path: string): Promise<void>
 }
 
 export class BridgeError extends Error {

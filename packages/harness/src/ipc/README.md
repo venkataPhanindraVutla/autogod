@@ -48,3 +48,17 @@ Schemas: `voice.ts`. The helper listens and speaks; the daemon decides what to s
 | `voice.local_config {persona_context, settings?}` | `{mode, glossary, stt_engine, native_voice, persona:{id, strategy, ref_voice?, instruct?, kokoro_voice?, speed}, design_prompt, design_prompt_hash}`. `settings` (`stt_engine`, `native_voice`, `strategy`) are the user's Settings, owned by the UI. `E_UNSUPPORTED` when a call or screen share silences voice. |
 | `voice.turn {conversation_id, transcript, persona_context}` | A short tool-calling conversation on the `fast` alias with exactly `delegate`, `status`, `cancel`. Returns `{segments}` (plain reply sentences, persona register). History: 12 turns per conversation, in memory. |
 | `voice.close {conversation_id}` | Drops that conversation's history. |
+
+## Ledger and diagnostics API (T-503)
+
+Schemas: `audit.ts`.
+
+| Method | Notes |
+|---|---|
+| `ledger.page {before_seq?, limit<=100, task_id?}` | `{records, next_before_seq}`, newest first, as stored (redacted). |
+| `ledger.verify {}` | `VerifyResult`: `{ok:true, rows}` or `{ok:false, seq, reason}`. |
+| `ledger.export {}` | Writes JSONL to `<data dir>/exports/ledger-<timestamp>.jsonl`; returns `{path, rows}`. The caller cannot choose the path (an unknown field is `-32602`). |
+| `settings.diagnostics {enabled, method}` | `method` is `click` or `key`; `voice` is `-32602`. Returns `{enabled, events, bytes}`. |
+| `diagnostics.status {}`, `diagnostics.export {}` | Status, and a bundle written beside the ledger export (`{path, events}`). |
+
+The daemon serves `ledger.*` when it has a runtime and a `dataDir`, and the diagnostics methods when it has `diagnostics` options and a `dataDir`.

@@ -9,6 +9,8 @@ import { createRecipes } from '../recipes/index.js'
 import { createScheduler, createTriggerHandlers, type Scheduler, type SchedulerOptions } from '../scheduler/index.js'
 import { createTaskHandlers, createTaskRuntime, type TaskRuntime, type TaskRuntimeOptions } from '../runtime/index.js'
 import { createSettingsHandlers } from './settings-handlers.js'
+import { createDiagnosticsHandlers, createLedgerHandlers } from './audit-handlers.js'
+import { createDiagnostics, type Diagnostics, type DiagnosticsOptions } from '../diagnostics/index.js'
 import { createLauncherInvoker, withAvailability } from '../launcher/availability.js'
 import { startLauncher, type Launcher, type LauncherOptions } from '../launcher/launcher.js'
 import type { ToolServerManifest } from '../launcher/manifest.js'
@@ -23,6 +25,10 @@ export interface DaemonOptions {
   /** `settings.set_api_key`. The daemon serves it with or without a runtime. */
   settings?: { setApiKey(key: string): Promise<void> }
   socketPath: string
+  /** T-503. Where `ledger.export` and `diagnostics.export` write (under `<dataDir>/exports`). Without it the ledger methods are not served. */
+  dataDir?: string
+  /** T-503 opt-in diagnostics. Off until `settings.diagnostics` turns them on. Needs `dataDir`. */
+  diagnostics?: Pick<DiagnosticsOptions, 'appVersion' | 'now' | 'maxAgeMs' | 'maxBytes'>
   manifest: ToolServerManifest
   manifestDir: string
   /** The raw retriever. The daemon hands back a view that hides capabilities of down servers. */
@@ -66,6 +72,8 @@ export interface Daemon {
   retriever: ToolRetriever
   /** Executor invoker over the launcher; refuses calls to down servers. */
   invoker: ToolInvoker
+  /** Present when `options.diagnostics` and `options.dataDir` were given. */
+  diagnostics?: Diagnostics
   /** Present when `options.runtime` was given. */
   runtime?: TaskRuntime
   /** Present when `options.runtime.triggers` was given. */
@@ -92,6 +100,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   const invoker = createLauncherInvoker(launcher, options.runtime?.invoker)
   const retriever = withAvailability(options.retriever, launcher)
   let omnisd: Omnisd | undefined
+  const diagnostics = options.diagnostics && options.dataDir ? createDiagnostics({ ...options.diagnostics, dataDir: options.dataDir }) : undefined
   let voice: VoiceService | undefined
   const rt = options.runtime
   const ownRecipes = rt && !rt.recipes && rt.recipesDir ? createRecipes({ dir: rt.recipesDir, gateway: rt.gateway, listCapabilities: () => launcher.contracts(), log }) : undefined
@@ -113,6 +122,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
         emit: (event) => {
           omnisd?.emit(event)
           voice?.handleEvent(event)
+          diagnostics?.observe(event)
         },
       })
     : undefined
@@ -137,6 +147,8 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
       methods: {
         ...(runtime ? { ...createTaskHandlers(runtime), ...(scheduler ? createTriggerHandlers(scheduler) : {}), ...voice?.handlers } : {}),
         ...(options.settings ? createSettingsHandlers(options.settings) : {}),
+        ...(rt && options.dataDir ? createLedgerHandlers({ ledger: rt.ledger, dataDir: options.dataDir, ...(options.diagnostics?.now ? { now: options.diagnostics.now } : {}) }) : {}),
+        ...(diagnostics ? createDiagnosticsHandlers(diagnostics) : {}),
       },
     })
   } catch (error) {
@@ -154,6 +166,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     launcher,
     retriever,
     invoker,
+    ...(diagnostics ? { diagnostics } : {}),
     ...(runtime ? { runtime } : {}),
     ...(scheduler ? { scheduler } : {}),
     async killSwitch() {

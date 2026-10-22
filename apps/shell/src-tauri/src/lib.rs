@@ -2,6 +2,7 @@
 //! The webview gets exactly two doors: the `ipc_call` command (allowlisted methods) and host events.
 pub mod allowlist;
 pub mod ipc;
+pub mod reveal;
 pub mod settings;
 pub mod shortcuts;
 pub mod supervisor;
@@ -48,6 +49,18 @@ fn voice_io_send(
     helper.send(&cmd).map_err(|error| ipc::IpcFailure {
         code: error.code().to_string(),
         message: error.message(),
+    })
+}
+
+/// Shows an export file in Finder. Only a file the daemon wrote under `<data dir>/exports` is accepted.
+#[tauri::command]
+fn reveal_export(
+    path: String,
+    root: State<'_, reveal::ExportsRoot>,
+) -> Result<(), ipc::IpcFailure> {
+    reveal::reveal(&root.0, &path).map_err(|message| ipc::IpcFailure {
+        code: "E_UNSUPPORTED".to_string(),
+        message: message.to_string(),
     })
 }
 
@@ -202,7 +215,8 @@ pub fn run() {
                 .build(),
         )
         .manage(HostState { socket, supervisor })
-        .invoke_handler(tauri::generate_handler![ipc_call, voice_io_send])
+        .manage(reveal::ExportsRoot(data_dir.join("exports")))
+        .invoke_handler(tauri::generate_handler![ipc_call, voice_io_send, reveal_export])
         .setup(move |app| {
             let handle = app.handle().clone();
             register_shortcuts(&handle)?;

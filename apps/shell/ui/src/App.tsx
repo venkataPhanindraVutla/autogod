@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { BridgeContext, useCommandBarShown } from './host/BridgeContext'
 import type { IpcBridge } from './ipc/bridge'
 import { createShellController } from './ipc/controller'
+import { AuditPanels } from './panels/AuditPanels'
 import { Shell } from './panels/Shell'
 import { VoiceHost } from './host/VoiceHost'
 
@@ -22,7 +23,7 @@ export function App({ bridge }: { bridge: IpcBridge }) {
   return (
     <BridgeContext.Provider value={bridge}>
       <FocusOnShow />
-      <Shell view={view} theme={theme} onThemeChange={setTheme} actions={controller.actions} voice={<VoiceHost bridge={bridge} />} />
+      <Shell view={view} theme={theme} onThemeChange={setTheme} actions={controller.actions} voice={<VoiceHost bridge={bridge} />} audit={<AuditPanels />} />
     </BridgeContext.Provider>
   )
 }

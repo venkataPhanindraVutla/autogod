@@ -24,6 +24,7 @@ import type { TaskState } from './task-base.js'
 
 export { TASK_STATES, TaskIdSchema, TaskStateSchema }
 export type { TaskState }
+import { AUDIT_METHODS } from './audit.js'
 import { SETTINGS_METHODS } from './settings.js'
 import { TRIGGER_METHODS } from './triggers.js'
 
@@ -193,6 +194,7 @@ export const IPC_METHODS = {
   'voice.turn': { params: VoiceTurnParamsSchema, result: VoiceTurnResultSchema },
   'voice.close': { params: VoiceCloseParamsSchema, result: VoiceCloseResultSchema },
   ...SETTINGS_METHODS,
+  ...AUDIT_METHODS,
   ...TRIGGER_METHODS,
 } as const
 

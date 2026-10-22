@@ -72,5 +72,12 @@ export function createTauriBridge(): IpcBridge {
     onCommandBar(handler) {
       return listen(COMMAND_BAR_CHANNEL, () => handler())
     },
+    async revealInFinder(path) {
+      try {
+        await invoke('reveal_export', { path })
+      } catch (error) {
+        throw failure(error)
+      }
+    },
   }
 }

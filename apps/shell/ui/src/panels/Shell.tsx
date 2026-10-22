@@ -11,6 +11,7 @@ export function Shell({
   onThemeChange,
   actions,
   voice,
+  audit,
 }: {
   view: ShellView
   theme: 'light' | 'dark'
@@ -18,6 +19,8 @@ export function Shell({
   actions?: ShellActions
   /** T-301 mount point: `<VoicePanel options={...} />` from `../voice`. */
   voice?: ReactNode
+  /** T-503 mount point: `<AuditPanels />` from `./AuditPanels` (ledger viewer and diagnostics). */
+  audit?: ReactNode
 }) {
   return (
     <div data-theme={theme} className={theme === 'dark' ? 'dark' : 'light'}>
@@ -45,6 +48,7 @@ export function Shell({
           {voice}
           {actions?.setApiKey ? <ApiKeyPanel actions={actions} /> : null}
           <Timeline steps={view.timeline} />
+          {audit}
           {view.confirm ? <ConfirmSheet view={view.confirm} actions={actions} /> : null}
           {view.takeover ? <TakeoverPanel view={view.takeover} actions={actions} /> : null}
         </div>

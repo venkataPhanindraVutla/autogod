@@ -15,7 +15,7 @@ import { BudgetExceededError, GatewayError, type ModelGateway } from '../gateway
 import { createManager, createSpecialist, SPECIALIST_IDS, specialistOwns, AgentError, type Manager, type Specialist, type SpecialistId } from '../agents/index.js'
 import { ExecutorError, parseGraph, runGraph, type ReplanHook, type Approval, type CheckpointStore, type PendingConfirmation, type RunResult, type StoredNode, type TaskGraph, type ToolCall, type ToolInvoker } from '../executor/index.js'
 import { RpcFailure, TaskEventSchema, TERMINAL_TASK_STATES, CAPS, type TaskAck, type TaskConfirmParams, type TaskEvent, type TaskState, type TaskStatusResult, type TaskSubmitParams, type TaskSummary, type PendingConfirmationView } from '../ipc/index.js'
-import type { Ledger } from '../ledger/index.js'
+import { ledgerNode, type Ledger } from '../ledger/index.js'
 import { PlannerError, RouterError, planGraph } from '../planner/index.js'
 import { evaluateGraph, PolicyContextSchema, PolicyError, type GraphPass, type NodeDecision, type PolicyContext } from '../policy/index.js'
 import { createTaintTracker } from '../taint/index.js'
@@ -477,7 +477,7 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
     const approver = approverFor(node.tier, method)
     ledger.append({
       timestamp: now().toISOString(),
-      node: node.nodeId,
+      node: ledgerNode(taskId, node.nodeId),
       tool: planned.capability.id,
       args: action?.args ?? planned.args,
       result: action?.result ?? { failed: node.errorCode },
@@ -536,7 +536,7 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
     } else if (result.status === 'needs_confirmation') {
       const pending = pendingViews(graph, views, result.confirmations)
       patch(taskId, { state: 'needs_confirmation', pending, resumed })
-      for (const hold of result.confirmations) recordHold(graph, hold)
+      for (const hold of result.confirmations) recordHold(taskId, graph, hold)
       for (const item of pending) {
         emit('task.needs_confirmation', { ...item, preview: { targets: [...item.targets], escalations: (views.get(item.node_id)?.decision.escalations ?? []).map(String) } }, taskId)
       }
@@ -549,14 +549,14 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
   }
 
   /** A hold for tainted input ran nothing; the ledger still records it, with the source and label and never the text. */
-  function recordHold(graph: TaskGraph, hold: PendingConfirmation): void {
+  function recordHold(taskId: string, graph: TaskGraph, hold: PendingConfirmation): void {
     if (!hold.sources || hold.sources.length === 0) return
     const node = graph.nodes.find((item) => item.id === hold.nodeId)
     const rung = node?.capability.rungs[0]
     if (!node || !rung) return
     ledger.append({
       timestamp: now().toISOString(),
-      node: node.id,
+      node: ledgerNode(taskId, node.id),
       tool: node.capability.id,
       args: { ...node.args, held: { reason: 'tainted_argument', sources: hold.sources.map((item) => ({ source: item.source, label: item.label })) } },
       result: { held: 'needs_confirmation' },
@@ -601,7 +601,7 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
       // The attempt is part of the audit trail: what was asked, by which channel, and that it was refused.
       ledger.append({
         timestamp: now().toISOString(),
-        node: node.id,
+        node: ledgerNode(rec.taskId, node.id),
         tool: node.capability.id,
         args: node.args,
         result: { denied: why },
