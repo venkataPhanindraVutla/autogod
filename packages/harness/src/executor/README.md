@@ -16,6 +16,8 @@ Independent ready nodes run in one wave. Rungs `T4` and `T5` take a shared lock 
 
 Per rung, a retryable failure (`postcondition` mismatch, `precondition` mismatch, `E_TIMEOUT`, or a real call that comes back `dry_run`) sleeps once and tries the same rung again, then climbs. `E_UNSUPPORTED` climbs without that same-rung retry. `E_DENIED` and `E_PARTIAL` call the re-plan hook without another attempt. The hook receives completed ids and the remaining ids only. One replacement graph is run (`maxReplans` defaults to 1). `backoffMs` defaults to 0.
 
+A postcondition whose field is absent from `after` cannot be evaluated: the node is recorded `succeeded` with an `executor.node.postcondition_unverified` log line (field name only) and is not retried. A present field with a different value fails as above.
+
 Observe is the tool result: precondition reads `before` from a `dry_run` call, postcondition reads `after` from the apply. There is no second capability and no model call. `rollback` is stored on the node and not invoked.
 
 Tier 3 missing approval returns `needs_confirmation` and runs nothing. A voice approval of an initial tier-3 node throws before any call. A `T5` attempt raises the tier by one, capped at 3, for that call only. The raised tier uses the same rule as policy: tier 2 asks when `tier2Mode` is `ask` (click, key, or voice) and otherwise notifies, then the call proceeds; tier 3 confirms and voice cannot approve. A node waiting on that confirmation is not checkpointed as succeeded.

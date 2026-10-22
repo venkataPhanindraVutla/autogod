@@ -181,6 +181,47 @@ describe('T-007 task graph and durable executor', () => {
     }
   })
 
+  it('a postcondition passes on a match, fails on a differing value, and is unverified when the field is absent', async () => {
+    const run = (after: unknown) => {
+      const calls: string[] = []
+      return runCase(
+        {
+          nodes: [
+            {
+              id: 'set',
+              capability: capability({ id: 'native.display.set_brightness', tier: 1 }),
+              args: { value: 50 },
+              postcondition: { field: 'brightness', equals: 50 },
+            },
+          ],
+        },
+        async (call) => {
+          calls.push(call.nodeId)
+          return applied(after)
+        },
+        { replan: () => Promise.resolve(null) },
+      ).then((outcome) => ({ ...outcome, calls }))
+    }
+
+    const pass = await run({ brightness: 50 })
+    expect(pass.result.status).toBe('succeeded')
+    expect(pass.lines.join('\n')).not.toContain('postcondition_unverified')
+
+    const differs = await run({ brightness: 0 })
+    expect(differs.result.status).toBe('failed')
+    expect(differs.calls).toHaveLength(2)
+
+    const absent = await run({ percent: 80 })
+    expect(absent.result.status).toBe('succeeded')
+    expect(absent.calls).toHaveLength(1)
+    expect(absent.snapshot.nodes).toMatchObject([{ nodeId: 'set', status: 'succeeded' }])
+    const note = absent.lines.filter((line) => line.includes('executor.node.postcondition_unverified'))
+    expect(note).toHaveLength(1)
+    expect(note[0]).toContain('brightness')
+    expect(note[0]).not.toContain('80')
+    expect(absent.lines.join('\n')).not.toContain('executor.node.retry')
+  })
+
   it('failed postcondition retries then calls the re-plan hook', async () => {
     const calls: Array<{ nodeId: string; key: string | null; rung: Rung }> = []
     const sleeps: number[] = []

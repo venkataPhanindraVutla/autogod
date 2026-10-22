@@ -129,7 +129,6 @@ describe('T-008 intent router and planner', () => {
               capability: read,
               args: { path: 'notes.md' },
               depends_on: ['find'],
-              postcondition: { field: 'exists', equals: true },
             },
           ],
         },
@@ -196,6 +195,32 @@ describe('T-008 intent router and planner', () => {
       expect(properties).not.toHaveProperty('capability')
       expect(graph.nodes.every((node) => !('risk_tier' in node))).toBe(true)
     }
+  })
+
+  it('strips conditions from tier-0 nodes and keeps them on tier 1 and above', async () => {
+    const read = cap({ id: 'native.power.battery', tier: 0 })
+    const rename = cap({ id: 'files.crud.rename_batch', tier: 1 })
+    const check = { field: 'battery_status_available', equals: true }
+    const fake = gatewayOf(() => ({
+      nodes: [
+        { id: 'battery', capability_id: 'native.power.battery', precondition: check, postcondition: check },
+        {
+          id: 'rename',
+          capability_id: 'files.crud.rename_batch',
+          args: { path: '/tmp/work/a.txt', name: 'b.txt' },
+          depends_on: ['battery'],
+          precondition: { field: 'exists', equals: true },
+          postcondition: { field: 'path', equals: '/tmp/work/b.txt' },
+        },
+      ],
+    }))
+    const graph = await planGraph({ intent: 'battery then rename', capabilities: [read, rename] }, fake.gateway)
+    const [battery, renamed] = graph.nodes
+    expect(battery).not.toHaveProperty('precondition')
+    expect(battery).not.toHaveProperty('postcondition')
+    expect(renamed?.precondition).toEqual({ field: 'exists', equals: true })
+    expect(renamed?.postcondition).toEqual({ field: 'path', equals: '/tmp/work/b.txt' })
+    expect(JSON.stringify(fake.calls[0]?.input)).toContain('Postconditions are only for state-changing steps')
   })
 
   it('invalid graph rejected by schema', async () => {

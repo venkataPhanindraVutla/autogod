@@ -217,6 +217,21 @@ function bindGraph(model: { nodes: ModelNode[] }, catalog: Map<string, Capabilit
   return parseGraph({ nodes })
 }
 
+/**
+ * A tier-0 read changes nothing, so there is nothing to verify. Capabilities do not declare their
+ * output fields, so a model-invented check on a read would fail a node whose tool succeeded.
+ */
+function dropReadChecks(graph: TaskGraph): TaskGraph {
+  return {
+    ...graph,
+    nodes: graph.nodes.map((node) => {
+      if (node.capability.tier !== 0) return node
+      const { precondition: _precondition, postcondition: _postcondition, ...rest } = node
+      return rest
+    }),
+  }
+}
+
 function readModelGraph(output: unknown): { nodes: ModelNode[] } {
   const record = structuredRecord(output)
   if (Array.isArray(record.nodes)) {
@@ -236,13 +251,15 @@ async function planPrepared(prepared: Prepared, gateway: ModelGateway, signal?: 
     'reason',
     {
       task: 'emit a task graph',
+      rules:
+        'Postconditions are only for state-changing steps. The field must be a key the tool returns in its after state. Omit the postcondition when unsure.',
       intent: prepared.intent,
       capabilities: prepared.promptCapabilities,
       json_schema: PLAN_JSON_SCHEMA,
     },
     { signal },
   )
-  return bindGraph(readModelGraph(completion.output), prepared.catalog)
+  return dropReadChecks(bindGraph(readModelGraph(completion.output), prepared.catalog))
 }
 
 export async function planGraph(request: PlanRequest, gateway: ModelGateway): Promise<TaskGraph> {
