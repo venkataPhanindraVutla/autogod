@@ -12,9 +12,9 @@ Last updated: 2026-10-22, main at `2d3917b`+.
 
 ## 2. Build queue
 - [x] **T-309 — no content in gateway logs for voice.** Merged as `2d3917b`. The gateway log and tracer record the redacted model input, so `voice.turn` transcripts and replies reach local logs. Add a per-call `record_content: false` option and use it for `voice.turn`. Needed before the final test pass.
-- [ ] **B14 wave A** (after B13 merges):
-  - [ ] T-501: onboarding and just-in-time permissions.
-  - [ ] T-503: ledger viewer and opt-in diagnostics.
+- [x] **B14 wave A**:
+  - [x] T-501: onboarding and just-in-time permissions. Merged as `488dcc3`.
+  - [x] T-503: ledger viewer and opt-in diagnostics. Merged after T-501, with additive conflicts resolved.
 - [ ] **B14 wave B:** T-504, Settings window plus an accessibility pass (axe audit, keyboard, VoiceOver).
 - [ ] **Phase 4: Windows, then Linux.** T-400, T-401, T-402, T-410, T-411. Needs a Windows and a Linux machine or VM to test on.
 - [ ] **Phase 5 product items that need outside accounts:**
@@ -85,6 +85,16 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 - [ ] Capability metadata for required OS permissions: replace T-501's `PERMISSION_FOR_CAPABILITY` UI table with a contract field (needs an ADR).
 - [ ] Gateway transport: add native `tools` support. `voice.turn` and the planner currently pass tool schemas inside the structured input.
 - [x] Align T-308 `MODEL_SIZES` (`apps/shell/ui/src/voice/localSettings.ts`) with T-307 `models.lock.json` names and sizes.
+- [ ] Speech Recognition permission: during the live test, see whether `SpeechAnalyzer` triggers a Speech Recognition prompt. If it does, add `speech_recognition` to the voice helper `status` reply (ADR-0009 appendix A) and add a row to onboarding.
+- [ ] Review T-501's `PERMISSION_FOR_CAPABILITY` guesses against real helper behaviour during the live test:
+  - `gui.*` → accessibility, except `gui.vision.screenshot` → screen recording;
+  - `media.screen.*` → screen recording;
+  - `media.player.*` and `util.calendar.*` → automation;
+  - `native.window.*` and `native.space.*` → accessibility.
+- [ ] Folders chosen in settings reach the daemon only after a restart. Restart the daemon on change, or add an IPC to update roots live.
+- [ ] Ledger "Outcome" column shows a result digest. A real ok/failed outcome needs a ledger schema field (ADR).
+- [ ] Ledger rows written before T-503 have bare node ids and match no task filter. This is acceptable; note it in the viewer's empty state.
+- [ ] Have the Tauri host set `OMNIS_APP_VERSION` from the app version, for diagnostics.
 - [ ] Planner: add an instructions slot for specialist hints (`agents/README.md`).
 - [ ] Commit `SDKROOT` handling into the build scripts, or document it in the root README, so builds work without remembering it.
 
