@@ -16,6 +16,7 @@
 | `src/ipc/bridge.ts`, `tauriBridge.ts` | `IpcBridge` interface and the Tauri implementation (`invoke('ipc_call')`, `listen('omnis://event')`). |
 | `src/ipc/liveState.ts`, `controller.ts` | Task events reduce to a `ShellView`; the controller owns calls (`task.submit`, `task.answer`, `task.confirm`, `task.reject`, `task.resume_human`, `task.cancel`) and catches up with `task.list` and `task.status` on start. |
 | `src/panels/Shell.tsx` | Tray, command bar, timeline, confirm sheet, takeover panel. |
+| `src/panels/LedgerPanel.tsx`, `DiagnosticsPanel.tsx`, `AuditPanels.tsx`, `auditController.ts` | T-503. The read-only ledger viewer (paged, task filter, verification on open announced as a polite status, Export reveals the file in Finder) and the opt-in diagnostics switch (click or key only). `Shell` mounts `<AuditPanels />` through its `audit` prop. |
 | `src/host/BridgeContext.tsx` | `usePushToTalk(onPushToTalk)` with `press` or `release`, and `useCommandBarShown`. For T-301. |
 | `src/host/VoiceHost.tsx` | Mounts T-301's `VoicePanel` through `Shell`'s `voice` prop; push-to-talk and `voice.narration` reach its client. |
 | `src/fixtures`, `src/dev`, `src/testing` | Fixtures, the `?mock=1` app, test fakes. Not production paths; a test fails if production code imports them. |

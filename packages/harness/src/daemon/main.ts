@@ -60,6 +60,8 @@ async function main(): Promise<void> {
   }
   const daemon = await startDaemon({
     socketPath: process.env.OMNIS_SOCKET ?? defaultSocketPath(),
+    dataDir,
+    diagnostics: { appVersion: process.env.OMNIS_APP_VERSION ?? '0.0.0' },
     // Without the helper there is nowhere to store a key; the method is simply not served.
     ...(helper ? { settings: { setApiKey: (key: string) => apiKey.set(key) } } : {}),
     manifest: await loadManifest(manifestPath),

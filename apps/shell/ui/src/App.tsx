@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { BridgeContext, useCommandBarShown } from './host/BridgeContext'
 import type { IpcBridge } from './ipc/bridge'
 import { createShellController } from './ipc/controller'
+import { AuditPanels } from './panels/AuditPanels'
 import { ApiKeyPanel, Shell } from './panels/Shell'
 import { VoiceHost, createHostVoiceController } from './host/VoiceHost'
 import { OnboardingHost, createOnboarding } from './onboarding/OnboardingHost'
@@ -42,6 +43,7 @@ export function App({ bridge }: { bridge: IpcBridge }) {
             voice={<VoiceSettingsPanel controller={voiceSettings} />}
           />
         }
+        audit={<AuditPanels />}
       />
     </BridgeContext.Provider>
   )

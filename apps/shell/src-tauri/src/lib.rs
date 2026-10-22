@@ -3,6 +3,7 @@
 pub mod allowlist;
 pub mod ipc;
 pub mod permissions;
+pub mod reveal;
 pub mod settings;
 pub mod shortcuts;
 pub mod supervisor;
@@ -130,6 +131,18 @@ fn voice_io_send(
     helper.send(&cmd).map_err(|error| ipc::IpcFailure {
         code: error.code().to_string(),
         message: error.message(),
+    })
+}
+
+/// Shows an export file in Finder. Only a file the daemon wrote under `<data dir>/exports` is accepted.
+#[tauri::command]
+fn reveal_export(
+    path: String,
+    root: State<'_, reveal::ExportsRoot>,
+) -> Result<(), ipc::IpcFailure> {
+    reveal::reveal(&root.0, &path).map_err(|message| ipc::IpcFailure {
+        code: "E_UNSUPPORTED".to_string(),
+        message: message.to_string(),
     })
 }
 
@@ -285,6 +298,7 @@ pub fn run() {
                 })
                 .build(),
         )
+        .manage(reveal::ExportsRoot(data_dir.join("exports")))
         .manage(HostState {
             socket,
             supervisor,
@@ -298,7 +312,8 @@ pub fn run() {
             shortcut_config,
             pick_folder,
             permissions_status,
-            open_privacy_pane
+            open_privacy_pane,
+            reveal_export
         ])
         .setup(move |app| {
             let handle = app.handle().clone();

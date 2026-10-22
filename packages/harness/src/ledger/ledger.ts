@@ -113,10 +113,36 @@ export function verifyDatabase(db: DatabaseSync): VerifyResult {
   return { ok: true, rows: rows.length }
 }
 
+/** Rows the runtime writes use `<task id>/<node id>` as `node`, because node ids repeat across tasks. */
+export function ledgerNode(taskId: string, nodeId: string): string {
+  return `${taskId}/${nodeId}`
+}
+
+export const LEDGER_PAGE_MAX = 100
+
+export interface LedgerPageQuery {
+  /** Rows with a smaller seq than this. Omitted means the newest page. */
+  before_seq?: number
+  limit?: number
+  /** Only rows written for this task (their `node` starts with `<task id>/`). */
+  task_id?: string
+}
+
+export interface LedgerPage {
+  /** Newest first, exactly as stored (arguments are already redacted). */
+  records: LedgerRecord[]
+  /** Pass as `before_seq` for the next page; null on the last page. */
+  next_before_seq: number | null
+}
+
 export interface Ledger {
   append(entry: LedgerAppend): LedgerRecord
   verify(): VerifyResult
+  /** Read-only. Never rewrites or un-redacts a row. */
+  page(query?: LedgerPageQuery): LedgerPage
   exportTo(filePath: string): void
+  /** One stored record per line, oldest first. Returns the row count. */
+  exportJsonl(filePath: string): number
   close(): void
 }
 
@@ -197,6 +223,32 @@ export function openLedger(dbPath: string): Ledger {
     },
     verify() {
       return verifyDatabase(db)
+    },
+    page(query = {}) {
+      const limit = Math.min(Math.max(Math.trunc(query.limit ?? 50), 1), LEDGER_PAGE_MAX)
+      const where: string[] = []
+      const values: Array<string | number> = []
+      if (query.before_seq !== undefined) {
+        where.push('seq < ?')
+        values.push(query.before_seq)
+      }
+      if (query.task_id !== undefined) {
+        const prefix = `${query.task_id}/`
+        where.push('substr(node, 1, ?) = ?')
+        values.push(prefix.length, prefix)
+      }
+      const rows = db
+        .prepare(`SELECT * FROM ledger ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY seq DESC LIMIT ?`)
+        .all(...values, limit + 1) as unknown as StoredRow[]
+      const more = rows.length > limit
+      const shown = rows.slice(0, limit)
+      const last = shown[shown.length - 1]
+      return { records: shown.map((row) => toRecord(row)), next_before_seq: more && last ? last.seq : null }
+    },
+    exportJsonl(filePath) {
+      const rows = readRows(db)
+      fs.writeFileSync(filePath, rows.map((row) => `${JSON.stringify(toRecord(row))}\n`).join(''), { flag: 'wx', mode: 0o600 })
+      return rows.length
     },
     exportTo(filePath) {
       const entries = readRows(db).map((row) => toRecord(row))

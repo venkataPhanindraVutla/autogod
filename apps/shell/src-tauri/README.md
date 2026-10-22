@@ -61,3 +61,7 @@ Manual check (fresh data dir, needs a desktop session, as in the manual check ab
 4. Quit and start again with the same `OMNIS_DATA_DIR`: setup resumes at the step you left. Skip setup, then press "Setup and permissions": it reopens at the saved step. Finish sets `onboarded: true` and it does not reappear.
 5. Hold `Ctrl+Alt+Space` for the first time: the card "Omnis listens only while you hold the key" appears and nothing is captured. Click Got it, press again: macOS asks for the microphone (from the voice helper). Deny it, press again: the card says Microphone is off, with Open System Settings (opens Privacy, Microphone) and Check again.
 6. Run a task that needs a permission you have not granted (for example a `gui.*` step without Accessibility). When it fails with `E_DENIED` the card appears with the reason. Grant it in System Settings, come back, press Check again: the card closes.
+
+## Ledger export (T-503)
+
+`reveal.rs` backs the `reveal_export(path)` command. The ledger panel calls `ledger.export` (the daemon picks the path under `<data dir>/exports`) and then asks the host to show that file in Finder with `/usr/bin/open -R`. The host canonicalizes the path first and accepts only a regular file named `ledger-*.jsonl` or `diagnostics-*.jsonl` directly inside the exports folder; symlinks and `..` that leave it are refused. The webview supplies no program or arguments.

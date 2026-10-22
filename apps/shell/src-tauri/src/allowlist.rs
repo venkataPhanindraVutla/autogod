@@ -1,7 +1,7 @@
 //! The only JSON-RPC methods the webview may reach. Everything else is rejected here,
 //! before a socket is opened, so a compromised page cannot probe the daemon.
 
-/// `IPC_METHODS` (task, voice and trigger methods). `allowed-methods.json` is derived from the
+/// `IPC_METHODS` (task, voice, trigger, ledger and diagnostics methods). `allowed-methods.json` is derived from the
 /// TypeScript side by a test; `matches_generated_list` below keeps this list identical to it.
 pub const ALLOWED_METHODS: &[&str] = &[
     "task.submit",
@@ -25,6 +25,12 @@ pub const ALLOWED_METHODS: &[&str] = &[
     "trigger.delete",
     "trigger.list",
     "trigger.cancel_fire",
+    "ledger.page",
+    "ledger.verify",
+    "ledger.export",
+    "settings.diagnostics",
+    "diagnostics.status",
+    "diagnostics.export",
 ];
 
 pub fn is_allowed(method: &str) -> bool {
