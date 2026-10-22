@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../components/ui/button'
 import { createVoiceClient } from './client'
+import { createDictateVoiceClient } from './dictateClient'
 import { createLocalVoiceClient } from './localClient'
-import type { LocalVoiceClientOptions, OrbState, VoiceClientOptions, VoiceClientSurface } from './types'
+import type { DictateSubmit, LocalVoiceClientOptions, OrbState, VoiceClientOptions, VoiceClientSurface } from './types'
+
+/** Dictate mode without a submit path fails loudly rather than falling back to a model-backed client. */
+const noSubmit: DictateSubmit = () => Promise.reject(new Error('Dictation is not available here; the text bar still works.'))
 
 const LABEL: Record<OrbState, string> = {
   idle: 'Idle',
@@ -34,13 +38,16 @@ export function VoicePanel({
   options,
   local,
   mode = 'realtime',
+  submit,
   onClient,
 }: {
   options: Omit<VoiceClientOptions, 'onState'>
-  /** ADR-0009: the local client's options. Used when `mode` is `local`. */
+  /** ADR-0009: the local client's options. Used when `mode` is `local` or `dictate`. */
   local?: Omit<LocalVoiceClientOptions, 'onState' | 'onError'>
   /** `voice.mode`: which client this panel owns. */
-  mode?: 'local' | 'realtime'
+  mode?: 'dictate' | 'local' | 'realtime'
+  /** T-028: the shell controller's submit path. Dictate mode needs it. */
+  submit?: DictateSubmit
   /** T-305: lets the host drive push-to-talk and narration on the client this panel owns. */
   onClient?: (client: VoiceClientSurface) => void
 }) {
@@ -48,11 +55,13 @@ export function VoicePanel({
   const [error, setError] = useState<string | null>(null)
   const client: VoiceClientSurface = useMemo(
     () =>
-      mode === 'local' && local
-        ? createLocalVoiceClient({ ...local, onState: setState, onError: setError })
-        : createVoiceClient({ ...options, onState: setState, onError: setError }),
-    // The client owns a live connection; rebuild only if the caller swaps its IPC or the mode.
-    [options.ipc, mode],
+      mode === 'dictate' && local
+        ? createDictateVoiceClient({ ...local, submit: submit ?? noSubmit, onState: setState, onError: setError })
+        : mode === 'local' && local
+          ? createLocalVoiceClient({ ...local, onState: setState, onError: setError })
+          : createVoiceClient({ ...options, onState: setState, onError: setError }),
+    // The client owns a live connection; rebuild only if the caller swaps its IPC, the mode or the submit path.
+    [options.ipc, mode, submit],
   )
   useEffect(() => {
     onClient?.(client)

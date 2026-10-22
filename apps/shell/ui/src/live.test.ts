@@ -66,6 +66,14 @@ describe('T-305 live shell on a fake daemon', () => {
     expect(fake.calls.at(-1)).toEqual({ method: 'task.submit', params: { text: 'empty the trash', source: 'text' } })
   })
 
+  it('submit with source voice sends task.submit with source voice', async () => {
+    const fake = createFakeBridge({ 'task.list': () => ({ tasks: [] }), 'task.submit': () => ({ task_id: 't1' }) })
+    const controller = createShellController(fake.bridge)
+    await controller.start()
+    await controller.actions.submit('empty the trash', 'voice')
+    expect(fake.calls.at(-1)).toEqual({ method: 'task.submit', params: { text: 'empty the trash', source: 'voice' } })
+  })
+
   it('answers the router question instead of starting a new task', async () => {
     const fake = createFakeBridge({ 'task.list': () => ({ tasks: [] }), 'task.answer': () => ({ task_id: 't1', state: 'planning' }) })
     const controller = createShellController(fake.bridge)

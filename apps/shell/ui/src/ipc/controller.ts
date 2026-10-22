@@ -52,17 +52,16 @@ export function createShellController(bridge: IpcBridge, options: { startupPollM
   }
   const run = (work: Promise<unknown>) => {
     notice = null
-    work.then(refresh, fail)
+    return work.then(refresh, fail)
   }
 
   const actions: ShellActions = {
-    submit(text) {
+    submit(text, source = 'text') {
       const task = activeTask(live)
       if (task?.state === 'needs_input') {
-        run(bridge.call('task.answer', { task_id: task.taskId, text }))
-      } else {
-        run(bridge.call('task.submit', { text, source: 'text' }))
+        return run(bridge.call('task.answer', { task_id: task.taskId, text }))
       }
+      return run(bridge.call('task.submit', { text, source }))
     },
     setApiKey(key) {
       run(bridge.call('settings.set_api_key', { key, method: 'click' }))
