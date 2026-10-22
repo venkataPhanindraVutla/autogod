@@ -69,11 +69,29 @@ function describe(block: Block, index: number): { index: number; type: string; d
   return { index, type: block.type, detail }
 }
 
-async function readBack(target: string, expected: Uint8Array): Promise<DocxSnapshot> {
+interface ReadBack {
+  snapshot: DocxSnapshot | null
+  sha256: string
+  same: boolean
+}
+
+/** Reads the file back. A different hash is reported with whatever the file now holds, not thrown. */
+async function readBack(target: string, expected: Uint8Array): Promise<ReadBack> {
   const onDisk = new Uint8Array(await readFile(target))
-  if (sha256(onDisk) !== sha256(expected)) throw new OpError('E_PARTIAL', 'the file system did not confirm the change')
-  await validateDocx(onDisk)
-  return readDocx(onDisk)
+  const same = sha256(onDisk) === sha256(expected)
+  if (same) {
+    await validateDocx(onDisk)
+    return { snapshot: await readDocx(onDisk), sha256: sha256(onDisk), same }
+  }
+  const snapshot = await readDocx(onDisk).catch(() => null)
+  return { snapshot, sha256: sha256(onDisk), same }
+}
+
+function notConfirmed(before: unknown, target: string, actual: ReadBack): ToolResultBody {
+  return {
+    ...failed(false, 'E_PARTIAL', 'the file system did not confirm the change', before),
+    after: { path: target, sha256: actual.sha256, ...(actual.snapshot ? counts(actual.snapshot) : {}) },
+  }
 }
 
 export async function executeCreate(args: CreateArgs, ctx: ToolContext): Promise<ToolResultBody> {
@@ -98,7 +116,9 @@ export async function executeCreate(args: CreateArgs, ctx: ToolContext): Promise
     if (ctx.dryRun) return preview(before, planned)
 
     const committed = await commitWrite(target, bytes, versionsDir)
-    const snapshot = await readBack(target, bytes)
+    const actual = await readBack(target, bytes)
+    if (!actual.same || !actual.snapshot) return notConfirmed(before, target, actual)
+    const snapshot = actual.snapshot
     return applied(before, { path: target, sha256: sha256(bytes), backup_path: committed.backup, ...planned, ...counts(snapshot) }, committed.handle)
   } catch (error) {
     return fromError(ctx.dryRun, error)
@@ -136,9 +156,11 @@ export async function executeEdit(args: EditArgs, ctx: ToolContext): Promise<Too
     if (ctx.dryRun) return preview(before, planned)
 
     const committed = await commitWrite(target, bytes, versionsDir)
-    const confirmed = await readBack(target, bytes)
+    const actual = await readBack(target, bytes)
+    if (!actual.same || !actual.snapshot) return notConfirmed(before, target, actual)
+    const confirmed = actual.snapshot
     if (JSON.stringify(confirmed.paragraphs) !== JSON.stringify(edited.paragraphs)) {
-      return failed(false, 'E_PARTIAL', 'the file system did not confirm the change')
+      return notConfirmed(before, target, actual)
     }
     return applied(before, { ...planned, sha256: sha256(bytes), backup_path: committed.backup, ...counts(confirmed) }, committed.handle)
   } catch (error) {
