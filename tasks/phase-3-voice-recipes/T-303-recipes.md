@@ -2,59 +2,26 @@
 
 | Field | Value |
 |---|---|
-| Phase | Phase 3 — Voice, personas, media, recipes |
-| Depends on | T-007 |
-| PRD use cases | — |
+| Phase | Phase 3 (wave A) |
+| Depends on | T-007, T-009, T-016 |
 | Target path | `packages/harness/src/recipes` |
 | Size | M |
-| Owner | Cursor (builder) |
-| Reviewer | Claude (architect) |
 
 ## Goal
+A successful task graph becomes a parameterised, versioned recipe that later replays without the planner, and falls back to planning when it drifts.
 
-Record successful graphs, parameterize them, version them, replay them and detect drift.
+## Requirements
+1. **Record:** after a task finishes with every postcondition verified, store `{name, request examples, graph template, params, capability contract hashes, app versions if known, version, created_at}` in SQLite (per-user runtime dir). Recording is opt-in per task ("save as recipe") through a function the runtime (T-020) calls.
+2. **Parameterise:** literals in node args that came from the request text become params with types; tainted literals (T-016 provenance) must become params or recording is refused; secrets never appear (only `{{cred:...}}`). Constants stay constants.
+3. **Match and fill:** `matchRecipe(request)` returns a recipe and filled params using the retriever-style embedding search plus a `fast`-alias structured call to extract params; below a threshold, no match.
+4. **Replay:** a match yields a graph directly (planner skipped), which still goes through `evaluateGraph`, the taint gate and the executor exactly like a planned graph. A recipe can never lower a tier or drop a confirmation (test).
+5. **Drift:** before replay, compare stored contract hashes to the live capability contracts (via the launcher's listing); a mismatch, or a postcondition failure during replay, marks the recipe `stale`, records why, and falls back to planning for this request. Stale recipes are not matched until re-recorded.
+6. **Versioning:** re-recording the same name increments the version; replay uses the latest non-stale version; history is kept.
+7. Export `beforePlan(request)` for the runtime hook (T-020 calls it; a no-op default exists there).
 
-## Context to read first
-
-1. `AGENTS.md` (rules that always apply)
-2. `ARCHITECTURE.md`: §2 (layers), §3 (action ladder), §4 (orchestration), §6 (safety)
-3. `.cursor/rules/*.mdc`
-4. `packages/harness/src/recipes/README.md`
-5. `packages/capability-spec` (once T-001 is merged, it is the only contract you may use)
-
-## Deliverables
-
-- Code, tests and an updated `README.md` under `packages/harness/src/recipes`
-- Row for `T-303` moved to Done in `tasks/STATUS.md`
-- Matching rows in `docs/traceability.md` for the listed use cases (if any)
-
-## Interface
-
-Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add fields, tiers or rungs locally. If the brief seems to need one, stop and write it in **Questions** below.
-
-## Acceptance criteria
-
-- [ ] Replay skips the planner
-- [ ] drift detected and falls back to planning
-
-## Out of scope
-
-- Anything listed in a later task in `tasks/STATUS.md`
-- New capabilities not named in this brief
-- UI beyond what this brief names
-
-## Safety checklist (answer in the PR)
-
-- [ ] Every mutating capability declares tier, dry_run, an idempotency key, and an undo handle (or the reason it has none)
-- [ ] No secret, file body or screenshot is written to logs
-- [ ] Tainted (untrusted) input never reaches a tier ≥2 argument
-- [ ] Model calls go through `ModelGateway` only
-- [ ] Layer boundaries respected (`tools/*` imports only `capability-spec` and `shared`; `harness` never imports `tools/*`)
-
-## Done when
-
-PR merged with passing tests, README updated, STATUS row moved to Done, zero boundary-lint violations, and the reviewer's five gates passed (see `tasks/README.md`).
-
-## Questions
-
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+## Acceptance
+- [ ] Replay skips the planner (test with a planner that throws if called).
+- [ ] Drift (contract hash change, postcondition failure) marks stale and falls back to planning (tests).
+- [ ] Tainted literals cannot become recipe constants (test).
+- [ ] Replay keeps every confirmation and tier (test).
+- [ ] Lint, typecheck, full suite pass.

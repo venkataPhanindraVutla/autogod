@@ -2,60 +2,28 @@
 
 | Field | Value |
 |---|---|
-| Phase | Phase 3 — Voice, personas, media, recipes |
-| Depends on | T-100 |
-| PRD use cases | MED-001, MED-002, MED-003, MED-004, MED-005, MED-006, MED-007 |
-| Target path | `packages/tools/files-media/media` |
+| Phase | Phase 3 (wave A) |
+| Depends on | T-100, T-107, T-112, T-127 |
+| PRD use cases | MED-001 … MED-007 |
+| Target path | `packages/tools/files-media/media`, `packages/tools/native-os/helpers/macos-swift/Sources/Vision.swift` |
 | Size | L |
-| Owner | Cursor (builder) |
-| Reviewer | Claude (architect) |
 
 ## Goal
+Media transport, image edits, local background removal, screen capture and recording, each with read-back.
 
-Transport via AppleScript and media keys, libvips operations, local background removal, capture, and ScreenCaptureKit recording.
+## Requirements
+1. **Transport (MED-001/002):** `media.player.control` (tier 1; play, pause, next, previous, seek, volume) and `media.player.state` (tier 0) for Music and Spotify via AppleScript (`osascript` through the injected executor, rung T2). State is read back after every action. A player that is not running returns E_UNSUPPORTED (no auto-launch). Browser media is out of scope here.
+2. **Image edits (MED-003/004):** `media.image.edit` (tier 1; crop, rotate, resize, flip, basic filters) on files under granted roots through `sips` (T0) or the existing `files.convert.image` engine; writes a new file by default (undo = delete it), overwrite only with `overwrite: true` (versioned copy kept).
+3. **Background removal (MED-005):** `media.image.remove_background` (tier 1) runs locally through the helper: Vision `VNGenerateForegroundInstanceMaskRequest` via `Runtime.swift` (macOS 14+), output PNG with alpha. Older macOS or failure → E_UNSUPPORTED; no network fallback in this task.
+4. **Capture (MED-006):** `media.screen.capture` (tier 1; full, window, region; to file or clipboard) via `screencapture`; needs Screen Recording permission (probe first; E_DENIED naming it).
+5. **Recording (MED-007):** `media.screen.record` (tier 2, `media_capture_on` does not apply: nothing is broadcast) via `screencapture -v` with a duration cap and stop; output under a granted root. Requires Screen Recording permission. System-audio capture is documented as unsupported in this rung.
+6. Ids follow `domain.area.verb`; add a `media` server entry to `config/tool-servers.json` (or extend files-media's server entry; decide and document).
+7. Tests use injected executors and fixture helper modes only.
 
-## Context to read first
-
-1. `AGENTS.md` (rules that always apply)
-2. `ARCHITECTURE.md`: §2 (layers), §3 (action ladder), §4 (orchestration), §6 (safety)
-3. `.cursor/rules/*.mdc`
-4. `packages/tools/files-media/media/README.md`
-5. `packages/capability-spec` (once T-001 is merged, it is the only contract you may use)
-
-## Deliverables
-
-- Code, tests and an updated `README.md` under `packages/tools/files-media/media`
-- Row for `T-300` moved to Done in `tasks/STATUS.md`
-- Matching rows in `docs/traceability.md` for the listed use cases (if any)
-
-## Interface
-
-Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add fields, tiers or rungs locally. If the brief seems to need one, stop and write it in **Questions** below.
-
-## Acceptance criteria
-
-- [ ] Recording requires Screen Recording permission
-- [ ] background removal runs locally by default
-- [ ] transport state read back after each action
-
-## Out of scope
-
-- Anything listed in a later task in `tasks/STATUS.md`
-- New capabilities not named in this brief
-- UI beyond what this brief names
-
-## Safety checklist (answer in the PR)
-
-- [ ] Every mutating capability declares tier, dry_run, an idempotency key, and an undo handle (or the reason it has none)
-- [ ] No secret, file body or screenshot is written to logs
-- [ ] Tainted (untrusted) input never reaches a tier ≥2 argument
-- [ ] Model calls go through `ModelGateway` only
-- [ ] Layer boundaries respected (`tools/*` imports only `capability-spec` and `shared`; `harness` never imports `tools/*`)
-
-## Done when
-
-PR merged with passing tests, README updated, STATUS row moved to Done, zero boundary-lint violations, and the reviewer's five gates passed (see `tasks/README.md`).
-
-## Questions
-
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+## Acceptance
+- [ ] Transport state read back after each action (tests per verb).
+- [ ] Background removal runs locally (helper fixture test; no network call possible from the path).
+- [ ] Capture and recording refuse without Screen Recording permission (tests).
+- [ ] Image edit never overwrites without the flag; undo works (tests).
+- [ ] Traceability rows MED-001…007 filled with real ids; golden tasks for each UC added to the phase-1-style suite.
+- [ ] Lint, typecheck, full suite pass.

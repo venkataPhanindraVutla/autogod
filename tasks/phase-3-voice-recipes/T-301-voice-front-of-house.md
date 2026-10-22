@@ -2,59 +2,27 @@
 
 | Field | Value |
 |---|---|
-| Phase | Phase 3 — Voice, personas, media, recipes |
-| Depends on | T-003, T-014 |
-| PRD use cases | — |
-| Target path | `packages/harness/src/voice` |
+| Phase | Phase 3 (wave B) |
+| Depends on | T-004, T-020, T-302 |
+| Target path | `packages/harness/src/voice`, `apps/shell/ui/src/voice` |
 | Size | L |
-| Owner | Cursor (builder) |
-| Reviewer | Claude (architect) |
 
 ## Goal
+Speak to Omnis: push-to-talk opens a Realtime session over WebRTC from the UI; the voice model chats, delegates work to the harness through three tools, narrates progress briefly, and can be interrupted.
 
-Realtime over WebRTC, push-to-talk, VAD, delegate/status/cancel tools, barge-in and entity glossary injection.
+## Requirements
+1. **Session minting (harness):** an IPC method `voice.session {persona_context}` mints an ephemeral client secret through `ModelGateway` (alias `voice`; the OpenAI Realtime client-secrets endpoint), with session config: persona delivery from `sessionDelivery`, instructions, the entity glossary (app, contact, folder and project names from config/memory, capped), server VAD, and exactly three tools: `delegate(task_text)`, `status(task_id)`, `cancel(task_id)`. The long-lived key never leaves the harness; the secret expires in ≤60 s.
+2. **Tool handling:** the UI forwards tool calls to the harness (`voice.tool_call`), which maps them to `task.submit {source:'voice'}`, `task.status`, `task.cancel` (T-020) and returns short results. Voice cannot call any other harness method.
+3. **Approvals by voice:** for a tier-2 confirmation the harness produces the canonical read-back; the voice model must speak it and the user's spoken confirmation is passed as `task.confirm {method:'voice', readback}`. Tier 3 is never approvable by voice: the voice says to use the confirm sheet.
+4. **Narration:** harness events become at most one short sentence per milestone; routine steps are silent; recipients, paths, amounts and tier-3 text go through `renderUtterance` (neutral register).
+5. **Barge-in and cancel:** user speech interrupts playback (Realtime interruption); "stop"/"cancel" stops speech and cancels the current task through `task.cancel`.
+6. **UI client (`apps/shell/ui/src/voice`):** WebRTC peer connection with the ephemeral secret, mic capture only while push-to-talk is held (or the session is open), orb state (idle, listening, thinking, speaking), data-channel tool-call relay to IPC. The PTT key event arrives from the Tauri host (T-305 provides it; until then a UI button).
+7. **Fallback:** if Realtime is unavailable, the text bar works; batch transcription (`transcribe` alias) plus TTS is out of scope for this task.
+8. Tests: fake gateway, fake data channel, fake IPC; no audio device and no network.
 
-## Context to read first
-
-1. `AGENTS.md` (rules that always apply)
-2. `ARCHITECTURE.md`: §2 (layers), §3 (action ladder), §4 (orchestration), §6 (safety)
-3. `.cursor/rules/*.mdc`
-4. `packages/harness/src/voice/README.md`
-5. `packages/capability-spec` (once T-001 is merged, it is the only contract you may use)
-
-## Deliverables
-
-- Code, tests and an updated `README.md` under `packages/harness/src/voice`
-- Row for `T-301` moved to Done in `tasks/STATUS.md`
-- Matching rows in `docs/traceability.md` for the listed use cases (if any)
-
-## Interface
-
-Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add fields, tiers or rungs locally. If the brief seems to need one, stop and write it in **Questions** below.
-
-## Acceptance criteria
-
-- [ ] Cancel stops speech and the task
-- [ ] a voice attempt to approve a tier-3 action is rejected (tested)
-
-## Out of scope
-
-- Anything listed in a later task in `tasks/STATUS.md`
-- New capabilities not named in this brief
-- UI beyond what this brief names
-
-## Safety checklist (answer in the PR)
-
-- [ ] Every mutating capability declares tier, dry_run, an idempotency key, and an undo handle (or the reason it has none)
-- [ ] No secret, file body or screenshot is written to logs
-- [ ] Tainted (untrusted) input never reaches a tier ≥2 argument
-- [ ] Model calls go through `ModelGateway` only
-- [ ] Layer boundaries respected (`tools/*` imports only `capability-spec` and `shared`; `harness` never imports `tools/*`)
-
-## Done when
-
-PR merged with passing tests, README updated, STATUS row moved to Done, zero boundary-lint violations, and the reviewer's five gates passed (see `tasks/README.md`).
-
-## Questions
-
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+## Acceptance
+- [ ] Session config contains only the three tools, persona delivery and the glossary; the client secret is short-lived and the API key never appears in IPC payloads (tests).
+- [ ] Cancel stops speech and the task (test).
+- [ ] A voice attempt to approve tier 3 is rejected; tier 2 without the read-back is rejected (tests through IPC).
+- [ ] Persona switch reconfigures delivery only (session.update payload test) and changes no policy outcome.
+- [ ] Lint, typecheck, full suite pass; README lists the manual live check with a real key.

@@ -1,60 +1,27 @@
-# T-305 Shell wired to real IPC
+# T-305 Tauri shell host and live UI
 
 | Field | Value |
 |---|---|
-| Phase | Phase 3 — Voice, personas, media, recipes |
-| Depends on | T-003, T-014 |
-| PRD use cases | — |
-| Target path | `apps/shell/ui` |
-| Size | M |
-| Owner | Cursor (builder) |
-| Reviewer | Claude (architect) |
+| Phase | Phase 3 (wave B) |
+| Depends on | T-012, T-014, T-017, T-020 |
+| Target path | `apps/shell/src-tauri`, `apps/shell/ui` (except `src/voice`, owned by T-301) |
+| Size | L |
 
 ## Goal
+A real desktop app: the Tauri host starts the daemon and watchdog, bridges IPC to the web UI, owns the global hotkeys, and the UI shows live tasks instead of mocks.
 
-Replace mock data with live harness events.
+## Requirements
+1. **Host (`src-tauri`, Rust, Tauri 2):** tray icon and menu; command-bar window toggled by a global shortcut; push-to-talk shortcut forwarded to the UI as press/release events; kill-switch shortcut forwarded to the watchdog (the watchdog keeps its own hook too). Starts `omnisd` as a process-group leader (setsid) and the watchdog with the same heartbeat and lock paths (T-017), restarts the daemon with backoff, stops both on quit.
+2. **IPC bridge:** Tauri commands `ipc_call(method, params)` and an event channel forwarding daemon `event` frames over the unix socket. Only the methods in T-020 and `voice.*` are forwarded (allowlist); anything else is rejected in Rust.
+3. **UI:** the command bar submits `task.submit`; the timeline renders `task.*` events; the confirm sheet shows the whole-graph preview and node confirmations with tiers, taint sources and read-back, and confirms with `method: 'click'` or `'key'` only; the takeover panel uses `task.resume_human` / `task.cancel`. Fixtures stay for tests and a `?mock=1` dev mode only; production paths import no fixtures (lint or test check).
+4. **Allowed dependencies:** Rust crates `tauri` (2.x), `tauri-plugin-global-shortcut`, `tauri-plugin-notification`, `serde`, `serde_json`, `tokio`; npm `@tauri-apps/api`, `@tauri-apps/cli`, `@tauri-apps/plugin-global-shortcut`, `@tauri-apps/plugin-notification`. Nothing else.
+5. **Security:** CSP restricts the webview to the app origin plus the Realtime endpoint for WebRTC; no remote content; no shell or fs Tauri APIs enabled in the webview.
+6. Tests: UI tests on a fake IPC bridge; Rust unit tests for the allowlist, process-group start and shortcut forwarding (no real global hotkeys in CI). `cargo build` must succeed; running the app is a manual check in the README.
 
-## Context to read first
-
-1. `AGENTS.md` (rules that always apply)
-2. `ARCHITECTURE.md`: §2 (layers), §3 (action ladder), §4 (orchestration), §6 (safety)
-3. `.cursor/rules/*.mdc`
-4. `apps/shell/ui/README.md`
-5. `packages/capability-spec` (once T-001 is merged, it is the only contract you may use)
-
-## Deliverables
-
-- Code, tests and an updated `README.md` under `apps/shell/ui`
-- Row for `T-305` moved to Done in `tasks/STATUS.md`
-- Matching rows in `docs/traceability.md` for the listed use cases (if any)
-
-## Interface
-
-Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add fields, tiers or rungs locally. If the brief seems to need one, stop and write it in **Questions** below.
-
-## Acceptance criteria
-
-- [ ] Build has no mock imports in production paths
-- [ ] the same components render live data
-
-## Out of scope
-
-- Anything listed in a later task in `tasks/STATUS.md`
-- New capabilities not named in this brief
-- UI beyond what this brief names
-
-## Safety checklist (answer in the PR)
-
-- [ ] Every mutating capability declares tier, dry_run, an idempotency key, and an undo handle (or the reason it has none)
-- [ ] No secret, file body or screenshot is written to logs
-- [ ] Tainted (untrusted) input never reaches a tier ≥2 argument
-- [ ] Model calls go through `ModelGateway` only
-- [ ] Layer boundaries respected (`tools/*` imports only `capability-spec` and `shared`; `harness` never imports `tools/*`)
-
-## Done when
-
-PR merged with passing tests, README updated, STATUS row moved to Done, zero boundary-lint violations, and the reviewer's five gates passed (see `tasks/README.md`).
-
-## Questions
-
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+## Acceptance
+- [ ] Production build has no fixture imports (check).
+- [ ] The same components render live events from a fake daemon (tests).
+- [ ] Confirm sheet never sends `method: 'voice'` (test).
+- [ ] Rust allowlist rejects an unknown method (test).
+- [ ] `cargo build` and `cargo test` pass for `src-tauri`; README manual check: launch, submit a text task against the stub server, confirm, see it finish.
+- [ ] Lint, typecheck, full suite pass.

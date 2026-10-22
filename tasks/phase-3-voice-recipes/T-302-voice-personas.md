@@ -2,59 +2,27 @@
 
 | Field | Value |
 |---|---|
-| Phase | Phase 3 — Voice, personas, media, recipes |
-| Depends on | T-301 |
-| PRD use cases | — |
+| Phase | Phase 3 (wave A; voice session wiring is T-301) |
+| Depends on | `docs/personas.md` |
 | Target path | `packages/persona-catalog` |
 | Size | M |
-| Owner | Cursor (builder) |
-| Reviewer | Claude (architect) |
 
 ## Goal
+The persona catalog as validated data plus the pure functions voice needs: resolve the active persona for a context, build the session delivery config, and apply the clarity override.
 
-Persona catalog schema, audition flow, live session.update on switch, clarity override and context-based fallback.
+## Requirements
+1. **Catalog:** the ten personas in `docs/personas.md` as JSON files, validated by a Zod schema (all fields in the spec; `neutral_for_confirmations` is the literal `true`). Candidate base voices are configuration data (a list in the catalog with audition overrides), never hard-coded in code paths.
+2. **`resolvePersona(prefs, context)`:** applies "keep it professional", work profile, screen share (text-only), active call (silent, notifications), people-nearby (whisper or text-only), time-of-day defaults. Returns `{ persona, mode: 'voice' | 'whisper' | 'text_only' | 'silent' }`.
+3. **`sessionDelivery(persona, sliders)`:** returns `{ voice, instructions, speed }` for a Realtime `session.update` or TTS fallback. Instructions always include the always-an-AI line and the warm-not-explicit rule.
+4. **`renderUtterance(segments)`:** segments tagged `confirmation_tier3 | error | recipient | path | amount | plain`; every non-plain segment is marked for the neutral register; output shape is what T-301 sends.
+5. **Custom style validator:** deterministic rules rejecting sexual content, impersonation or celebrity sound-alikes, claims of being human, and any instruction about confirmations, approvals, tiers or hiding information. Returns the rule that matched; never echoes the rejected text into logs.
+6. **Audition:** fixed sample sentence; feedback (`sounds_right | not_quite`) stored locally in a JSON file under the per-user runtime dir; no network.
+7. **Policy invariance test:** run the phase-1 and phase-2 golden graphs through `evaluateGraph` once per persona (persona passed only to the voice layer) and assert identical decisions; and a type-level/test check that no policy, executor or runtime API accepts a persona.
 
-## Context to read first
-
-1. `AGENTS.md` (rules that always apply)
-2. `ARCHITECTURE.md`: §2 (layers), §3 (action ladder), §4 (orchestration), §6 (safety)
-3. `.cursor/rules/*.mdc`
-4. `packages/persona-catalog/README.md`
-5. `packages/capability-spec` (once T-001 is merged, it is the only contract you may use)
-
-## Deliverables
-
-- Code, tests and an updated `README.md` under `packages/persona-catalog`
-- Row for `T-302` moved to Done in `tasks/STATUS.md`
-- Matching rows in `docs/traceability.md` for the listed use cases (if any)
-
-## Interface
-
-Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add fields, tiers or rungs locally. If the brief seems to need one, stop and write it in **Questions** below.
-
-## Acceptance criteria
-
-- [ ] Persona switch changes no policy outcome (tested)
-- [ ] tier-3 confirmations are spoken in the neutral register
-
-## Out of scope
-
-- Anything listed in a later task in `tasks/STATUS.md`
-- New capabilities not named in this brief
-- UI beyond what this brief names
-
-## Safety checklist (answer in the PR)
-
-- [ ] Every mutating capability declares tier, dry_run, an idempotency key, and an undo handle (or the reason it has none)
-- [ ] No secret, file body or screenshot is written to logs
-- [ ] Tainted (untrusted) input never reaches a tier ≥2 argument
-- [ ] Model calls go through `ModelGateway` only
-- [ ] Layer boundaries respected (`tools/*` imports only `capability-spec` and `shared`; `harness` never imports `tools/*`)
-
-## Done when
-
-PR merged with passing tests, README updated, STATUS row moved to Done, zero boundary-lint violations, and the reviewer's five gates passed (see `tasks/README.md`).
-
-## Questions
-
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+## Acceptance
+- [ ] All ten personas validate; a malformed persona fails with the field named (tests).
+- [ ] Context fallback cases (tests per rule).
+- [ ] Clarity override marks every non-plain segment neutral for every persona (test).
+- [ ] Custom validator rejects each disallowed category and accepts benign styles (tests).
+- [ ] Persona switch produces identical policy decisions across the golden set (test).
+- [ ] Lint, typecheck, full suite pass.

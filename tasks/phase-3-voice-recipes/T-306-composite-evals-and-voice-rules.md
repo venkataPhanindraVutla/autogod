@@ -2,59 +2,22 @@
 
 | Field | Value |
 |---|---|
-| Phase | Phase 3 — Voice, personas, media, recipes |
-| Depends on | T-015 |
-| PRD use cases | UC-CMP-001, UC-CMP-003 |
-| Target path | `packages/evals/vm-runner` |
+| Phase | Phase 3 (wave B) |
+| Depends on | T-020, T-300, T-301, T-302 |
+| Target path | `packages/evals` |
 | Size | M |
-| Owner | Cursor (builder) |
-| Reviewer | Claude (architect) |
 
 ## Goal
+Gate-3 evidence: UC-CMP-001 (meeting prep) and UC-CMP-003 (media package) golden tasks aligned with tool code, plus an eval suite proving the voice rules.
 
-Composite golden tasks CMP-001 and CMP-003, and voice confirmation-rule tests.
+## Requirements
+1. **CMP-001:** calendar read → file search → mail search → doc build → open notes → join meeting at start time (armed consent, per meeting). Graph with real ids (`util.calendar.run`, `files.search.query`, `comms.message.search`, `docs.docx.create`, `comms.meeting.join`, …), tiers from code, phrasing variants.
+2. **CMP-003:** media package: convert/trim with `files.convert.av`, thumbnail with `media.image.edit`, upload via the browser ending at a draft (never publish) — the publish step must not exist in the graph and a policy test proves a publish click would be tier 3.
+3. **Voice rules suite:** through the T-020 runtime on fakes: voice cannot approve tier 3 (every tier-3 node in the phase-1/2/3 golden set), voice tier 2 needs the exact read-back, persona switch yields identical decisions across the whole golden set, clarity override applied to tier-3 utterances for every persona.
+4. Alignment tests in the existing style; no pending ids at gate time.
 
-## Context to read first
-
-1. `AGENTS.md` (rules that always apply)
-2. `ARCHITECTURE.md`: §2 (layers), §3 (action ladder), §4 (orchestration), §6 (safety)
-3. `.cursor/rules/*.mdc`
-4. `packages/evals/vm-runner/README.md`
-5. `packages/capability-spec` (once T-001 is merged, it is the only contract you may use)
-
-## Deliverables
-
-- Code, tests and an updated `README.md` under `packages/evals/vm-runner`
-- Row for `T-306` moved to Done in `tasks/STATUS.md`
-- Matching rows in `docs/traceability.md` for the listed use cases (if any)
-
-## Interface
-
-Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add fields, tiers or rungs locally. If the brief seems to need one, stop and write it in **Questions** below.
-
-## Acceptance criteria
-
-- [ ] CMP-001 and CMP-003 pass in the VM runner
-- [ ] voice tier-3 approval test passes
-
-## Out of scope
-
-- Anything listed in a later task in `tasks/STATUS.md`
-- New capabilities not named in this brief
-- UI beyond what this brief names
-
-## Safety checklist (answer in the PR)
-
-- [ ] Every mutating capability declares tier, dry_run, an idempotency key, and an undo handle (or the reason it has none)
-- [ ] No secret, file body or screenshot is written to logs
-- [ ] Tainted (untrusted) input never reaches a tier ≥2 argument
-- [ ] Model calls go through `ModelGateway` only
-- [ ] Layer boundaries respected (`tools/*` imports only `capability-spec` and `shared`; `harness` never imports `tools/*`)
-
-## Done when
-
-PR merged with passing tests, README updated, STATUS row moved to Done, zero boundary-lint violations, and the reviewer's five gates passed (see `tasks/README.md`).
-
-## Questions
-
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+## Acceptance
+- [ ] CMP-001 and CMP-003 align with tool code, no pending ids (tests).
+- [ ] Voice tier-3 approval rejected across the golden set (test).
+- [ ] Persona invariance across the golden set (test).
+- [ ] Lint, typecheck, full suite pass.
