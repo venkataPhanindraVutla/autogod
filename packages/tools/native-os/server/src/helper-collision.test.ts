@@ -13,7 +13,7 @@ import { POWER_HELPER_METHODS } from './groups/power.js'
 const sourcesDir = path.resolve(import.meta.dirname, '../../helpers/macos-swift/Sources')
 const groupsDir = path.resolve(import.meta.dirname, 'groups')
 
-const METHOD = /"((?:audio|display|power|net|input|storage|apps|windows|utilities|gui|keychain)\.[a-z_.]+)"/g
+const METHOD = /"((?:audio|display|power|net|input|storage|apps|windows|utilities|gui|keychain|vision)\.[a-z_.]+)"/g
 const TS_METHOD = /'((?:audio|apps|windows|utilities)\.[a-z_.]+)'/g
 
 function literals(file: string, pattern: RegExp): Set<string> {
@@ -29,6 +29,7 @@ const dispatchers: Record<string, string> = {
   utilities: 'Utilities.swift',
   gui: 'GUI.swift',
   keychain: 'Keychain.swift',
+  vision: 'Vision.swift',
 }
 
 const owned = Object.fromEntries(
@@ -46,6 +47,8 @@ const called: Record<string, string[]> = {
   gui: [...literals(path.resolve(import.meta.dirname, '../../../gui-automation/index.ts'), /'(gui\.[a-z_.]+)'/g)],
   // Called by the harness credential broker and the comms gateway SecureStore (T-108).
   keychain: ['keychain.get', 'keychain.set', 'keychain.delete', 'keychain.exists'],
+  // Called by the files-media background removal tool (T-300).
+  vision: ['vision.background.remove'],
 }
 
 describe('T-106 helper dispatch ownership', () => {
@@ -76,7 +79,7 @@ describe('T-106 helper dispatch ownership', () => {
     const bridge = readFileSync(path.join(sourcesDir, 'Bridge.swift'), 'utf8')
     const tail = bridge.slice(bridge.indexOf('    default:'))
     const unsupported = tail.indexOf('the helper does not implement that method')
-    for (const hook of ['audioDispatch(', 'displayDispatch(', 'powerDispatch(', 'connectivityDispatch(', 'appsDispatch(', 'utilitiesDispatch(', 'guiDispatch(', 'keychainDispatch(']) {
+    for (const hook of ['audioDispatch(', 'displayDispatch(', 'powerDispatch(', 'connectivityDispatch(', 'appsDispatch(', 'utilitiesDispatch(', 'guiDispatch(', 'keychainDispatch(', 'visionDispatch(']) {
       const at = tail.indexOf(hook)
       expect(at, hook).toBeGreaterThan(-1)
       expect(at, hook).toBeLessThan(unsupported)
