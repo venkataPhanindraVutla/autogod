@@ -70,6 +70,7 @@ const TaintRowSchema = z.object({
   label: z.string().min(1),
   grams: z.array(z.string()),
   entities: z.array(z.string()),
+  leaves: z.array(z.string()).default([]),
 })
 
 const SCHEMA = `
