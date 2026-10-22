@@ -32,7 +32,7 @@ The Realtime path keeps working as `voice.mode = 'realtime'`.
    - Add `localDelivery(persona, sliders, options)` next to `sessionDelivery`.
    - Persona stays out of policy, runtime, executor, taint and recipes. Extend `persona-invariance.test.ts` to cover `voice.turn` and `voice.local_config`.
 4. **Tauri shell.**
-   - **Supervision:** supervise `$OMNIS_MACOS_HELPER --voice` as a process-group leader, with restart backoff like the daemon. The kill switch and quit stop it together with the daemon. Pass `OMNIS_SPEECH_SIDECAR` through.
+   - **Supervision:** supervise `$OMNIS_VOICE_HELPER --voice` (binary `omnis-voice-helper` from T-307) as a process-group leader, with restart backoff like the daemon. The kill switch and quit stop it together with the daemon. Pass `OMNIS_SPEECH_SIDECAR` through.
    - **Commands:** `voice_io_send(cmd)` accepts only appendix A commands, with field validation (glossary caps, text ≤2,000 chars per segment, ≤20 segments).
    - **Events:** helper events are forwarded to the webview as `voice-io`.
    - **Allowlist:** regenerate it for the new IPC methods.

@@ -4,7 +4,7 @@
 |---|---|
 | Phase | Phase 3 follow-up (ADR-0009) |
 | Depends on | ADR-0009, T-300 (helper), T-302 (renderUtterance registers) |
-| Target path | `packages/tools/native-os/helpers/macos-swift/Sources/Voice.swift` (+ `Main.swift` dispatch), `apps/speech-sidecar/` (new) |
+| Target path | `packages/tools/native-os/helpers/macos-voice/Sources/` (new binary `omnis-voice-helper`), `apps/speech-sidecar/` (new) |
 | Size | L |
 | Runs in parallel with | T-308 (shared contract: ADR-0009 appendices A and B) |
 
@@ -15,7 +15,7 @@ A long-lived helper process that listens and speaks entirely on the Mac:
 - **Persona lines:** spoken by Qwen3-TTS (designed reference clip + 0.6B Base clone), falling back to Kokoro, then to the native voice.
 
 ## Requirements
-1. **Helper `--voice` mode (Swift, `swiftc` only; no SwiftPM).**
+1. **`omnis-voice-helper --voice` (separate Swift binary, `swiftc` only, macOS 26 SDK, direct `import AVFAudio`/`import Speech`; no SwiftPM; the main helper is untouched).**
    - **Protocol:** JSON lines on stdin/stdout, exactly appendix A of ADR-0009.
    - **One audio graph:** `AVAudioEngine`, input with voice processing enabled (echo cancellation), and one ordered playback queue fed by native TTS buffers (`AVSpeechSynthesizer.write`) and sidecar PCM.
    - **`stop`:** flushes the queue and cancels pending synthesis within 50 ms.
