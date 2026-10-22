@@ -35,7 +35,7 @@ Research on 2026-10-22 (three agents; sources in the session record) found:
    - Narration events are spoken directly, with no model call.
    - Approvals keep the T-301 rules unchanged: a transcript is relayed via `voice.tool_call {tool:'approve'}`, voice never approves tier 3, and tier 2 needs the exact read-back.
 5. **Processes:**
-   - The Swift helper gains a long-lived `--voice` mode, compiled with `swiftc` like `--pty`. It does mic capture (AVAudioEngine with voice processing for echo cancellation), native STT, native TTS and one ordered playback queue.
+   - A separate Swift binary, `omnis-voice-helper` (`packages/tools/native-os/helpers/macos-voice/Sources/`), runs a long-lived `--voice` mode. It is compiled with `swiftc` against the macOS 26 SDK and imports AVFAudio and Speech directly (`SpeechAnalyzer` is Swift-only, so it cannot use the main helper's libSystem-only runtime loading; verified to compile and run here). The main helper stays libSystem-only. The shell finds the binary through `OMNIS_VOICE_HELPER`. The voice binary does mic capture (AVAudioEngine with voice processing for echo cancellation), native STT, native TTS and one ordered playback queue.
    - The helper spawns and owns the speech sidecar `omnis-speech`. That is an arm64 Python process in a `uv` environment under `~/.omnis/speech`, with models under `~/.omnis/models`. It returns PCM to the helper for playback.
    - The Tauri shell supervises the helper (restart with backoff, killed by the kill switch) and exposes allowlisted commands to the UI.
    - Node never spawns Python.
