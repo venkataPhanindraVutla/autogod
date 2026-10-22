@@ -1,0 +1,92 @@
+# Omnis — to-do tracker
+
+The single list of everything still open. `tasks/STATUS.md` remains the per-task board; this file also tracks live checks, owner actions and follow-ups. Tick items as they close and add new ones at the bottom of their section.
+
+Last updated: 2026-10-22, main at `2b309e6`.
+
+## 1. Builds in flight
+- [ ] **B13 — local voice (ADR-0009).**
+  - [ ] T-307: voice I/O engine (`omnis-voice-helper` + speech sidecar + bench).
+  - [ ] T-308: local front-of-house (`voice.turn`), persona local voices, shell supervision, settings and audition.
+  - [ ] Merge both. Re-check the lockfile and the `uv.lock`. Full suite ×3, `cargo test` (shell and watchdog). Write `tasks/reports/B13.md`.
+
+## 2. Build queue
+- [ ] **B14 wave A** (after B13 merges):
+  - [ ] T-501: onboarding and just-in-time permissions.
+  - [ ] T-503: ledger viewer and opt-in diagnostics.
+- [ ] **B14 wave B:** T-504, Settings window plus an accessibility pass (axe audit, keyboard, VoiceOver).
+- [ ] **Phase 4: Windows, then Linux.** T-400, T-401, T-402, T-410, T-411. Needs a Windows and a Linux machine or VM to test on.
+- [ ] **Phase 5 product items that need outside accounts:**
+  - [ ] T-500: ephemeral-key backend. Needs a hosting decision; v1 stays bring-your-own-key.
+  - [ ] T-502: signing, notarization and updates. Needs an Apple Developer ID.
+
+## 3. Final test pass (live, on this Mac, at the end)
+Run these with the owner after the last build merges. Record results in `tasks/reports/final-live.md` and fix issues as follow-up tasks.
+
+**Setup**
+- [ ] Build the main helper and set `OMNIS_MACOS_HELPER`.
+- [ ] Build the voice helper and set `OMNIS_VOICE_HELPER`.
+- [ ] Build the watchdog (`SDKROOT=…/MacOSX26.sdk`).
+- [ ] Launch with `tauri dev`.
+
+**Onboarding (T-501)**
+- [ ] Fresh data dir. Walk every step: API key into the Keychain, folders, voice, permissions overview.
+- [ ] Each permission is asked for only on first use. A denied one shows the card, and "Open System Settings" works.
+
+**Voice, local mode (ADR-0009)**
+- [ ] Download a Premium or Enhanced macOS voice (System Settings → Accessibility → Spoken Content). Pick it as the neutral voice.
+- [ ] Install the models from Settings (Qwen3-TTS, Kokoro, Parakeet). The integrator fills the `models.lock.json` sha256 pins first.
+- [ ] "Prepare voices" builds a designed clip for each persona.
+- [ ] Record the 40 bench phrases (`bench record`), then run the bench (`OMNIS_VOICE_LIVE=1`) and review `tasks/reports/voice-bench.md`:
+  - [ ] STT: `apple` vs `parakeet`. Set the default.
+  - [ ] TTS: `designed` vs `instruct` vs `kokoro`. Check against the latency budget; set the default strategy.
+- [ ] Audition every persona by ear. Velvet stays warm and never drifts into anything sexual.
+- [ ] Composite task by voice ("find the PDFs I downloaded this week and summarise them in a doc"): narration plays and the timeline updates.
+- [ ] Tier-2 by voice: the read-back is spoken in the neutral voice, word for word, and "yes" approves.
+- [ ] Tier-3 by voice: the voice sends you to the confirm sheet, and a spoken "yes" does nothing.
+- [ ] Barge-in: pressing push-to-talk cuts playback. "Stop" cancels the task.
+- [ ] Kill switch (`Ctrl+Opt+Shift+Backspace`) halts the daemon, tools and voice helper.
+- [ ] Persona switch changes delivery only; the same confirmations appear.
+- [ ] Network panel and logs: no audio leaves the Mac, and no transcript text appears in logs or the ledger.
+
+**Voice, Realtime mode (gate 3 sign-off, `tasks/reports/gate-3.md` steps 1–8)**
+- [ ] Run steps 1–8 with the OpenAI key, including whether `reasoning.effort` is accepted.
+- [ ] Mark gate 3 PASSED.
+
+**Connectors and tools (manual checks listed in each README)**
+- [ ] Gmail, Microsoft Graph mail, IMAP/SMTP.
+- [ ] Slack, Teams.
+- [ ] Keychain credential broker.
+- [ ] Browser extension and native-messaging bridge.
+- [ ] Meetings: join, mute, camera, share.
+- [ ] GUI automation live (`OMNIS_GUI_LIVE=1`).
+- [ ] Media: transport, Vision background removal, screen capture and recording, AV trim.
+
+**Polish (T-503, T-504)**
+- [ ] The ledger viewer shows "Verified". Export works.
+- [ ] Diagnostics are off by default; once on, the file has no personal content.
+- [ ] VoiceOver walkthrough of all panels; keyboard only, no mouse.
+
+## 4. Owner actions
+- [ ] Add the OpenAI key in Settings → API key.
+- [ ] Download a Premium or Enhanced macOS voice (see §3).
+- [ ] Record the 40 bench phrases (about 5 minutes).
+- [ ] Optional: install arm64 Node 22 LTS. That removes Rosetta from the daemon and the toolchain workarounds.
+- [ ] Optional: install full Xcode, or repair the Command Line Tools. That fixes SwiftPM (the `swift-package` dyld error) and the broken SDK 27, and would let us use Swift packages such as FluidAudio and TTSKit.
+- [ ] Optional: replace the x86_64 Homebrew in `/usr/local` with arm64 Homebrew in `/opt/homebrew`.
+
+## 5. Integrator follow-ups (Claude)
+- [ ] Fill the sha256 pins in `apps/speech-sidecar/models.lock.json` from Hugging Face.
+- [ ] After the bench: record the chosen STT and TTS defaults in ADR-0009 and the settings defaults.
+- [ ] Add the Parakeet CC-BY-4.0 attribution to About, and the Qwen3-TTS and Kokoro licence notices.
+- [ ] Decide whether to remove Realtime mode (needs a new ADR) once local voice passes the live tests.
+- [ ] Capability metadata for required OS permissions: replace T-501's `PERMISSION_FOR_CAPABILITY` UI table with a contract field (needs an ADR).
+- [ ] Planner: add an instructions slot for specialist hints (`agents/README.md`).
+- [ ] Commit `SDKROOT` handling into the build scripts, or document it in the root README, so builds work without remembering it.
+
+## 6. Known limits (accepted for now)
+- Meetings GUI ports are interfaces only until the harness composes real ones.
+- When untrusted content first appears mid-task after a tier-3 block, the user gets two prompts instead of one.
+- macOS grade C/D items stay as documented limits: per-app volume, moving windows across Spaces, hotspot, WhatsApp.
+- No wake word: push-to-talk only. Adding one means training our own openWakeWord model, because the stock models are non-commercial.
+- Persona style is fixed per designed clip, not steered per sentence, unless the bench shows `instruct` fits the latency budget.
