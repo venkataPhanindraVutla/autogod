@@ -123,6 +123,14 @@ const PAYMENT_AUTOCOMPLETE = new Set([
   'transaction-currency',
 ])
 
+/**
+ * ADR-0008. English labels only; non-English labels are out of scope and rely
+ * on the declared action_purpose. Draft-saving labels (save draft, preview,
+ * schedule) contain none of these verbs.
+ */
+const PUBLISH_LABEL =
+  /\b(?:publish(?:ing)?|post|go\s+live|make\s+public|share\s+publicly|submit\s+for\s+review|tweet|send\s+to\s+all)\b/i
+
 const PAYMENT_LABEL =
   /\b(?:buy|pay|purchase|place\s+order|complete\s+order|subscribe|checkout|check\s+out|confirm\s+payment)\b/i
 
@@ -244,6 +252,12 @@ export function triggerMatches(
     if (valuesFor(args, PAGE_URL_KEYS).some((value) => urlIsPayment(value))) return true
     if (valuesFor(args, new Set(['field_purpose'])).some((value) => purposeIsPayment(value))) return true
     return valuesFor(args, new Set(['action_label'])).some((value) => PAYMENT_LABEL.test(value))
+  }
+  if (trigger === 'publish_or_post') {
+    // Same stance as payment: a declaration can raise the tier, never lower it,
+    // and the tool re-checks the live element name against the label.
+    if (valuesFor(args, new Set(['action_purpose'])).some((value) => value.trim().toLowerCase() === 'publish')) return true
+    return valuesFor(args, new Set(['action_label'])).some((value) => PUBLISH_LABEL.test(value))
   }
   return false
 }

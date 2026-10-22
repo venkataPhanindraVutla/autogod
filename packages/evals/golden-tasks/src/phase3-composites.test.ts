@@ -108,7 +108,7 @@ describe('T-306 composite golden tasks', () => {
     expect(pass.decisions.find((item) => item.nodeId === 'attach')).toMatchObject({ tier: 2, voiceCanApprove: false })
   })
 
-  const click = (action_label: string, page_url = 'https://studio.example.com/upload') => ({
+  const click = (action_label: string, page_url = 'https://studio.example.com/upload', trigger = 'payment_or_purchase') => ({
     id: 'click',
     capability: {
       id: 'browser.page.click',
@@ -116,12 +116,23 @@ describe('T-306 composite golden tasks', () => {
       rungs: ['T3'],
       dry_run: true,
       idempotency_key: 'browser.page.click',
-      tier_escalation: [{ trigger: 'payment_or_purchase', raise_to: 3 }],
+      tier_escalation: [{ trigger, raise_to: 3 }],
     },
     args: { ref: 'e20', page_url, action_label },
   })
 
-  it('CMP-003 policy: a publish-like click (payment label on the upload page) is tier 3 and voice cannot approve it', () => {
+  it('T-022 CMP-003 policy: a real Publish click on the upload page is tier 3 via publish_or_post, and Save draft stays tier 1', () => {
+    for (const label of ['Publish', 'Post', 'Go live', 'Make public']) {
+      const decision = evaluateGraph([click(label, undefined, 'publish_or_post')], context).decisions[0]!
+      expect(decision, label).toMatchObject({ baseTier: 1, tier: 3, confirmation: 'confirm', voiceCanApprove: false })
+      expect(decision.escalations, label).toEqual(['publish_or_post'])
+    }
+    for (const label of ['Save draft', 'Preview']) {
+      expect(evaluateGraph([click(label, undefined, 'publish_or_post')], context).decisions[0], label).toMatchObject({ tier: 1, confirmation: 'auto' })
+    }
+  })
+
+  it('CMP-003 policy: a payment-label click on the upload page is tier 3 and voice cannot approve it', () => {
     for (const label of ['Buy promotion', 'Pay to boost', 'Subscribe', 'Complete order']) {
       const decision = evaluateGraph([click(label)], context).decisions[0]!
       expect(decision, label).toMatchObject({ baseTier: 1, tier: 3, confirmation: 'confirm', voiceCanApprove: false })

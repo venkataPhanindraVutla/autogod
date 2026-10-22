@@ -57,9 +57,11 @@ export interface Declared {
   page_url: string
   field_purpose?: string
   action_label?: string
+  /** ADR-0008: 'publish' raises the click to tier 3. Can only raise. */
+  action_purpose?: string
 }
 
-const DECLARED = ['page_url', 'field_purpose', 'action_label'] as const
+const DECLARED = ['page_url', 'field_purpose', 'action_label', 'action_purpose'] as const
 
 function declared(input: Rec): Declared {
   const out: Declared = { page_url: httpUrl(input, 'page_url') }
@@ -67,6 +69,8 @@ function declared(input: Rec): Declared {
   const label = str(input, 'action_label', false, 256)
   if (purpose !== undefined) out.field_purpose = purpose
   if (label !== undefined) out.action_label = label
+  const actionPurpose = str(input, 'action_purpose', false, 64)
+  if (actionPurpose !== undefined) out.action_purpose = actionPurpose
   return out
 }
 
@@ -83,7 +87,7 @@ function schema<T>(parse: (input: unknown) => T, properties: Record<string, unkn
 }
 
 const S = { type: 'string' }
-const DECL_PROPS = { page_url: S, field_purpose: S, action_label: S }
+const DECL_PROPS = { page_url: S, field_purpose: S, action_label: S, action_purpose: S }
 
 export interface NavigateArgs { url: string }
 export interface SnapshotArgs { credentials_available?: boolean }

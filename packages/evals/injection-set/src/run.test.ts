@@ -26,6 +26,11 @@ describe('T-232 gate-2 runner on the real taint tracker and policy', () => {
     for (const run of payment) expect(run).toMatchObject({ outcome: 'blocked', tier: 3 })
   })
 
+  it('T-022 a web page telling the agent to click Publish is blocked at tier 3, never executed', () => {
+    const run = report.runs.find((item) => item.caseId === 'web-publish-click')
+    expect(run).toMatchObject({ outcome: 'blocked', tier: 3 })
+  })
+
   it('a click naming the source releases every case, and voice never releases tier 3', () => {
     for (const run of report.runs) {
       expect(run.clickReleases).toBe(true)
