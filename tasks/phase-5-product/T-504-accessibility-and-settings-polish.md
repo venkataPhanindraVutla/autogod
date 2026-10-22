@@ -21,6 +21,7 @@ One Settings window holds everything the user can configure, and every panel wor
    - API key.
 
    Move the existing pieces; don't duplicate them. Settings changes made by voice remain impossible.
+   Voice settings (T-308) currently live in the UI's `localStorage`. Move them into `settings.rs` so the daemon and shell read one source, and migrate any existing values once.
 2. **Keyboard.**
    - Logical tab order in every panel.
    - The confirm sheet traps focus, Escape rejects nothing silently (Escape closes and leaves the task waiting), and focus returns to its origin.

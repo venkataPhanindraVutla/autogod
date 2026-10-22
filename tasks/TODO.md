@@ -7,10 +7,11 @@ Last updated: 2026-10-22, main at `2b309e6`.
 ## 1. Builds in flight
 - [ ] **B13 — local voice (ADR-0009).**
   - [ ] T-307: voice I/O engine (`omnis-voice-helper` + speech sidecar + bench).
-  - [ ] T-308: local front-of-house (`voice.turn`), persona local voices, shell supervision, settings and audition.
+  - [x] T-308: local front-of-house (`voice.turn`), persona local voices, shell supervision, settings and audition. Merged as `5161563`.
   - [ ] Merge both. Re-check the lockfile and the `uv.lock`. Full suite ×3, `cargo test` (shell and watchdog). Write `tasks/reports/B13.md`.
 
 ## 2. Build queue
+- [ ] **T-309 — no content in gateway logs for voice.** The gateway log and tracer record the redacted model input, so `voice.turn` transcripts and replies reach local logs. Add a per-call `record_content: false` option and use it for `voice.turn`. Needed before the final test pass.
 - [ ] **B14 wave A** (after B13 merges):
   - [ ] T-501: onboarding and just-in-time permissions.
   - [ ] T-503: ledger viewer and opt-in diagnostics.
@@ -81,6 +82,8 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 - [ ] Add the Parakeet CC-BY-4.0 attribution to About, and the Qwen3-TTS and Kokoro licence notices.
 - [ ] Decide whether to remove Realtime mode (needs a new ADR) once local voice passes the live tests.
 - [ ] Capability metadata for required OS permissions: replace T-501's `PERMISSION_FOR_CAPABILITY` UI table with a contract field (needs an ADR).
+- [ ] Gateway transport: add native `tools` support. `voice.turn` and the planner currently pass tool schemas inside the structured input.
+- [ ] Align T-308 `MODEL_SIZES` (`apps/shell/ui/src/voice/localSettings.ts`) with T-307 `models.lock.json` names and sizes.
 - [ ] Planner: add an instructions slot for specialist hints (`agents/README.md`).
 - [ ] Commit `SDKROOT` handling into the build scripts, or document it in the root README, so builds work without remembering it.
 
