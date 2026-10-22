@@ -71,7 +71,7 @@ function describe(block: Block, index: number): { index: number; type: string; d
 
 async function readBack(target: string, expected: Uint8Array): Promise<DocxSnapshot> {
   const onDisk = new Uint8Array(await readFile(target))
-  if (sha256(onDisk) !== sha256(expected)) throw new OpError('E_UNSUPPORTED', 'the file system did not confirm the change')
+  if (sha256(onDisk) !== sha256(expected)) throw new OpError('E_PARTIAL', 'the file system did not confirm the change')
   await validateDocx(onDisk)
   return readDocx(onDisk)
 }
@@ -138,7 +138,7 @@ export async function executeEdit(args: EditArgs, ctx: ToolContext): Promise<Too
     const committed = await commitWrite(target, bytes, versionsDir)
     const confirmed = await readBack(target, bytes)
     if (JSON.stringify(confirmed.paragraphs) !== JSON.stringify(edited.paragraphs)) {
-      return failed(false, 'E_UNSUPPORTED', 'the file system did not confirm the change')
+      return failed(false, 'E_PARTIAL', 'the file system did not confirm the change')
     }
     return applied(before, { ...planned, sha256: sha256(bytes), backup_path: committed.backup, ...counts(confirmed) }, committed.handle)
   } catch (error) {

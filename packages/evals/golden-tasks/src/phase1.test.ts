@@ -247,7 +247,7 @@ describe('T-132 phase-1 golden suites', () => {
       golden: '—',
       status: 'Not scheduled (documented limit)',
     })
-    expect(rows.get('UC-WEB-001')).toMatchObject({ golden: '—', status: 'Planned' })
+    expect(rows.get('UC-WEB-001')?.status).toMatch(/^Built/)
     expect(rows.get('UC-CMP-005')?.status).toBe('Planned')
     for (const [uc, row] of rows) {
       if (row.status === 'Done') expect(PHASE1).toContain(uc)

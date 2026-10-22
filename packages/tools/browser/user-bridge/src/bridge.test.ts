@@ -341,3 +341,17 @@ describe('MCP entry and relay', () => {
     expect(lines.find((l) => l.id === 3)!.result.structuredContent.ok).toBe(true)
   })
 })
+
+describe('traceability (T-023b)', () => {
+  it('UC-WEB-001 and UC-WEB-003 rows list the real capability ids and are Built', async () => {
+    const text = await readFile(path.join(import.meta.dirname, '../../../../../docs/traceability.md'), 'utf8')
+    const rows = new Map(text.split('\n').filter((l) => l.startsWith('| UC-WEB-00')).map((l) => [l.split('|')[1]!.trim(), l.split('|').map((c) => c.trim())]))
+    const real = new Set(tools(seeded()).tools.map((x) => x.id))
+    const ids = (uc: string) => rows.get(uc)![3]!.split(',').map((id) => id.trim())
+    expect(ids('UC-WEB-001').sort()).toEqual(['browser.tab.close', 'browser.tab.close_many', 'browser.tab.focus', 'browser.tab.group', 'browser.tab.list', 'browser.tab.open', 'browser.tab.pin'])
+    expect(ids('UC-WEB-003')).toEqual(['browser.session.incognito_open'])
+    for (const id of [...ids('UC-WEB-001'), ...ids('UC-WEB-003')]) expect(real.has(id), id).toBe(true)
+    expect(rows.get('UC-WEB-001')![8]).toMatch(/^Built/)
+    expect(rows.get('UC-WEB-003')![8]).toMatch(/^Built/)
+  })
+})

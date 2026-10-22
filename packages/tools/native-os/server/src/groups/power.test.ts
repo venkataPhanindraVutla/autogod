@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { swiftc } from '../test-helper-binary.js'
+import { swiftc } from '@omnis/shared/testing/swift'
 import { createLogger } from '../../../../../shared/src/index.js'
 import type { ErrorCode } from '../../../../../capability-spec/src/index.js'
 import {

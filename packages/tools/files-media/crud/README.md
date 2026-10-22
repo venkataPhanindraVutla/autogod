@@ -16,7 +16,7 @@ Each capability is tier 1, rung T0, `dry_run: true`, with `idempotency_key` on t
 | `files.crud.rename_batch` | Applies one rule to the direct child files of `path` | Restores the previous names |
 | `files.crud.set_permissions` | Reads or sets POSIX mode and the macOS hidden flag | Restores the previous mode and flag |
 
-`dry_run: true` returns `before` / `after` and does not create, rename, trash, or chmod. Delete moves the directory entry into `trash_dir` (both must sit inside a granted root). This package does not call the system Trash and does not unlink. Permanent delete, ACL edits, ownership changes, and image `date_taken` / `resolution` return `E_UNSUPPORTED`.
+`dry_run: true` returns `before` / `after` and does not create, rename, trash, or chmod. Delete moves the directory entry into `trash_dir` (both must sit inside a granted root). This package does not call the system Trash and does not unlink. Permanent delete, ACL edits, ownership changes, and image `date_taken` / `resolution` return `E_UNSUPPORTED`. `set_permissions` reads the file back after the change; a mode or flag that did not take returns `E_PARTIAL`.
 
 ## Rename rule
 

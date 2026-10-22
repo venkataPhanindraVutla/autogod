@@ -94,13 +94,13 @@ describe('Transport state read back after each action (tests per verb)', () => {
     }
   }
 
-  it('a player that ignores the command is E_UNSUPPORTED with before and after, never success', async () => {
+  it('a player that ignores the command is E_PARTIAL with before and after, never success', async () => {
     const state = freshPlayer()
     state.obeys = false
     const control = createPlayerControlTool({ executor: fakeOsascript(state), sleep: noSleep, readBackAttempts: 3 })
     const result = parse(await control.run({ player: 'music', action: 'play' }, live()))
     expect(result.ok).toBe(false)
-    expect(result.error?.code).toBe('E_UNSUPPORTED')
+    expect(result.error?.code).toBe('E_PARTIAL')
     expect(result.error?.explanation).toContain('did not confirm play')
     expect(result.before).toMatchObject({ state: 'paused' })
     expect(result.after).toMatchObject({ state: 'paused' })
@@ -307,11 +307,11 @@ describe('Image edit never overwrites without the flag; undo works', () => {
     expect(await readdir(root)).toEqual(['photo.png'])
   })
 
-  it('a result whose size differs from the plan is rolled back and refused', async () => {
+  it('a result whose size differs from the plan is E_PARTIAL, rolled back and refused', async () => {
     const { root, source, tool } = await setup({ skewOutput: true })
     const result = parse(await tool.run({ source, operations: [{ op: 'resize', width: 100 }] }, live()))
     expect(result.ok).toBe(false)
-    expect(result.error?.code).toBe('E_UNSUPPORTED')
+    expect(result.error?.code).toBe('E_PARTIAL')
     expect((await readdir(root)).filter((name) => !name.startsWith('.'))).toEqual(['photo.png'])
     await expect(stat(path.join(root, 'photo-edited.png'))).rejects.toThrow()
   })

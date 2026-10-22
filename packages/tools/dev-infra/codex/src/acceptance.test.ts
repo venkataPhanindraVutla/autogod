@@ -31,8 +31,8 @@ import type { RgRunner } from './ripgrep.js'
 import { useHelperPty } from '../../shell/src/testing/helper-binary.js'
 
 // T-127: the PTY comes from the compiled helper, not /usr/bin/python3.
-beforeAll(() => {
-  useHelperPty()
+beforeAll(async () => {
+  await useHelperPty()
 }, 240_000)
 
 const dirs: string[] = []

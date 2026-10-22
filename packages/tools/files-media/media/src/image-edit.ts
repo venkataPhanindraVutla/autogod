@@ -156,7 +156,7 @@ export function createImageEditTool(deps: ImageEditDeps = {}) {
         if (written.undo_handle) await undoJournal(written.undo_handle)
         return failedResult({
           dryRun: false,
-          code: 'E_UNSUPPORTED',
+          code: 'E_PARTIAL',
           explanation: 'the edited file does not have the expected size, so it was removed',
           before,
           reason: 'the unverified output was rolled back',
