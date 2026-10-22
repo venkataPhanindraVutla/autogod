@@ -38,7 +38,7 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-111 | [Files CRUD and rename](phase-1-macos-core/T-111-files-crud-and-rename.md) | Phase 1 — macOS core | T-002 | Done |
 | T-112 | [Archive and conversion](phase-1-macos-core/T-112-archive-and-conversion.md) | Phase 1 — macOS core | T-002 | Done |
 | T-113 | [Storage hogs, cleanup and dedupe](phase-1-macos-core/T-113-storage-hogs-cleanup-and-dedupe.md) | Phase 1 — macOS core | T-002 | Done |
-| T-114 | [AV trim and audio replace](phase-1-macos-core/T-114-av-trim-and-audio-replace.md) | Phase 1 — macOS core | T-112, T-306 | In progress (B12) |
+| T-114 | [AV trim and audio replace](phase-1-macos-core/T-114-av-trim-and-audio-replace.md) | Phase 1 — macOS core | T-112, T-306 | Done |
 | T-120 | [Dev shell executor and command policy](phase-1-macos-core/T-120-dev-shell-executor-and-command-policy.md) | Phase 1 — macOS core | T-005 | Done |
 | T-121 | [Dev environment, runtimes and packages](phase-1-macos-core/T-121-dev-environment-runtimes-and-packages.md) | Phase 1 — macOS core | T-120 | Done |
 | T-122 | [Git, gh and secret scan](phase-1-macos-core/T-122-git-gh-and-secret-scan.md) | Phase 1 — macOS core | T-120 | Done |
