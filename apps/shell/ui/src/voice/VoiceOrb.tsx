@@ -30,7 +30,14 @@ export function VoiceOrb({ state }: { state: OrbState }) {
  * Push-to-talk control. Until T-305 forwards the Tauri hotkey, the button is
  * the trigger; call `client.pressTalk()` / `releaseTalk()` from the host event later.
  */
-export function VoicePanel({ options }: { options: Omit<VoiceClientOptions, 'onState'> }) {
+export function VoicePanel({
+  options,
+  onClient,
+}: {
+  options: Omit<VoiceClientOptions, 'onState'>
+  /** T-305: lets the host drive push-to-talk and narration on the client this panel owns. */
+  onClient?: (client: ReturnType<typeof createVoiceClient>) => void
+}) {
   const [state, setState] = useState<OrbState>('idle')
   const [error, setError] = useState<string | null>(null)
   const client = useMemo(
@@ -38,7 +45,10 @@ export function VoicePanel({ options }: { options: Omit<VoiceClientOptions, 'onS
     // The client owns a live connection; rebuild only if the caller swaps its IPC.
     [options.ipc],
   )
-  useEffect(() => () => client.close(), [client])
+  useEffect(() => {
+    onClient?.(client)
+    return () => client.close()
+  }, [client])
   return (
     <div data-panel="voice" className="flex items-center gap-2">
       <VoiceOrb state={state} />

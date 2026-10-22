@@ -157,6 +157,8 @@ export async function startLauncher(options: LauncherOptions): Promise<Launcher>
   const runtime = options.runtime ?? ensureRuntimeDir()
   const watchdogConfig = options.manifest.watchdog?.enabled ? options.manifest.watchdog : undefined
   const watchdogTimeoutMs = watchdogConfig?.timeoutMs
+  // The shell host starts the one watchdog itself (same heartbeat and lock paths) and sets this for omnisd.
+  const watchdogExternal = baseEnv.OMNIS_WATCHDOG_EXTERNAL === '1'
   let stopping = false
   let started = false
 
@@ -408,7 +410,7 @@ export async function startLauncher(options: LauncherOptions): Promise<Launcher>
   let args: string[] = []
   try {
     args = watchdogArgs({ pgid, runtime, timeoutMs: watchdogTimeoutMs })
-    if (watchdogConfig) {
+    if (watchdogConfig && !watchdogExternal) {
       const spawned = spawn(watchdogConfig.command, [...watchdogConfig.args, ...args], {
         stdio: 'ignore',
         shell: false,

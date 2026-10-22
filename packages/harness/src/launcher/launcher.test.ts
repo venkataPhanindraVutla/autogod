@@ -295,6 +295,42 @@ describe('T-017 acceptance', () => {
   })
 })
 
+describe('external watchdog (T-305)', () => {
+  it('OMNIS_WATCHDOG_EXTERNAL=1 skips spawning a watchdog but still writes the heartbeat and passes the lock path', async () => {
+    const dir = tempDir()
+    const log = path.join(dir, 'gui.log')
+    const watchdogFile = path.join(dir, 'watchdog-args.json')
+    vi.stubEnv('FAKE_WATCHDOG_ARGS', watchdogFile)
+    cleanups.push(() => vi.unstubAllEnvs())
+    const { launcher } = await launch(
+      manifestOf(
+        [fakeServer('gui', ['gui.fake.press'], { FAKE_LOG: log })],
+        { enabled: true, command: process.execPath, args: [scripts.watchdog], timeoutMs: 6000 },
+      ),
+      { env: { ...process.env, OMNIS_WATCHDOG_EXTERNAL: '1' }, heartbeatEveryMs: 20 },
+    )
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(existsSync(watchdogFile)).toBe(false)
+    expect(Number.isFinite(Number(readFileSync(launcher.runtime.heartbeatPath, 'utf8')))).toBe(true)
+    const [child] = lines(log)
+    expect(child?.lock).toBe(launcher.runtime.lockPath)
+    expect(child?.heartbeat).toBe(launcher.runtime.heartbeatPath)
+    expect(launcher.watchdogArgs).toEqual(watchdogArgs({ pgid: 4242, runtime: launcher.runtime, timeoutMs: 6000 }))
+  })
+
+  it('without the variable the launcher still spawns its own watchdog', async () => {
+    const dir = tempDir()
+    const watchdogFile = path.join(dir, 'watchdog-args.json')
+    vi.stubEnv('FAKE_WATCHDOG_ARGS', watchdogFile)
+    cleanups.push(() => vi.unstubAllEnvs())
+    await launch(
+      manifestOf([fakeServer('a', ['a.one.use'])], { enabled: true, command: process.execPath, args: [scripts.watchdog], timeoutMs: 6000 }),
+      { env: { ...process.env, OMNIS_WATCHDOG_EXTERNAL: '0' } },
+    )
+    await until(() => existsSync(watchdogFile))
+  })
+})
+
 describe('launcher behaviour', () => {
   it('writes a parseable heartbeat and removes it on a clean stop', async () => {
     const { launcher } = await launch(manifestOf([fakeServer('a', ['a.one.use'])]), { heartbeatEveryMs: 20 })

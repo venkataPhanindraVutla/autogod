@@ -1,0 +1,22 @@
+{
+  "ipc_methods": [
+    "task.submit",
+    "task.answer",
+    "task.confirm",
+    "task.reject",
+    "task.resume_human",
+    "task.cancel",
+    "task.save_recipe",
+    "task.status",
+    "task.list",
+    "voice.session",
+    "voice.tool_call",
+    "trigger.create",
+    "trigger.enable",
+    "trigger.disable",
+    "trigger.delete",
+    "trigger.list",
+    "trigger.cancel_fire"
+  ],
+  "extra": []
+}

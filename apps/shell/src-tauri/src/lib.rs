@@ -1,0 +1,261 @@
+//! Omnis desktop host (Tauri 2): tray, global shortcuts, daemon + watchdog supervision and the IPC bridge.
+//! The webview gets exactly two doors: the `ipc_call` command (allowlisted methods) and host events.
+pub mod allowlist;
+pub mod ipc;
+pub mod settings;
+pub mod shortcuts;
+pub mod supervisor;
+
+use serde_json::Value;
+use shortcuts::{Action, PttGate, Role};
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use supervisor::{BackoffPolicy, CommandSpec, Supervisor, SupervisorConfig};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
+use tauri_plugin_notification::NotificationExt;
+
+pub const EVENT_CHANNEL: &str = "omnis://event";
+pub const PTT_CHANNEL: &str = "omnis://ptt";
+pub const COMMAND_BAR_CHANNEL: &str = "omnis://command-bar";
+
+struct HostState {
+    socket: PathBuf,
+    supervisor: Arc<Supervisor>,
+}
+
+#[tauri::command]
+async fn ipc_call(
+    method: String,
+    params: Option<Value>,
+    state: State<'_, HostState>,
+) -> Result<Value, ipc::IpcFailure> {
+    ipc::call(&state.socket, &method, params.unwrap_or(Value::Null)).await
+}
+
+/// Same per-user runtime directory the launcher uses (`<tmpdir>/omnis`, mode 0700), so the watchdog,
+/// the daemon and the tools agree on the heartbeat and lock paths.
+fn runtime_dir() -> std::io::Result<PathBuf> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    let dir = std::env::temp_dir().join("omnis");
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(&dir)?;
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+    Ok(dir)
+}
+
+fn repo_root() -> PathBuf {
+    std::env::var_os("OMNIS_REPO_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."))
+}
+
+fn daemon_spec(settings: &settings::Settings, data_dir: &Path, socket: &Path) -> CommandSpec {
+    let root = repo_root();
+    CommandSpec {
+        program: std::env::var_os("OMNIS_NODE")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("node")),
+        args: [
+            "--disable-warning=ExperimentalWarning",
+            "--experimental-transform-types",
+            "--import",
+            "./config/ts-register.mjs",
+            "packages/harness/src/daemon/main.ts",
+        ]
+        .map(String::from)
+        .to_vec(),
+        cwd: Some(root),
+        env: settings.daemon_env(data_dir, socket),
+    }
+}
+
+fn watchdog_program() -> PathBuf {
+    if let Some(path) = std::env::var_os("OMNIS_WATCHDOG_BIN") {
+        return PathBuf::from(path);
+    }
+    let sibling = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("omnis-watchdog")));
+    match sibling {
+        Some(path) if path.exists() => path,
+        _ => PathBuf::from("omnis-watchdog"),
+    }
+}
+
+fn toggle_command_bar(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        if window.is_visible().unwrap_or(false) && window.is_focused().unwrap_or(false) {
+            let _ = window.hide();
+        } else {
+            let _ = window.show();
+            let _ = window.set_focus();
+            let _ = app.emit(COMMAND_BAR_CHANNEL, ());
+        }
+    }
+}
+
+fn apply(app: &AppHandle, action: Action, gate: &Mutex<PttGate>) {
+    match action {
+        Action::ToggleCommandBar => toggle_command_bar(app),
+        Action::PushToTalk(phase) => {
+            if let Some(phase) = gate.lock().unwrap().filter(phase) {
+                let _ = app.emit(PTT_CHANNEL, shortcuts::ptt_event_payload(phase));
+            }
+        }
+        Action::KillSwitch => {
+            let _ = app.state::<HostState>().supervisor.kill_switch();
+        }
+    }
+}
+
+fn register_shortcuts(app: &AppHandle) -> Result<(), String> {
+    let chords = [
+        (shortcuts::COMMAND_BAR_CHORD, Role::CommandBar),
+        (shortcuts::PUSH_TO_TALK_CHORD, Role::PushToTalk),
+        (shortcuts::KILL_SWITCH_CHORD, Role::KillSwitch),
+    ];
+    for (chord, _) in chords {
+        let shortcut = Shortcut::from_str(chord).map_err(|e| e.to_string())?;
+        // A chord taken by another app must not stop the host: the watchdog keeps its own kill hook.
+        if let Err(error) = app.global_shortcut().register(shortcut) {
+            eprintln!("omnis-shell: could not register {chord}: {error}");
+        }
+    }
+    Ok(())
+}
+
+pub fn run() {
+    let data_dir = settings::data_dir(
+        std::env::var("OMNIS_DATA_DIR").ok().as_deref(),
+        std::env::var("HOME").ok().as_deref(),
+    );
+    let loaded = settings::Settings::load(&data_dir).unwrap_or_else(|error| {
+        eprintln!("omnis-shell: {error}; using defaults");
+        settings::Settings::default()
+    });
+    let runtime = runtime_dir().expect("the per-user runtime directory must be creatable");
+    let socket = runtime.join("omnisd.sock");
+    let _ = std::fs::remove_file(&socket);
+    let supervisor = Arc::new(Supervisor::start(SupervisorConfig {
+        daemon: daemon_spec(&loaded, &data_dir, &socket),
+        watchdog_program: watchdog_program(),
+        heartbeat: runtime.join("heartbeat"),
+        lock: runtime.join("input.lock"),
+        backoff: BackoffPolicy::default(),
+        poll: Duration::from_millis(250),
+    }));
+
+    let handler_roles: Vec<(Shortcut, Role)> = [
+        (shortcuts::COMMAND_BAR_CHORD, Role::CommandBar),
+        (shortcuts::PUSH_TO_TALK_CHORD, Role::PushToTalk),
+        (shortcuts::KILL_SWITCH_CHORD, Role::KillSwitch),
+    ]
+    .iter()
+    .map(|(chord, role)| {
+        (
+            Shortcut::from_str(chord).expect("chord constants parse"),
+            *role,
+        )
+    })
+    .collect();
+    let gate = Arc::new(Mutex::new(PttGate::default()));
+
+    let stream_socket = socket.clone();
+    let quit_supervisor = supervisor.clone();
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(move |app, shortcut, event| {
+                    let Some((_, role)) = handler_roles.iter().find(|(s, _)| s == shortcut) else {
+                        return;
+                    };
+                    let phase = match event.state() {
+                        ShortcutState::Pressed => shortcuts::Phase::Pressed,
+                        ShortcutState::Released => shortcuts::Phase::Released,
+                    };
+                    if let Some(action) = shortcuts::route(*role, phase) {
+                        apply(app, action, &gate);
+                    }
+                })
+                .build(),
+        )
+        .manage(HostState { socket, supervisor })
+        .invoke_handler(tauri::generate_handler![ipc_call])
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            register_shortcuts(&handle)?;
+
+            let show = MenuItem::with_id(app, "show", "Show Omnis", true, None::<&str>)?;
+            let kill = MenuItem::with_id(app, "kill", "Kill switch", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show, &kill, &quit])?;
+            let mut tray = TrayIconBuilder::new()
+                .menu(&menu)
+                .tooltip("Omnis")
+                .on_menu_event(move |app, event| match event.id.as_ref() {
+                    "show" => toggle_command_bar(app),
+                    "kill" => {
+                        let supervisor = app.state::<HostState>().supervisor.clone();
+                        std::thread::spawn(move || {
+                            let _ = supervisor.kill_switch();
+                        });
+                    }
+                    "quit" => {
+                        quit_supervisor.stop();
+                        app.exit(0);
+                    }
+                    _ => {}
+                });
+            if let Some(icon) = app.default_window_icon() {
+                tray = tray.icon(icon.clone());
+            }
+            tray.build(app)?;
+
+            // Daemon events go to the webview; the ones that need the user also notify while the window is hidden.
+            let events_handle = handle.clone();
+            tauri::async_runtime::spawn(ipc::stream_events(stream_socket, move |event: Value| {
+                if let Some((title, body)) = ipc::notification_for(&event) {
+                    let hidden = events_handle
+                        .get_webview_window("main")
+                        .map(|w| !w.is_visible().unwrap_or(false))
+                        .unwrap_or(true);
+                    if hidden {
+                        let _ = events_handle
+                            .notification()
+                            .builder()
+                            .title(title)
+                            .body(body)
+                            .show();
+                    }
+                }
+                let _ = events_handle.emit(EVENT_CHANNEL, event);
+            }));
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("error while building the Omnis shell");
+
+    app.run(|app, event| match event {
+        // Closing the window hides it; the app lives in the tray until Quit.
+        tauri::RunEvent::WindowEvent {
+            event: tauri::WindowEvent::CloseRequested { api, .. },
+            label,
+            ..
+        } => {
+            api.prevent_close();
+            if let Some(window) = app.get_webview_window(&label) {
+                let _ = window.hide();
+            }
+        }
+        tauri::RunEvent::Exit => app.state::<HostState>().supervisor.stop(),
+        _ => {}
+    });
+}

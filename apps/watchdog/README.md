@@ -25,6 +25,8 @@ The chord is Ctrl+Opt+Shift+. (`ctrl+alt+shift+period`). Registering it needs an
 | `--lock` | Present while GUI automation holds the pointer. Halt deletes it. |
 | `--pgid` | Tool process group. `0` and `1` are refused. |
 
+A `SIGUSR1` to the watchdog halts exactly like the hotkey (the Tauri shell forwards its kill chord this way).
+
 Halt prints `reason` and `lock_released` only. It does not print file bodies.
 
 ## Tests
