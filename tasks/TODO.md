@@ -19,7 +19,7 @@ Last updated: 2026-10-22, after B14 (main at `f50e831`+). All planned macOS buil
 - [ ] **Phase 4: Windows and Linux (ADR-0010, `tasks/B15-builder-rules.md`).**
   - [x] Wave A: T-403 TS platform layer and IPC token (merged `973ee80`); T-404 Rust host portability (merged `142ab73`); T-410 Rust Linux helper (merged `a5ff9a1`).
   - [x] Wave B (all merged): T-405 native-os server wiring; T-400 Windows helper; T-411 Linux tool adapters; T-401 Windows tool adapters; T-402 Windows browser, comms and docs.
-  - [ ] Wave C: T-406 phase-4 golden evals in the Linux container and the gate-4 report; T-420 cross-platform local voice.
+  - [ ] Wave C: T-406 phase-4 golden evals and the gate-4 report (in progress); T-420 cross-platform local voice (merged).
 - [ ] **Phase 5 product items that need outside accounts:**
   - [ ] T-500: ephemeral-key backend. Needs a hosting decision; v1 stays bring-your-own-key.
   - [ ] T-502: signing, notarization and updates. Needs an Apple Developer ID.
@@ -118,6 +118,8 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 
 ## 5. Integrator follow-ups (Claude)
 - [ ] Fill `apps/speech-sidecar/models.lock.json`: verify the Hugging Face repo names, then pin each revision and sha256. The installer refuses `"PIN"` entries.
+- [ ] Pin the T-420 ONNX models too: `parakeet-tdt-0.6b-v3-onnx` (placeholder repo `csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8`) and `kokoro-82m-onnx` (placeholder `fastrtc/kokoro-onnx`). Verify the repos, then the revisions and sha256 values.
+- [ ] The real `sherpa-onnx` and `kokoro-onnx` engines have never loaded a model; check them on Linux and Windows during the live pass.
 - [ ] During the live bench, fix the `mlx-audio` and `parakeet-mlx` call shapes in `apps/speech-sidecar` `real_engines.py`. They have never run against real models.
 - [ ] After the bench: record the chosen STT and TTS defaults in ADR-0009 and the settings defaults.
 - [ ] Add the Parakeet CC-BY-4.0 attribution to About, and the Qwen3-TTS and Kokoro licence notices.

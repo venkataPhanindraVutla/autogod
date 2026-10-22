@@ -13,7 +13,8 @@
     "build": "turbo run build",
     "voice:bench:record": "pnpm --filter @omnis/speech-sidecar bench:record",
     "voice:bench": "pnpm --filter @omnis/speech-sidecar bench:run",
-    "test:linux": "docker/linux-test.sh"
+    "test:linux": "docker/linux-test.sh",
+    "test:linux:voice": "docker/linux-voice-test.sh"
   },
   "devDependencies": {
     "@types/node": "^22.19.0",

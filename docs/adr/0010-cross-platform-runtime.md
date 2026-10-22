@@ -73,8 +73,16 @@ The phase-4 plan said C# for the Windows helper. This machine has no .NET SDK. I
    - `config/tool-servers.json` entries gain `platforms: ["darwin","linux","win32"]`. The launcher skips servers whose list excludes the current platform.
    - Default roots use known folders from the platform layer (Desktop, Documents, Downloads), not `~/` literals.
 9. **Voice.**
-   - On Windows and Linux, `voice.mode` defaults to `realtime` (WebRTC in the webview; WebView2 on Windows). Local voice there is a later task: ONNX STT/TTS in the sidecar, plus native neutral TTS (SAPI/OneCore, speech-dispatcher), keeping ADR-0009 appendix A unchanged.
-   - WebRTC in WebKitGTK may be missing on some Linux distributions; the UI then offers text only.
+   - Local voice on Windows and Linux (T-420) is the Rust `omnis-voice-helper`.
+     - Audio: `cpal` for capture and playback.
+     - Echo cancellation: on Windows the communications endpoint; on Linux the PulseAudio echo-cancel source.
+     - Neutral voice: OneCore `Windows.Media.SpeechSynthesis` on Windows, speech-dispatcher over SSIP on Linux.
+     - Sidecar engines, ONNX: Parakeet TDT v3 int8 (`sherpa-onnx`) and Kokoro (`kokoro-onnx`).
+     - The ADR-0009 appendix A protocol is unchanged.
+   - Qwen3-TTS is Apple-only for now. Elsewhere, personas use Kokoro voices and speed.
+   - Neutral segments never use the sidecar on any OS: with no OS voice, the helper emits `error native_tts_unavailable` and does not fall back to a model voice.
+   - `voice.mode` defaults to `local` on Windows and Linux when the voice helper and sidecar are installed, otherwise `realtime`.
+   - WebRTC in WebKitGTK may be missing on some Linux distributions; Realtime mode then offers text only.
 10. **Testing.**
     - Swift-compiling suites are `skipIf(process.platform !== 'darwin')`.
     - `pnpm test:linux` runs lint, typecheck, the whole vitest suite and the Rust Linux helper tests inside a `node:22-bookworm` container, built from `docker/linux-test.Dockerfile`. Linux CI (`ubuntu-latest`) must be green.

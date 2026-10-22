@@ -108,3 +108,8 @@ JSON lines over the sidecar's stdio. PCM is base64 16-bit mono at the model's ra
 - `models.install` accepts `apple-stt` and `apple-stt:<locale>`, which the helper handles itself. It also accepts the sidecar keys in `models.lock.json`.
 - The helper has extra one-shot modes, `--record <path> <seconds>` and `--transcribe <wav> [glossary.txt]`, used by the bench.
 - New IPC: `voice.close {conversation_id}` drops that conversation's history. `voice.local_config` also takes optional `settings` and also returns `design_prompt` and `design_prompt_hash`.
+- From T-420, in the Rust `omnis-voice-helper` (Windows and Linux):
+  - `listen.start` with engine `apple` fails with `stt_unavailable`, and `status.stt_engines` lists `parakeet` or nothing.
+  - The helper reads the sidecar's `status.engines` and skips unavailable engines at once (`fallback_reason: model_missing`).
+  - New error codes: `native_tts_unavailable` (no OS voice; the neutral text is still never sent to the sidecar) and `voice_processing_unavailable` (no echo cancellation; reported once).
+  - Fake mode emits `fake.audio` events for tests.

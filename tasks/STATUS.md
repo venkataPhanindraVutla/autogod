@@ -84,7 +84,7 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-406 | [Phase-4 evals and gate-4 report](phase-4-windows-linux/T-406-phase-4-evals-and-gate.md) | Phase 4 — Windows and Linux | T-405, T-411, T-400, T-401, T-402 | In progress |
 | T-410 | [Rust helper workspace and Linux helper](phase-4-windows-linux/T-410-linux-helper-and-system-capabilities.md) | Phase 4 — Windows and Linux | ADR-0010 | Done |
 | T-411 | [Linux tool adapters](phase-4-windows-linux/T-411-linux-parity.md) | Phase 4 — Windows and Linux | T-403, T-405 | Done |
-| T-420 | [Cross-platform local voice](phase-4-windows-linux/T-420-cross-platform-local-voice.md) | Phase 4 — Windows and Linux | T-400, T-410, ADR-0009 | In progress |
+| T-420 | [Cross-platform local voice](phase-4-windows-linux/T-420-cross-platform-local-voice.md) | Phase 4 — Windows and Linux | T-400, T-410, ADR-0009 | Done |
 | T-500 | [Ephemeral-key backend](phase-5-product/T-500-ephemeral-key-backend.md) | Phase 5 — Product | — | Ready |
 | T-501 | [Onboarding and permissions flow](phase-5-product/T-501-onboarding-and-permissions-flow.md) | Phase 5 — Product | T-305, T-308 | Done |
 | T-502 | [Signing, notarization and updates](phase-5-product/T-502-signing-notarization-and-updates.md) | Phase 5 — Product | — | Ready |
