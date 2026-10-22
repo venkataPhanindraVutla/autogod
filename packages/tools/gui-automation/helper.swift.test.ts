@@ -120,6 +120,33 @@ describe.skipIf(process.platform !== 'darwin')('T-230 GUI.swift fixture dispatch
     expect(shot.after).toEqual({ path: '/tmp/omnis-fixture-shot.png', width: 1440, height: 900 })
   })
 
+  it('never drives Omnis itself: its Confirm button, or input while it is in front (review 2026-10-23)', () => {
+    const omnis = {
+      ...fixture,
+      frontmost: 'ai.omnis.shell',
+      elements: [...fixture.elements, { ref: '77:0.1', app: 'ai.omnis.shell', role: 'AXButton', title: 'Confirm', enabled: true }],
+    }
+    writeFileSync(path.join(work, 'omnis.json'), JSON.stringify(omnis))
+    const env = { OMNIS_GUI_FIXTURE: path.join(work, 'omnis.json') }
+    for (const [method, params] of [
+      ['gui.ax.find', { app: 'ai.omnis.shell', role: 'AXButton' }],
+      ['gui.ax.press', { ref: '77:0.1' }],
+      ['gui.ax.set_value', { ref: '77:0.1', value: 'x' }],
+      ['gui.vision.key', { chord: 'return' }],
+      ['gui.vision.type', { text: 'yes' }],
+      ['gui.vision.click', { x: '10', y: '10' }],
+    ] as const) {
+      for (const dryRun of [true, false]) {
+        const result = ask(method, params, dryRun, env)
+        expect(result.error?.code, `${method} dry=${dryRun}`).toBe('E_DENIED')
+        expect(result.error?.explanation).toBe('Omnis does not drive its own window')
+      }
+    }
+    // Another app's button is still pressable while Omnis is in front; reading is never blocked.
+    expect(ask('gui.ax.press', { ref: '42:0.1' }, false, env).ok).toBe(true)
+    expect(ask('gui.ax.read_value', { ref: '42:0.2' }, false, env).ok).toBe(true)
+  })
+
   it('failure path: a denied permission is E_DENIED', () => {
     writeFileSync(path.join(work, 'denied.json'), JSON.stringify({ ...fixture, accessibility: 'denied' }))
     const result = ask('gui.ax.find', { app: 'com.example.app', role: 'AXButton' }, false, { OMNIS_GUI_FIXTURE: path.join(work, 'denied.json') })

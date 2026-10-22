@@ -50,6 +50,9 @@ func guiDispatch(method: String, params: [(String, JSON)], dryRun: Bool) -> JSON
     return guiError(dryRun: dryRun, code: "E_UNSUPPORTED", explanation: "live GUI input is disabled (OMNIS_GUI_LIVE not set)")
   }
   let args: JSON = .object(params)
+  if guiTargetsOmnis(method, args, fixture) {
+    return guiError(dryRun: dryRun, code: "E_DENIED", explanation: "Omnis does not drive its own window")
+  }
   switch method {
   case "gui.ax.find": return guiFind(args, dryRun, fixture)
   case "gui.ax.press": return guiPress(args, dryRun, fixture)
@@ -382,6 +385,47 @@ private struct GUILive {
     else { return nil }
     return GUILive(ax: ax, cf: cf, cg: cg, oc: oc)
   }
+}
+
+/// Omnis never drives its own window. A GUI step could otherwise press Omnis's Confirm button, or send
+/// Return to it while it is in front, and approve a waiting tier-3 action as if the user had clicked.
+private let guiOmnisBundles: Set<String> = ["ai.omnis.shell"]
+private let guiOmnisExecutables: Set<String> = ["omnis-shell", "Omnis"]
+private let guiRefMethods: Set<String> = ["gui.ax.press", "gui.ax.set_value"]
+private let guiInputMethods: Set<String> = ["gui.vision.click", "gui.vision.type", "gui.vision.key", "gui.vision.scroll"]
+
+private func guiTargetsOmnis(_ method: String, _ args: JSON, _ fixture: JSON?) -> Bool {
+  if method == "gui.ax.find" { return guiOmnisBundles.contains(guiString(args, "app") ?? "") }
+  if guiRefMethods.contains(method) {
+    guard let ref = guiString(args, "ref") else { return false }
+    if let fixture { return guiOmnisBundles.contains(guiString(guiFixtureElement(fixture, ref) ?? .null, "app") ?? "") }
+    guard let pid = Int32(ref.split(separator: ":", maxSplits: 1).first ?? "") else { return false }
+    return guiLiveIsOmnis(pid)
+  }
+  if guiInputMethods.contains(method) {
+    if let fixture { return guiOmnisBundles.contains(guiString(fixture, "frontmost") ?? "") }
+    guard let live = GUILive.shared else { return false }
+    let pool = live.oc.poolPush()
+    defer { live.oc.poolPop(pool) }
+    let workspace = live.oc.id(live.oc.cls("NSWorkspace"), "sharedWorkspace")
+    guard let front = live.oc.id(workspace, "frontmostApplication") else { return false }
+    return guiLiveIsOmnis(live.oc.int32(front, "processIdentifier"))
+  }
+  return false
+}
+
+private func guiLiveIsOmnis(_ pid: Int32) -> Bool {
+  guard pid > 0, let live = GUILive.shared else { return false }
+  let pool = live.oc.poolPush()
+  defer { live.oc.poolPop(pool) }
+  guard let app = live.oc.idInt(live.oc.cls("NSRunningApplication"), "runningApplicationWithProcessIdentifier:", Int(pid)) else {
+    return false
+  }
+  if let bundle = live.oc.text(live.oc.id(app, "bundleIdentifier")), guiOmnisBundles.contains(bundle) { return true }
+  if let url = live.oc.id(app, "executableURL"), let name = live.oc.text(live.oc.id(url, "lastPathComponent")) {
+    return guiOmnisExecutables.contains(name)
+  }
+  return false
 }
 
 private func guiLiveDisplaySize() -> (Double, Double) { GUILive.shared?.cg.mainDisplaySize() ?? (0, 0) }
