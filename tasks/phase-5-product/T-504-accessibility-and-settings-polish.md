@@ -2,59 +2,44 @@
 
 | Field | Value |
 |---|---|
-| Phase | Phase 5 — Product |
-| Depends on | T-305 |
-| PRD use cases | — |
+| Phase | Phase 5 — Product (B14 wave B, after T-501 and T-503 merge) |
+| Depends on | T-305, T-308, T-501, T-503 |
 | Target path | `apps/shell/ui` |
-| Size | S |
-| Owner | Cursor (builder) |
-| Reviewer | Claude (architect) |
+| Size | M |
 
 ## Goal
+One Settings window holds everything the user can configure, and every panel works with the keyboard and VoiceOver.
 
-Accessibility audit and settings screens.
+## Requirements
+1. **Settings window.** Sections:
+   - General: granted folders, tier-2 mode.
+   - Voice: from T-308.
+   - Permissions: from T-501.
+   - Privacy: diagnostics, from T-503.
+   - Activity: the ledger viewer.
+   - Shortcuts: a read-only list of the chords from config.
+   - API key.
 
-## Context to read first
+   Move the existing pieces; don't duplicate them. Settings changes made by voice remain impossible.
+2. **Keyboard.**
+   - Logical tab order in every panel.
+   - The confirm sheet traps focus, Escape rejects nothing silently (Escape closes and leaves the task waiting), and focus returns to its origin.
+   - The command bar is reachable with one chord.
+   - No action is mouse-only.
+3. **Screen readers.**
+   - The voice orb exposes its state through an `aria-live` region (listening, thinking, speaking).
+   - Timeline steps are a list with status text, not color alone.
+   - Tier-3 confirmations are announced assertively.
+4. **Motion and contrast.**
+   - Respect `prefers-reduced-motion`.
+   - Text and controls meet WCAG AA contrast in light and dark.
+5. **Audit.** An automated audit runs `axe-core` over every panel in its fixture states (idle, running, confirm tier 2 and tier 3, takeover, onboarding, settings sections, ledger). It reports zero serious or critical violations.
+6. **Tests.** jsdom with Testing Library: keyboard-only walkthroughs of the onboarding flow, the confirm sheet (approve and reject) and the settings sections; the audit test.
 
-1. `AGENTS.md` (rules that always apply)
-2. `ARCHITECTURE.md`: §2 (layers), §3 (action ladder), §4 (orchestration), §6 (safety)
-3. `.cursor/rules/*.mdc`
-4. `apps/shell/ui/README.md`
-5. `packages/capability-spec` (once T-001 is merged, it is the only contract you may use)
+## Allowed new dev dependencies
+`axe-core`, `jsdom`, `@testing-library/react`, `@testing-library/user-event`. The integrator updates the lockfile.
 
-## Deliverables
-
-- Code, tests and an updated `README.md` under `apps/shell/ui`
-- Row for `T-504` moved to Done in `tasks/STATUS.md`
-- Matching rows in `docs/traceability.md` for the listed use cases (if any)
-
-## Interface
-
-Capabilities, tiers and rungs come from `packages/capability-spec`. Do not add fields, tiers or rungs locally. If the brief seems to need one, stop and write it in **Questions** below.
-
-## Acceptance criteria
-
-- [ ] Automated accessibility audit has zero serious violations
-- [ ] keyboard-only navigation works for all panels
-
-## Out of scope
-
-- Anything listed in a later task in `tasks/STATUS.md`
-- New capabilities not named in this brief
-- UI beyond what this brief names
-
-## Safety checklist (answer in the PR)
-
-- [ ] Every mutating capability declares tier, dry_run, an idempotency key, and an undo handle (or the reason it has none)
-- [ ] No secret, file body or screenshot is written to logs
-- [ ] Tainted (untrusted) input never reaches a tier ≥2 argument
-- [ ] Model calls go through `ModelGateway` only
-- [ ] Layer boundaries respected (`tools/*` imports only `capability-spec` and `shared`; `harness` never imports `tools/*`)
-
-## Done when
-
-PR merged with passing tests, README updated, STATUS row moved to Done, zero boundary-lint violations, and the reviewer's five gates passed (see `tasks/README.md`).
-
-## Questions
-
-_Cursor: list anything ambiguous here instead of guessing. Do not proceed on an assumption that changes behavior._
+## Acceptance
+- [ ] Automated accessibility audit: zero serious or critical violations (test).
+- [ ] Keyboard-only navigation works for all panels (tests).
+- [ ] Lint, typecheck, full suite green; README lists a manual VoiceOver check.
