@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { HelperCall, HelperToolResult } from '../bridge.js'
 import type { NativeOsServer, NativeOsToolResult } from '../registry.js'
 import { PER_APP_AUDIO_EXPLANATION, createAudioTools, register, type AudioPort } from './audio.js'
@@ -361,6 +361,12 @@ describe('T-101 native audio', () => {
   })
 
   it('an aborted call and a missing helper do not open a device', async () => {
+    // No helper configured, whatever the ambient env says (the Linux container exports one).
+    vi.stubEnv('OMNIS_NATIVE_HELPER', undefined)
+    vi.stubEnv('OMNIS_MACOS_HELPER', undefined)
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
     const { fake, tool } = harness()
     const aborted = await tool('native.audio.set_volume').run(
       { action: 'set', level: 10 },
