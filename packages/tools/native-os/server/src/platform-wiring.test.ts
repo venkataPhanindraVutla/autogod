@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { HelperCall, HelperSession, HelperToolResult } from './bridge.js'
 import { createAudioTools } from './groups/audio.js'
 import { createConnectivityTools } from './groups/connectivity.js'
@@ -172,6 +172,12 @@ describe('power on a non-macOS system', () => {
   })
 
   it('without a helper the local pmset fallback exists only on macOS', async () => {
+    // No helper configured, whatever the ambient env says (the Linux container exports one).
+    vi.stubEnv('OMNIS_NATIVE_HELPER', undefined)
+    vi.stubEnv('OMNIS_MACOS_HELPER', undefined)
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
     const ran: string[][] = []
     const run = async (argv: readonly string[]) => {
       ran.push([...argv])

@@ -1,5 +1,6 @@
 import { Button } from '../components/ui/button'
-import { PERMISSION_INFO, STATE_LABEL, type PermissionsController } from './permissions'
+import { systemNames } from '../lib/systemNames'
+import { PERMISSION_INFO, stateLabels, type PermissionsController } from './permissions'
 import { useStore } from './store'
 
 const cardClass = 'flex flex-col gap-2 rounded-xl border border-border bg-card p-4 text-sm text-card-foreground'
@@ -19,7 +20,7 @@ export function PermissionCard({ controller }: { controller: PermissionsControll
       <p className="text-muted-foreground">{info.why} Only this feature is paused; everything else still works.</p>
       {state ? (
         <p data-state={state} className="text-xs text-muted-foreground">
-          Status: {STATE_LABEL[state] ?? state}
+          Status: {stateLabels()[state] ?? state}
         </p>
       ) : null}
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
@@ -38,7 +39,7 @@ export function PermissionCard({ controller }: { controller: PermissionsControll
   )
 }
 
-/** The one-time note before the first push-to-talk. The macOS prompt itself comes later, from the voice helper. */
+/** The one-time note before the first push-to-talk. The system prompt itself comes later, from the voice helper. */
 export function MicExplainer({ controller, chord }: { controller: PermissionsController; chord: string | null }) {
   const { micExplainer, error } = useStore(controller.store)
   if (!micExplainer) return null
@@ -47,7 +48,7 @@ export function MicExplainer({ controller, chord }: { controller: PermissionsCon
       <h2 className="font-medium">Omnis listens only while you hold the key</h2>
       <p className="text-muted-foreground">
         {chord ? `Hold ${formatChord(chord)} and speak; let go and it stops. ` : ''}
-        macOS will ask for microphone access the first time Omnis starts listening. Nothing is recorded in between.
+        {systemNames().osName} will ask for microphone access the first time Omnis starts listening. Nothing is recorded in between.
       </p>
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
       <div>

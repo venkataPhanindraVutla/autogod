@@ -759,6 +759,8 @@ fn the_advertised_methods_are_exactly_what_is_registered() {
         "windows.focus",
         "utilities.clipboard.read",
         "keychain.set",
+        "apps.open_url",
+        "registry.set_user_key",
         "permissions.probe",
         "proc.kill_tree",
         "proc.listeners",

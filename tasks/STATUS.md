@@ -77,7 +77,7 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-309 | [No content in gateway logs for voice](phase-3-voice-recipes/T-309-gateway-no-content-recording.md) | Phase 3 — Voice, personas, media, recipes | T-004, T-308 | Done |
 | T-400 | [Windows helper (Rust)](phase-4-windows-linux/T-400-windows-helper-scaffold-and-system-capabilities.md) | Phase 4 — Windows and Linux | T-410 | Done |
 | T-401 | [Windows tool adapters (files and dev)](phase-4-windows-linux/T-401-windows-files-and-dev-parity.md) | Phase 4 — Windows and Linux | T-400, T-405, T-411 | In progress |
-| T-402 | [Windows browser, comms and docs](phase-4-windows-linux/T-402-windows-browser-comms-and-docs-parity.md) | Phase 4 — Windows and Linux | T-400, T-405, T-411 | In progress |
+| T-402 | [Windows browser, comms and docs](phase-4-windows-linux/T-402-windows-browser-comms-and-docs-parity.md) | Phase 4 — Windows and Linux | T-400, T-405, T-411 | Done |
 | T-403 | [TypeScript platform layer, IPC token, portable paths](phase-4-windows-linux/T-403-ts-platform-layer.md) | Phase 4 — Windows and Linux | ADR-0010 | Done |
 | T-404 | [Rust host portability](phase-4-windows-linux/T-404-rust-host-portability.md) | Phase 4 — Windows and Linux | ADR-0010 | Done |
 | T-405 | [native-os server cross-platform wiring](phase-4-windows-linux/T-405-native-os-server-wiring.md) | Phase 4 — Windows and Linux | T-403, T-410 | Done |

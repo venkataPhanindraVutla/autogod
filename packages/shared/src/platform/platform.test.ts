@@ -199,6 +199,10 @@ describe('T-403 platform layer beyond the contract', () => {
       expect(childEnvNames(info).some((name) => /KEY|TOKEN|SECRET/i.test(name))).toBe(false)
     }
     expect(childEnvNames(mac)).toEqual(['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'SHELL'])
+    // Windows tool servers find Edge, Chrome and LibreOffice under the program directories.
+    expect(childEnvNames(win)).toEqual(expect.arrayContaining(['ProgramFiles', 'ProgramFiles(x86)']))
+    // The helper's bare environment does not get them.
+    expect(Object.keys(baseEnv({}, { ...win, env: { ProgramFiles: 'C:\\Program Files' } }))).not.toContain('ProgramFiles')
   })
 
   it('helperBinary prefers OMNIS_NATIVE_HELPER and falls back to the alias', () => {

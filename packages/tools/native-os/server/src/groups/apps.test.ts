@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { NativeOsTool, NativeOsToolResult } from '../registry.js'
 import { createNativeOsRegistry } from '../registry.js'
 import {
@@ -396,6 +396,12 @@ describe('T-105 native apps and windows', () => {
   })
 
   it('a disconnected bridge does not launch an application', async () => {
+    // No helper configured, whatever the ambient env says (the Linux container exports one).
+    vi.stubEnv('OMNIS_NATIVE_HELPER', undefined)
+    vi.stubEnv('OMNIS_MACOS_HELPER', undefined)
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
     bindAppsBridge(null)
     const result = await byId('native.app.launch_quit').run({ action: 'launch', app: 'Notes' }, live('none'))
     expect(result.ok).toBe(false)

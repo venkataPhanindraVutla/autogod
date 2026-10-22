@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Button } from '../components/ui/button'
 import type { IpcBridge } from '../ipc/bridge'
+import { systemNames, type SystemNames } from '../lib/systemNames'
 import { createDiagnosticsController, type DiagnosticsActions, type DiagnosticsView } from './auditController'
 
 /**
@@ -8,12 +9,12 @@ import { createDiagnosticsController, type DiagnosticsActions, type DiagnosticsV
  * for a pointer activation and 'key' when the button was activated from the keyboard (click detail 0).
  * There is no voice path.
  */
-export function DiagnosticsPanel({ view, actions }: { view: DiagnosticsView; actions?: DiagnosticsActions }) {
+export function DiagnosticsPanel({ view, actions, names = systemNames() }: { view: DiagnosticsView; actions?: DiagnosticsActions; names?: SystemNames }) {
   return (
     <section data-panel="diagnostics" className="rounded-xl border border-border bg-card p-4 text-card-foreground">
       <h2 className="mb-3 text-xs font-medium tracking-wide text-muted-foreground uppercase">Diagnostics</h2>
       <p className="mb-3 text-sm text-muted-foreground">
-        Off by default. When on, Omnis keeps event kinds, capability ids, tiers, error codes, timings and counts on this Mac for 30 days. No paths, text, transcripts, recipients or URLs. Nothing is uploaded.
+        Off by default. When on, Omnis keeps event kinds, capability ids, tiers, error codes, timings and counts on {names.thisDevice} for 30 days. No paths, text, transcripts, recipients or URLs. Nothing is uploaded.
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <Button

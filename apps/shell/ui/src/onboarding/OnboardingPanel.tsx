@@ -3,7 +3,8 @@ import { Button } from '../components/ui/button'
 import { STEPS, type OnboardingFlow } from './flow'
 import { PERMISSION_NAMES } from './hostApi'
 import { formatChord } from './PermissionCard'
-import { PERMISSION_INFO, STATE_LABEL, type PermissionsController } from './permissions'
+import { systemNames } from '../lib/systemNames'
+import { PERMISSION_INFO, stateLabels, type PermissionsController } from './permissions'
 import { useStore } from './store'
 
 const TITLES: Record<(typeof STEPS)[number], string> = {
@@ -49,7 +50,7 @@ export function OnboardingPanel({
       {name === 'welcome' ? <Welcome kill={state.shortcuts?.kill_switch ?? null} /> : null}
       {name === 'api_key' ? (
         <div data-step-body="api_key" className="flex flex-col gap-2 text-sm">
-          <p className="text-muted-foreground">Omnis needs an OpenAI API key to plan tasks. It is stored in your Keychain and never shown again.</p>
+          <p className="text-muted-foreground">Omnis needs an OpenAI API key to plan tasks. It is stored in your {systemNames().keychain} and never shown again.</p>
           {apiKey ?? <p className="text-muted-foreground">Setting a key is not available in this build.</p>}
         </div>
       ) : null}
@@ -82,8 +83,8 @@ export function OnboardingPanel({
 function Welcome({ kill }: { kill: string | null }) {
   return (
     <div data-step-body="welcome" className="flex flex-col gap-2 text-sm">
-      <p>Omnis is a local assistant for this Mac. It does things for you by typing or by voice, and asks before anything risky.</p>
-      <p className="text-muted-foreground">Your files and your voice stay on this Mac. Only the text of your requests goes to the model you chose.</p>
+      <p>Omnis is a local assistant for {systemNames().thisDevice}. It does things for you by typing or by voice, and asks before anything risky.</p>
+      <p className="text-muted-foreground">Your files and your voice stay on {systemNames().thisDevice}. Only the text of your requests goes to the model you chose.</p>
       <p data-kill-switch>
         Kill switch: <kbd className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs">{kill ? formatChord(kill) : '…'}</kbd> stops everything at once.
       </p>
@@ -137,7 +138,7 @@ export function Overview({ permissions }: { permissions: PermissionsController }
               {PERMISSION_INFO[name].label}
               <span className="block text-xs text-muted-foreground">{PERMISSION_INFO[name].why}</span>
             </span>
-            <span className="text-muted-foreground">{status ? (STATE_LABEL[status[name]] ?? status[name]) : 'Unknown'}</span>
+            <span className="text-muted-foreground">{status ? (stateLabels()[status[name]] ?? status[name]) : 'Unknown'}</span>
           </li>
         ))}
       </ul>

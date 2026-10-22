@@ -25,7 +25,7 @@ import { openLedger } from '../ledger/index.js'
 import { loadManifest } from '../launcher/manifest.js'
 import { openTaskStore } from '../runtime/index.js'
 import { createMemoryVectorStore, createToolRetriever } from '../retriever/index.js'
-import { createHelperKeychainBackend } from '../credentials/index.js'
+import { createHelperKeychainBackend, createKeychainAdapter } from '../credentials/index.js'
 import { createApiKeySource } from './api-key.js'
 import { startDaemon } from './daemon.js'
 import { parseRoots } from './roots.js'
@@ -65,6 +65,8 @@ async function main(): Promise<void> {
     diagnostics: { appVersion: process.env.OMNIS_APP_VERSION ?? '0.0.0' },
     // Without the helper there is nowhere to store a key; the method is simply not served.
     ...(helper ? { settings: { setApiKey: (key: string) => apiKey.set(key) } } : {}),
+    // `credentialEnv` entries of the manifest (the browser bridge's OMNIS_BRIDGE_SECRET) are read from the OS store here, on every platform.
+    ...(helper ? { launcher: { credentials: createKeychainAdapter(createHelperKeychainBackend({ binary: helper })) } } : {}),
     manifest: await loadManifest(manifestPath),
     manifestDir: path.dirname(manifestPath),
     retriever: createToolRetriever({ gateway, store: createMemoryVectorStore() }),

@@ -1,7 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { CapabilitySchema } from '../../../../../capability-spec/src/index.ts'
 import type { HelperToolResult } from '../bridge.js'
 import {
@@ -499,6 +499,12 @@ describe('T-130 utilities', () => {
   })
 
   it('the default bridge does not call the operating system', async () => {
+    // No helper configured, whatever the ambient env says (the Linux container exports one).
+    vi.stubEnv('OMNIS_NATIVE_HELPER', undefined)
+    vi.stubEnv('OMNIS_MACOS_HELPER', undefined)
+    onTestFinished(() => {
+      vi.unstubAllEnvs()
+    })
     const result = await utilCalendar.run(
       { action: 'query', store: 'event', start: '2026-06-15T00:00:00.000Z', end: '2026-06-16T00:00:00.000Z' },
       ctx(),

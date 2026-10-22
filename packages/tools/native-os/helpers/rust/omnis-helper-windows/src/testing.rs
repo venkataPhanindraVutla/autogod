@@ -12,6 +12,8 @@ use crate::host::{
     BatteryReading, Hive, Host, Listener, MemoryReading, PowerApi, PrivacyApi, ProcRow, ProcessApi, Scheme,
     SecretError, SecretStore, TerminateError,
 };
+use crate::openurl::FakeUrls;
+use crate::registry::FakeRegistry;
 use crate::unavailable::Unavailable;
 
 #[derive(Default)]
@@ -222,6 +224,8 @@ pub struct TestHost {
     pub privacy: Arc<FakePrivacy>,
     pub procs: Arc<FakeProcs>,
     pub power: Arc<FakePower>,
+    pub registry: Arc<FakeRegistry>,
+    pub urls: Arc<FakeUrls>,
 }
 
 impl TestHost {
@@ -235,6 +239,8 @@ impl TestHost {
         let procs = Arc::new(FakeProcs::default());
         *procs.me.lock().unwrap() = 4242;
         let power = Arc::new(FakePower::default());
+        let registry = Arc::new(FakeRegistry::default());
+        let urls = Arc::new(FakeUrls::default());
         let host = Host {
             env: Arc::new(env),
             audio: Mutex::new(Box::new(Unavailable)),
@@ -246,11 +252,13 @@ impl TestHost {
             privacy: privacy.clone(),
             procs: procs.clone(),
             power: power.clone(),
+            registry: registry.clone(),
+            urls: urls.clone(),
             settle: Duration::ZERO,
             sample: Duration::ZERO,
             wait: Duration::ZERO,
         };
-        TestHost { host, secrets, privacy, procs, power }
+        TestHost { host, secrets, privacy, procs, power, registry, urls }
     }
 }
 

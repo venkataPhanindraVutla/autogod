@@ -376,6 +376,45 @@ describe('launcher behaviour', () => {
     expect(seen('/helper')).toBe('/helper')
   })
 
+  it('credentialEnv: the broker store value reaches the child env as that variable, on every platform, and a missing one leaves it unset', async () => {
+    const asked: string[] = []
+    const store = (value: string | null | Error) => ({
+      get: async (name: string) => {
+        asked.push(name)
+        if (value instanceof Error) throw value
+        return value
+      },
+    })
+    const server = { ...fakeServer('cred', ['cred.one.use']), credentialEnv: { OMNIS_BRIDGE_SECRET: 'omnis-bridge' } }
+    const parsed = ToolServerSchema.parse(server)
+    expect(parsed.credentialEnv).toEqual({ OMNIS_BRIDGE_SECRET: 'omnis-bridge' })
+    const runtime = ensureRuntimeDir({ baseDir: tempDir() })
+    const infos = [
+      { os: 'win32' as const, env: {}, homedir: 'C:\\Users\\Ana', username: 'Ana' },
+      { os: 'linux' as const, env: {}, homedir: '/home/ana', uid: 1000, username: 'ana' },
+    ]
+    for (const info of infos) {
+      const env = buildChildEnv(parsed, runtime, { PATH: '/bin' }, info, { OMNIS_BRIDGE_SECRET: 's'.repeat(64) })
+      expect(env.OMNIS_BRIDGE_SECRET).toBe('s'.repeat(64))
+    }
+    expect(buildChildEnv(parsed, runtime, { PATH: '/bin' }).OMNIS_BRIDGE_SECRET).toBeUndefined()
+    // The launcher reads the store before it spawns; a missing or failing credential never stops the server.
+    for (const value of [null, new Error('keychain failed with secret-xyz')]) {
+      const up = await launch(manifestOf([server]), { credentials: store(value) })
+      expect(up.launcher.status()[0]?.state).toBe('up')
+    }
+    const found = await launch(manifestOf([server]), { credentials: store('v'.repeat(64)) })
+    expect(found.launcher.status()[0]?.state).toBe('up')
+    expect(asked).toEqual(['omnis-bridge', 'omnis-bridge', 'omnis-bridge'])
+  })
+
+  it('the committed manifest resolves the browser bridge secret from the omnis-bridge credential', () => {
+    const committed = parseManifest(JSON.parse(readFileSync(path.join(REPO, 'config/tool-servers.json'), 'utf8')))
+    expect(committed.servers.find((server) => server.id === 'browser-bridge')?.credentialEnv).toEqual({ OMNIS_BRIDGE_SECRET: 'omnis-bridge' })
+    expect(() => parseManifest({ version: 1, servers: [{ ...fakeServer('x', ['x.one.use']), credentialEnv: { OMNIS_BRIDGE_SECRET: '{{cred:a}}' } }] })).toThrow()
+    expect(() => parseManifest({ version: 1, servers: [{ ...fakeServer('x', ['x.one.use']), credentialEnv: { OMNIS_RUNTIME_DIR: 'a' } }] })).toThrow()
+  })
+
   it('refuses a server that advertises a capability without a valid contract', async () => {
     const error = await launch(manifestOf([fakeServer('sloppy', ['sloppy.one.use'], { FAKE_NO_META: '1' })])).catch((e: unknown) => e)
     expect(error).toMatchObject({ code: 'E_BAD_CAPABILITY' })

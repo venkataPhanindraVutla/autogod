@@ -29,7 +29,7 @@ const providers = createProviderRegistry([
 const gateway = createGateway({
   // gmail, graph_mail, imap_smtp (T-211). IMAP account settings are supplied by the app layer.
   connectors: createConnectorRegistry([...createEmailConnectors(), createSlackConnector(), createTeamsConnector()]),
-  // Keychain through the helper when OMNIS_MACOS_HELPER is set, otherwise E_UNSUPPORTED (T-108).
+  // Keychain through the helper when OMNIS_NATIVE_HELPER (alias OMNIS_MACOS_HELPER) is set, otherwise E_UNSUPPORTED (T-108).
   tokens: new TokenManager({ store: createSecureStoreFromEnv(process.env), providers }),
   recipientContext: () => ({ orgDomains, knownRecipients: [] }),
   // Durable idempotency (B10): the per-user runtime directory comes from the app layer.
