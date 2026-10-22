@@ -29,6 +29,7 @@ export const MODEL_SIZES: ReadonlyArray<{ name: string; label: string; size: str
   { name: 'qwen3-tts-voicedesign-1.7b', label: 'Qwen3-TTS VoiceDesign 1.7B (designs persona voices once)', size: 'about 3.4 GB' },
   { name: 'qwen3-tts-base-0.6b', label: 'Qwen3-TTS Base 0.6B (speaks persona voices)', size: 'about 1.2 GB' },
   { name: 'kokoro-82m', label: 'Kokoro 82M (fast fallback voice)', size: 'about 0.3 GB' },
+  { name: 'qwen3-tts-customvoice-1.7b', label: 'Qwen3-TTS CustomVoice 1.7B (optional, live style instructions; only if the bench shows it is fast enough)', size: 'about 3.4 GB' },
   { name: 'parakeet-tdt-0.6b-v3', label: 'Parakeet TDT 0.6B v3 (optional listening engine)', size: 'about 1.2 GB' },
 ]
 

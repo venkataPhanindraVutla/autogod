@@ -26,7 +26,7 @@ Research on 2026-10-22 (three agents; sources in the session record) found:
 3. **Speaking:**
    - Every segment `renderUtterance` marks `neutral` is spoken by the macOS system voice (`AVSpeechSynthesizer`). That covers tier-3 text, errors, recipients, paths, amounts and the tier-2 read-back. The read-back is therefore spoken from the exact text and never passes through a model.
    - Persona segments use Qwen3-TTS in the speech sidecar.
-     - Default strategy is `designed`. At setup, Qwen3-TTS VoiceDesign 1.7B renders one reference clip per persona from its design prompt (`~/.omnis/voices/<persona>.wav`, keyed by prompt hash). Live speech uses the 0.6B Base model cloning that clip.
+     - Default strategy is `designed`. At setup, Qwen3-TTS VoiceDesign 1.7B renders one reference clip per persona from its design prompt (`<OMNIS_SPEECH_HOME>/voices/<persona>-<hash>.wav`, default `~/.omnis/speech/voices/`). Live speech uses the 0.6B Base model cloning that clip.
      - Strategy `instruct` (1.7B CustomVoice with the persona's style instruction, live) is allowed only if the bench shows it meets the latency budget on the user's Mac.
      - Kokoro-82M is the per-utterance fallback when Qwen is not installed, not warm or over budget. The native voice is the last resort.
    - Every designed voice is synthetic and owned by us. Cloning recordings of real people stays out of scope, and the validator rejects design prompts that name a real person.
@@ -94,6 +94,17 @@ Framing:
 - `error {code, message}`: no transcript or audio content in messages.
 
 ## Appendix B — helper ↔ sidecar
+Envelope: commands are `{cmd, id?, ...}`; replies and events are `{event, id|segment_id, ...}`; errors are `{event:"error", code, message}`.
+
 JSON lines over the sidecar's stdio. PCM is base64 16-bit mono at the model's rate, sent in chunks of ≤100 ms.
 - Commands: `synth {segment_id, text, strategy, ref_voice?, instruct?, kokoro_voice?, speed}` → `pcm {segment_id, rate, data, final}`; `cancel {segment_id?}`; `transcribe {pcm, rate, glossary}` → `transcript {text, ms}`; `design {persona_id, prompt}` → `designed {path}`; `install {names}`; `status`.
 - The sidecar never reads the microphone or plays audio itself.
+
+## Appendix C — accepted additions (T-307, T-308)
+- `listen.start` replies with `engine` and `module` (`speech` or `dictation`).
+- `speak.done` carries `interrupted: true` after a stop or barge-in.
+- `speak.segment.fallback_reason` is present only when a fallback happened. Values: `sidecar_absent`, `sidecar_not_ready`, `ref_voice_missing`, `model_missing`, `ttfa_exceeded`, `sidecar_crashed`.
+- `prepare.progress` carries `stage`. `models.progress` carries `name` and `fraction`.
+- `models.install` accepts `apple-stt` and `apple-stt:<locale>`, which the helper handles itself. It also accepts the sidecar keys in `models.lock.json`.
+- The helper has extra one-shot modes, `--record <path> <seconds>` and `--transcribe <wav> [glossary.txt]`, used by the bench.
+- New IPC: `voice.close {conversation_id}` drops that conversation's history. `voice.local_config` also takes optional `settings` and also returns `design_prompt` and `design_prompt_hash`.

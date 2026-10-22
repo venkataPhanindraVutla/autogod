@@ -72,9 +72,9 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-304 | [Event bus and proactive triggers](phase-3-voice-recipes/T-304-event-bus-and-proactive-triggers.md) | Phase 3 — Voice, personas, media, recipes | T-303 | Done |
 | T-305 | [Tauri shell host and live UI](phase-3-voice-recipes/T-305-shell-wired-to-real-ipc.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-014 | Done |
 | T-306 | [Composite evals and voice rules](phase-3-voice-recipes/T-306-composite-evals-and-voice-rules.md) | Phase 3 — Voice, personas, media, recipes | T-015 | Done |
-| T-307 | [Voice I/O engine](phase-3-voice-recipes/T-307-voice-io-engine.md) | Phase 3 — Voice, personas, media, recipes | ADR-0009, T-300, T-302 | In progress |
+| T-307 | [Voice I/O engine](phase-3-voice-recipes/T-307-voice-io-engine.md) | Phase 3 — Voice, personas, media, recipes | ADR-0009, T-300, T-302 | Done |
 | T-308 | [Local voice front-of-house](phase-3-voice-recipes/T-308-local-voice-front-of-house.md) | Phase 3 — Voice, personas, media, recipes | ADR-0009, T-301, T-302, T-305 | Done |
-| T-309 | [No content in gateway logs for voice](phase-3-voice-recipes/T-309-gateway-no-content-recording.md) | Phase 3 — Voice, personas, media, recipes | T-004, T-308 | In progress |
+| T-309 | [No content in gateway logs for voice](phase-3-voice-recipes/T-309-gateway-no-content-recording.md) | Phase 3 — Voice, personas, media, recipes | T-004, T-308 | Done |
 | T-400 | [Windows helper scaffold and system capabilities](phase-4-windows-linux/T-400-windows-helper-scaffold-and-system-capabilities.md) | Phase 4 — Windows and Linux | T-002 | Blocked |
 | T-401 | [Windows files and dev parity](phase-4-windows-linux/T-401-windows-files-and-dev-parity.md) | Phase 4 — Windows and Linux | T-400 | Blocked |
 | T-402 | [Windows browser, comms and docs parity](phase-4-windows-linux/T-402-windows-browser-comms-and-docs-parity.md) | Phase 4 — Windows and Linux | T-400 | Blocked |
