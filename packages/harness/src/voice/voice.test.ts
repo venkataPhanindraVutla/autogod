@@ -360,6 +360,12 @@ describe('T-301 voice front-of-house (harness)', () => {
     expect(failed?.utterance.segments.length).toBeLessThanOrEqual(2)
   })
 
+  it('T-031 narration does not speak the reply of a finished task', () => {
+    const done = narrate({ type: 'task.finished', payload: { task_id: 't1', at: 'now', nodes: [], reply: 'Battery is at 82 percent' } })
+    expect(JSON.stringify(done)).not.toContain('Battery')
+    expect(done?.utterance.segments.map((s) => (s.kind === 'plain' ? s.text : ''))).toEqual(['Done.'])
+  })
+
   it('persona stays out of the task API: a persona key is still an invalid-params error', async () => {
     const b = await boot({ fast: [], reason: [] })
     expect((await rejection(rpcCall(b.socket, 'task.submit', { text: 'hi', source: 'voice', persona: 'velvet' }))).rpcCode).toBe(-32602)

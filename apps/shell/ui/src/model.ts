@@ -16,6 +16,8 @@ export interface StepView {
   id: string
   title: string
   state: string
+  /** A line of plain text under the step, such as the answer under "Finished". */
+  detail?: string
 }
 
 export interface TaintSourceView {

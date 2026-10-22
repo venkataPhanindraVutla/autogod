@@ -90,6 +90,8 @@ export const TaskNeedsHumanPayloadSchema = z.strictObject({ ...Base, ...WaitingN
 export const TaskFinishedPayloadSchema = z.strictObject({
   ...Base,
   nodes: z.array(z.strictObject({ node_id: NodeIdSchema, status: z.string().max(20), undo_handle: z.string().max(500).nullable() })).max(CAPS.nodes),
+  /** The model's short answer from the tool results (T-031). Plain text for the UI only: never stored, narrated or counted. */
+  reply: z.string().max(1000).optional(),
 })
 export const TaskFailedPayloadSchema = z.strictObject({
   ...Base,

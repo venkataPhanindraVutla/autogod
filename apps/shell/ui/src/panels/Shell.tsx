@@ -198,12 +198,14 @@ function Timeline({ steps }: { steps: ShellView['timeline'] }) {
         {/* role="list" keeps the list for VoiceOver, which drops it when the bullets are styled away. */}
         <ol role="list" className="flex flex-col gap-2">
           {steps.map((step) => (
-            <li key={step.id} data-step-state={step.state} className="flex items-center justify-between rounded-lg bg-muted px-3 py-2 text-sm">
+            <li key={step.id} data-step-state={step.state} className="flex flex-wrap items-center justify-between rounded-lg bg-muted px-3 py-2 text-sm">
               <span>{step.title}</span>
               <span className="text-muted-foreground">
                 <span className="sr-only">Status: </span>
                 {step.state}
               </span>
+              {/* Text only: React escapes it, and nothing here parses markdown or HTML. */}
+              {step.detail ? <p data-step-detail className="basis-full whitespace-pre-wrap pt-1">{step.detail}</p> : null}
             </li>
           ))}
         </ol>

@@ -39,4 +39,5 @@ export const needsHuman = (task_id: string) => event('task.needs_human', { task_
 export const nodeStarted = (task_id: string, node_id = 'n2') => event('task.node_started', { task_id, node_id, capability_id: 'native.trash.empty', tier: 3 })
 export const nodeFinished = (task_id: string, node_id = 'n2') =>
   event('task.node_finished', { task_id, node_id, capability_id: 'native.trash.empty', status: 'succeeded', tier: 3, rung: 'T0', undo_handle: null, summary: null })
-export const finished = (task_id: string) => event('task.finished', { task_id, nodes: [{ node_id: 'n2', status: 'succeeded', undo_handle: null }] })
+export const finished = (task_id: string, reply?: string) =>
+  event('task.finished', { task_id, nodes: [{ node_id: 'n2', status: 'succeeded', undo_handle: null }], ...(reply === undefined ? {} : { reply }) })
