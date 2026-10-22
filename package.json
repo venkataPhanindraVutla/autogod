@@ -12,7 +12,8 @@
     "typecheck": "turbo run typecheck && tsc -p tsconfig.json --noEmit",
     "build": "turbo run build",
     "voice:bench:record": "pnpm --filter @omnis/speech-sidecar bench:record",
-    "voice:bench": "pnpm --filter @omnis/speech-sidecar bench:run"
+    "voice:bench": "pnpm --filter @omnis/speech-sidecar bench:run",
+    "test:linux": "docker/linux-test.sh"
   },
   "devDependencies": {
     "@types/node": "^22.19.0",

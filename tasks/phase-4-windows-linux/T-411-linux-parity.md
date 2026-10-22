@@ -30,7 +30,11 @@ Each tool picks a platform adapter through `@omnis/shared/platform`. The macOS a
 3. **docs.** Find LibreOffice as `soffice` or `libreoffice` on PATH. Build the `-env:UserInstallation` URI with `pathToFileURL`, which is correct on all platforms.
 4. **Browser bridge.** Add the Linux manifest directories for Chromium and Brave alongside Chrome and Edge.
 5. **Meetings.** The opener port uses `xdg-open` for `zoommtg://`, `msteams://` and https meeting URLs.
-6. **Tests.** Adapters are unit-tested with fakes. A Linux container suite (`OMNIS_LINUX_LIVE=1`) runs real `rg`, `plocate`, `bash` through the helper's PTY, `soffice` if it is installed in the image, and `sharp`.
+6. **Leftovers from T-403.**
+   - The browser bridge relay gets the same `ipc.hello {token}` check as the daemon, using `OMNIS_BRIDGE_SECRET` through the credential broker.
+   - The `browser` manifest root `~/.omnis/browser` becomes a `data:browser` token, resolved under `dataDir()`. Add `data:` tokens to the launcher next to `known:`.
+   - Make the `dev-infra/env/src/profile.ts` `PATH_ENTRY` rule platform-aware: bash and zsh profiles keep `/`.
+7. **Tests.** Adapters are unit-tested with fakes. A Linux container suite (`OMNIS_LINUX_LIVE=1`) runs real `rg`, `plocate`, `bash` through the helper's PTY, `soffice` if it is installed in the image, and `sharp`.
 
 ## Acceptance
 - [ ] The grade-A file, dev and doc golden tasks pass in the Linux container (list them).

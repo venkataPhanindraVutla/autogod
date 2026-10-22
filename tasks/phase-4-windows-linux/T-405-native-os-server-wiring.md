@@ -33,6 +33,8 @@ The native-os tool server drives whichever native helper exists for this OS: the
      - the Linux helper binary inside the Linux container, using fixtures;
      - a fake helper that lists limited capabilities (on any OS).
 
+7. Remove the `--exclude packages/tools/native-os/server/**` from `docker/linux-test.sh` once the skips are in place.
+
 ## Acceptance
 - [ ] The same server tests pass against the Swift helper (macOS) and the Linux helper (container, fixtures).
 - [ ] Capability gating returns `E_UNSUPPORTED` with an OS reason for unlisted methods (test).

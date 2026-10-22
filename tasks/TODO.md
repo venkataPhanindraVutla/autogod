@@ -17,7 +17,7 @@ Last updated: 2026-10-22, after B14 (main at `f50e831`+). All planned macOS buil
   - [x] T-503: ledger viewer and opt-in diagnostics. Merged after T-501, with additive conflicts resolved.
 - [x] **B14 wave B:** T-504, Settings window plus an accessibility pass. Merged as `f50e831`; see `tasks/reports/B14.md`.
 - [ ] **Phase 4: Windows and Linux (ADR-0010, `tasks/B15-builder-rules.md`).**
-  - [ ] Wave A: T-403 TS platform layer and IPC token; T-404 Rust host portability; T-410 Rust Linux helper. In progress.
+  - [ ] Wave A: T-403 TS platform layer and IPC token (merged `973ee80`); T-404 Rust host portability (merged `142ab73`); T-410 Rust Linux helper (in progress).
   - [ ] Wave B: T-405 native-os server wiring; T-400 Windows helper; T-411 Linux tool adapters; T-401 Windows tool adapters; T-402 Windows browser, comms and docs.
   - [ ] Wave C: T-406 phase-4 golden evals in the Linux container and the gate-4 report; T-420 cross-platform local voice.
 - [ ] **Phase 5 product items that need outside accounts:**
