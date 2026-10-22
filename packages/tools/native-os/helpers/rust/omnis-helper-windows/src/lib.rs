@@ -15,10 +15,12 @@ pub mod display;
 pub mod host;
 pub mod keychain;
 pub mod netlogic;
+pub mod openurl;
 pub mod permissions;
 pub mod power;
 pub mod process;
 pub mod pty;
+pub mod registry;
 #[cfg(windows)]
 pub mod sys;
 pub mod testing;
@@ -64,6 +66,10 @@ pub fn build_dispatcher(host: Arc<Host>) -> Dispatcher {
     add(&mut d, keychain::METHODS, move |c| keychain::handle(&h, c));
     let h = host.clone();
     add(&mut d, permissions::METHODS, move |c| permissions::handle(&h, c));
+    let h = host.clone();
+    add(&mut d, registry::METHODS, move |c| registry::handle(&h, c));
+    let h = host.clone();
+    add(&mut d, openurl::METHODS, move |c| openurl::handle(&h, c));
     let h = host;
     add(&mut d, process::METHODS, move |c| process::handle(&h, c));
     d
@@ -105,6 +111,8 @@ fn off_windows_host() -> Host {
         privacy: off.clone(),
         procs: off.clone(),
         power: off,
+        registry: Arc::new(registry::NoRegistry),
+        urls: Arc::new(openurl::NoUrls),
         settle: Duration::ZERO,
         sample: Duration::ZERO,
         wait: Duration::ZERO,

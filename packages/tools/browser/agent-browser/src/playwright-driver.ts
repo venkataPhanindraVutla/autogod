@@ -52,6 +52,9 @@ export function createPlaywrightDriver(options: PlaywrightOptions): BrowserDrive
   return {
     async open(profileDir) {
       if (context) return
+      if (options.executablePath === '') {
+        throw new BrowserDriverError('unsupported', 'no Chromium was found: set OMNIS_CHROMIUM_PATH, or install Microsoft Edge or Google Chrome on Windows')
+      }
       try {
         context = await chromium.launchPersistentContext(profileDir, {
           executablePath: options.executablePath,

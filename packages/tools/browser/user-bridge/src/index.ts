@@ -14,5 +14,5 @@ export { FrameDecoder, FrameError, MAX_FRAME_BYTES, encodeFrame } from './framin
 export { BridgeTimeout, BridgeUnavailable, INSTALL_HELP, NativeHostLink } from './link.js'
 export type { BridgeLink, ExtensionReply } from './link.js'
 export { SocketLink, serveRelay } from './relay.js'
-export { HOST_NAME, SECRET_REF, hostManifest, hostManifestDir, installBridge } from './install.js'
-export type { Browser, InstallOptions, InstallResult } from './install.js'
+export { HOST_NAME, SECRET_REF, WINDOWS_HOST_KEYS, hostManifest, hostManifestDir, installBridge, registrySetter, windowsLauncher } from './install.js'
+export type { Browser, InstallOptions, InstallResult, WindowsInstall } from './install.js'

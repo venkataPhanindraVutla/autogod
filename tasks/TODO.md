@@ -70,6 +70,15 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 - [ ] Build the shell, watchdog and `omnis-native-helper.exe` on Windows. Run the full suite there.
 - [ ] T-400 helper: build with `cargo build --release -p omnis-helper-windows --features bin` and run the 11-step manual check in `packages/tools/native-os/helpers/rust/omnis-helper-windows/README.md` (audio and `IPolicyConfig` route switch, WMI and DDC brightness, mode and arrangement, Wi-Fi temporary profile, USB eject with a blocker, power transitions last, Store-app launch, toast, Credential Manager, microphone consent, `proc.kill_tree`, ConPTY pid line).
 - [ ] Walk through the T-400/T-401/T-402 READMEs' manual checks: volume, per-app volume, Wi-Fi, windows, Credential Manager, the ConPTY shell via Git Bash, winget, the browser bridge registry, meetings openers, LibreOffice.
+- [ ] T-402 browser, comms and docs on Windows (helper methods `registry.set_user_key` and `apps.open_url`):
+  - Install the bridge (`installBridge` with the `windows` block). Confirm `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.omnis.bridge` and the Edge key point at `%LOCALAPPDATA%\Omnis\browser-bridge\com.omnis.bridge.json`, and that the manifest's `path` is the `.cmd` beside it.
+  - Load the extension in Chrome and in Edge; `browser.tab.list` works through the bridge. Run `reg add` for any other key through the helper and confirm `E_DENIED`.
+  - Start omnisd with the `omnis-bridge` credential stored: the browser-bridge server gets `OMNIS_BRIDGE_SECRET` (visible only as "configured", no secret in logs); with the credential deleted, its calls answer `E_UNSUPPORTED` with the install steps.
+  - Agent browser: with `OMNIS_CHROMIUM_PATH` unset, a page opens in the installed Edge (then Chrome) using the Omnis agent profile, not the user's; with neither installed, calls answer `E_UNSUPPORTED`.
+  - Meetings: `meeting.join` on a Zoom link, a Teams link and a Meet link opens the Zoom app, the Teams app and the default browser (no console flash). The GUI controls (mute, camera, share) stay `E_UNSUPPORTED` until a GUI port is composed.
+  - Docs: with LibreOffice in `%ProgramFiles%\LibreOffice` (not on PATH) an xlsx recalculation runs; `pdftotext` on PATH extracts text; without either, `E_UNSUPPORTED` names the missing tool.
+  - Comms OAuth: connect Gmail or Graph and check the token bundle fits Credential Manager's 2560-byte blob (a larger one fails with `E_UNSUPPORTED`); entries `omnis.oauth.*` appear in Credential Manager.
+  - UI text: onboarding, voice settings and diagnostics say "Credential Manager", "this PC" and "Windows", not "Keychain", "this Mac" or "macOS".
 - [ ] Kill switch on Windows: the hotkey halts tasks and tool processes, and the daemon survives.
 - [ ] Windows resource embedding (icon and version info) in a real `tauri build`. T-404's cross-check stubbed the resource compiler.
 - [ ] Job Object assignment race: children are assigned right after spawn, not created suspended. Decide whether to switch to create-suspended and resume.

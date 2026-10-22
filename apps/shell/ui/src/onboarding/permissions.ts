@@ -1,6 +1,7 @@
 import type { TaskEvent } from '../ipc/bridge'
 import type { OnboardingHost, PermissionName, PermissionsStatus } from './hostApi'
 import { createStore, type Store } from './store'
+import { systemNames, type SystemNames } from '../lib/systemNames'
 
 /**
  * Which macOS permission a capability needs, keyed by capability id prefix (the longest prefix wins).
@@ -62,12 +63,14 @@ export const PERMISSION_INFO: Readonly<Record<PermissionName, { label: string; w
   automation: { label: 'Automation', why: 'Omnis uses it to ask apps such as Calendar or Music to do things for you.' },
 }
 
-export const STATE_LABEL: Readonly<Record<string, string>> = {
-  granted: 'Allowed',
-  denied: 'Not allowed',
-  restricted: 'Restricted by your Mac',
-  not_determined: 'Not asked yet',
-  not_applicable: 'Not needed on this system',
+export function stateLabels(names: SystemNames = systemNames()): Readonly<Record<string, string>> {
+  return {
+    granted: 'Allowed',
+    denied: 'Not allowed',
+    restricted: `Restricted by ${names.yourDevice}`,
+    not_determined: 'Not asked yet',
+    not_applicable: 'Not needed on this system',
+  }
 }
 
 /** What the card says about where the user tried the feature. */

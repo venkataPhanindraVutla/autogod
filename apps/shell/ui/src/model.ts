@@ -81,6 +81,6 @@ export interface ShellActions {
   reject(taskId: string): void
   resumeHuman(taskId: string, nodeId: string): void
   cancel(taskId: string): void
-  /** Write-only: the daemon stores the key in the Keychain and never returns it. */
+  /** Write-only: the daemon stores the key in the OS credential store and never returns it. */
   setApiKey?(key: string): void
 }

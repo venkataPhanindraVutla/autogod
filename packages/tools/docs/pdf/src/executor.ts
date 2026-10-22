@@ -20,7 +20,7 @@ export const systemExecutor: PdfExecutor = {
       execFile(
         command,
         [...args],
-        { signal, timeout: command === 'ocrmypdf' ? 600_000 : 120_000, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' },
+        { signal, windowsHide: true, timeout: command === 'ocrmypdf' ? 600_000 : 120_000, maxBuffer: 32 * 1024 * 1024, encoding: 'utf8' },
         (error, stdout, stderr) => {
           if (!error) return resolve({ exitCode: 0, stdout, stderr })
           const code = (error as { code?: unknown }).code

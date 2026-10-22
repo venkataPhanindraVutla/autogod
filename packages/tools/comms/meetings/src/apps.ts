@@ -1,3 +1,4 @@
+import type { PlatformOs } from '@omnis/shared/platform'
 import type { Provider } from './links.js'
 
 /**
@@ -84,3 +85,28 @@ export const APPS: Record<Provider, AppProfile> = {
 /** Credential-bearing window titles are never shared (requirement 4). */
 export const CREDENTIAL_TITLE =
   /\b(pass(word|code|phrase)s?|secrets?|tokens?|api[ _-]?keys?|credentials?|private[ _-]?keys?|keychain|1password|bitwarden|lastpass|dashlane|otp|2fa|recovery codes?|seed phrase)\b/i
+
+/**
+ * Windows entries: the process image names the AX port resolves, and the documented Windows
+ * hotkeys (Zoom uses Alt, Teams and Meet use Ctrl). Labels are the same across platforms. The GUI
+ * ports themselves stay unavailable on Windows until a port is composed (T-401 adapters).
+ */
+const WINDOWS_APPS: Record<Provider, { app: string; mic: string; camera: string }> = {
+  zoom: { app: 'Zoom.exe', mic: 'alt+a', camera: 'alt+v' },
+  teams: { app: 'ms-teams.exe', mic: 'ctrl+shift+m', camera: 'ctrl+shift+o' },
+  meet: { app: 'agent-browser:meet', mic: 'ctrl+d', camera: 'ctrl+e' },
+}
+
+/** The app and hotkey table for an OS. macOS and Linux share the macOS table (Linux has no GUI ports). */
+export function appsFor(os: PlatformOs): Record<Provider, AppProfile> {
+  if (os !== 'win32') return APPS
+  const entries = (Object.keys(APPS) as Provider[]).map((provider) => {
+    const base = APPS[provider]
+    const win = WINDOWS_APPS[provider]
+    return [
+      provider,
+      { ...base, app: win.app, mic: { ...base.mic, hotkey: win.mic }, camera: { ...base.camera, hotkey: win.camera } },
+    ] as const
+  })
+  return Object.fromEntries(entries) as Record<Provider, AppProfile>
+}
