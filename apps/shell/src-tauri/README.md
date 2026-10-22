@@ -11,10 +11,11 @@
 | Module | Role |
 |---|---|
 | `allowlist.rs` | The only methods the webview can reach: T-020's `IPC_METHODS` plus `voice.session` and `voice.tool_call`. Anything else is `E_METHOD_NOT_ALLOWED`, before a socket opens. `allowed-methods.json` is generated from `IPC_METHODS` by `ui/src/allowlist.test.ts`; a Rust test compares the two lists. |
-| `ipc.rs` | JSON-RPC over the daemon's unix socket (`<tmpdir>/omnis/omnisd.sock`). `ipc_call(method, params)` Tauri command; daemon `event` frames are re-emitted to the webview on `omnis://event`. Needs-you events also raise a notification with fixed text while the window is hidden. |
+| `ipc.rs` | JSON-RPC over the daemon's endpoint from `omnis_platform::ipc_address("omnisd")` (a unix socket on Unix, `\\.\pipe\omnis-<user>-omnisd` on Windows). Every connection sends `ipc.hello {token}` first; the token is generated per launch, passed to the daemon as `OMNIS_IPC_TOKEN`, and never reaches the webview. `ipc_call(method, params)` Tauri command; daemon `event` frames are re-emitted to the webview on `omnis://event`. Needs-you events also raise a notification with fixed text while the window is hidden. |
 | `supervisor.rs` | Starts `omnisd` as a process-group leader, then `omnis-watchdog --pgid <omnisd pid> --heartbeat <tmpdir>/omnis/heartbeat --lock <tmpdir>/omnis/input.lock` (the paths the launcher and tools use). If either dies, both are stopped and restarted with exponential backoff (1 s to 30 s). Quit stops the watchdog first, then the daemon group. |
+| `winproc.rs` | Windows process control behind traits (`JobSys`, `HaltOps`) so it is tested on every host: Job Object with KILL_ON_JOB_CLOSE, `CREATE_NEW_PROCESS_GROUP` plus no console window, and the kill-switch order (`daemon.halt` with a 300 ms timeout, then the watchdog's named event, then terminate the daemon's job if the halt was not acknowledged). Real Win32 calls are in `winproc::sys`. |
 | `shortcuts.rs` | Chord routing. Command bar toggles the window; push-to-talk emits `omnis://ptt` with `press` or `release` (key repeat collapsed); the kill chord sends `SIGUSR1` to the watchdog (kills the group, releases the input lock) and `SIGUSR2` to `omnisd` (aborts every running node) back to back, no delay. The watchdog keeps its own `Ctrl+Opt+Shift+.` hook. |
-| `settings.rs` | `~/.omnis/settings.json` (`roots`, `org_domains`, `tier2_mode`; the webview may also patch `onboarded`, `onboarding_step`, `mic_explained` and the validated voice keys `voice_mode`, `voice_stt_engine`, `voice_strategy`, `voice_native_voice`, `voice_prepared`, `voice_migrated`) becomes `OMNIS_ROOTS`, `OMNIS_ORG_DOMAINS`, `OMNIS_TIER2_MODE` for the daemon. Data dir is `~/.omnis`, override `OMNIS_DATA_DIR`. |
+| `settings.rs` | `~/.omnis/settings.json` (`roots`, `org_domains`, `tier2_mode`; the webview may also patch `onboarded`, `onboarding_step`, `mic_explained` and the validated voice keys `voice_mode`, `voice_stt_engine`, `voice_strategy`, `voice_native_voice`, `voice_prepared`, `voice_migrated`) becomes `OMNIS_ROOTS` (a JSON array), `OMNIS_ORG_DOMAINS`, `OMNIS_TIER2_MODE` for the daemon. Data dir comes from `omnis-platform` (`~/.omnis` on macOS, `$XDG_DATA_HOME/omnis` on Linux, `%LOCALAPPDATA%\\Omnis` on Windows; override `OMNIS_DATA_DIR`). |
 
 Default chords: command bar `Cmd+Shift+Space`, push-to-talk `Ctrl+Alt+Space`, kill `Ctrl+Opt+Shift+Backspace`.
 
@@ -28,6 +29,8 @@ export SDKROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX26.sdk   # this ma
 cargo build --manifest-path apps/shell/src-tauri/Cargo.toml
 cargo test  --manifest-path apps/shell/src-tauri/Cargo.toml
 ```
+
+Windows is compile-checked only: `cargo check --target x86_64-pc-windows-msvc` (tauri-build needs a resource compiler on a non-Windows host: `llvm-rc`, or point `RC` at one; `icons/icon.ico` must exist). On Linux the shell needs the WebKitGTK 4.1 development packages (`libwebkit2gtk-4.1-dev` and friends).
 
 Tests use fake binaries (shell scripts) for the process-group start, restart, kill-switch signalling and quit, a fake unix socket for the bridge, and call the routing function directly. No real global hotkey is registered.
 

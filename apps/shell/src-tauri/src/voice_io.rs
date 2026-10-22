@@ -2,10 +2,12 @@
 //! as a process-group leader (restart with backoff, stopped by the kill switch and by quit), forwards
 //! helper lines to the webview as `voice-io`, and accepts only appendix A commands from the webview,
 //! after field validation. Audio never crosses this file, and no line is logged.
+#[cfg(unix)]
+use crate::supervisor::signal_group;
 use crate::supervisor::{
-    signal_group, sleep_unless, spawn_group_leader_piped, terminate_group, BackoffPolicy,
-    CommandSpec,
+    sleep_unless, spawn_group_leader_piped, terminate_group, BackoffPolicy, CommandSpec,
 };
+use crate::winproc::GroupKill;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Write};
 use std::process::ChildStdin;
@@ -65,6 +67,8 @@ struct Shared {
     stop: AtomicBool,
     pid: AtomicI32,
     stdin: Mutex<Option<ChildStdin>>,
+    /// Windows: the helper's job, terminated by the kill switch.
+    job: Mutex<Option<Arc<dyn GroupKill>>>,
 }
 
 pub struct VoiceHelper {
@@ -85,6 +89,7 @@ impl VoiceHelper {
             stop: AtomicBool::new(false),
             pid: AtomicI32::new(0),
             stdin: Mutex::new(None),
+            job: Mutex::new(None),
         });
         let installed = spec.is_some();
         let handle = spec.map(|spec| {
@@ -123,8 +128,15 @@ impl VoiceHelper {
 
     /// Kill switch: the helper's whole group dies now. It restarts under backoff, like the daemon.
     pub fn kill(&self) {
-        let pid = self.shared.pid.load(Ordering::SeqCst);
-        signal_group(pid, libc::SIGKILL);
+        #[cfg(unix)]
+        {
+            let pid = self.shared.pid.load(Ordering::SeqCst);
+            signal_group(pid, libc::SIGKILL);
+        }
+        #[cfg(windows)]
+        if let Some(job) = self.shared.job.lock().unwrap().as_ref() {
+            job.kill();
+        }
     }
 
     /// Quit: stops the loop and the helper group. Safe to call twice.
@@ -155,6 +167,7 @@ fn run(
         match spawn_group_leader_piped(&spec) {
             Ok(mut child) => {
                 shared.pid.store(child.id() as i32, Ordering::SeqCst);
+                *shared.job.lock().unwrap() = child.group_kill();
                 if let Some(stdin) = child.stdin.take() {
                     *shared.stdin.lock().unwrap() = Some(stdin);
                 }
@@ -176,6 +189,7 @@ fn run(
                         *shared.stdin.lock().unwrap() = None;
                         terminate_group(&mut child, Duration::from_secs(2));
                         shared.pid.store(0, Ordering::SeqCst);
+                        *shared.job.lock().unwrap() = None;
                         return;
                     }
                     if !matches!(child.try_wait(), Ok(None)) {
@@ -190,6 +204,7 @@ fn run(
             Err(error) => eprintln!("omnis-shell: voice helper could not start: {error}"),
         }
         shared.pid.store(0, Ordering::SeqCst);
+        *shared.job.lock().unwrap() = None;
         failures = if started.elapsed() >= backoff.stable_after {
             1
         } else {
@@ -285,8 +300,11 @@ fn number_field(
 }
 
 /// A reference clip is a file the helper reads, so only an absolute `.wav` path without `..` goes through.
+/// Absolute means absolute on this OS (a drive path on Windows), and `..` is a path component, not a substring.
 fn valid_ref_voice(path: &str) -> bool {
-    path.starts_with('/') && path.ends_with(".wav") && !path.split('/').any(|part| part == "..")
+    omnis_platform::is_native_absolute(path)
+        && path.ends_with(".wav")
+        && !omnis_platform::has_parent_component(path)
 }
 
 fn validate_persona(value: &Value) -> Result<(), String> {
@@ -403,8 +421,10 @@ pub fn validate_command(cmd: &Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::supervisor::alive;
     use std::fs;
+    #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
@@ -417,6 +437,7 @@ mod tests {
     }
 
     /// A fake helper speaking the appendix A framing: it answers every line with `{"id":..,"event":"echo"}`.
+    #[cfg(unix)]
     fn fake_helper(dir: &std::path::Path, body: &str) -> PathBuf {
         let path = dir.join("fake-voice-helper");
         fs::write(&path, format!("#!/bin/sh\nD=$(dirname \"$0\")\n{body}\n")).unwrap();
@@ -424,6 +445,7 @@ mod tests {
         path
     }
 
+    #[cfg(unix)]
     const ECHO: &str = "echo \"$@ $OMNIS_SPEECH_SIDECAR\" > \"$D/args\"\necho $$ > \"$D/pid\"\nwhile read line; do echo \"{\\\"event\\\":\\\"echo\\\",\\\"line\\\":$line}\"; done";
 
     fn wait_for(what: &str, mut ok: impl FnMut() -> bool) {
@@ -573,6 +595,7 @@ mod tests {
         assert!(voice_spec(Some("/bin/h"), None).unwrap().env.is_empty());
     }
 
+    #[cfg(unix)]
     #[test]
     fn supervises_a_group_leader_forwards_events_and_validates_before_writing() {
         let dir = temp("echo");
@@ -619,6 +642,7 @@ mod tests {
         assert_eq!(helper.pid(), 0);
     }
 
+    #[cfg(unix)]
     #[test]
     fn restarts_a_dying_helper_with_backoff() {
         let dir = temp("restart");
@@ -647,6 +671,7 @@ mod tests {
         helper.stop();
     }
 
+    #[cfg(unix)]
     #[test]
     fn the_kill_switch_kills_the_helper_group_and_quit_stops_it_with_the_daemon() {
         use crate::supervisor::{Supervisor, SupervisorConfig};
@@ -676,6 +701,8 @@ mod tests {
             lock: dir.join("input.lock"),
             backoff: fast_backoff(),
             poll: Duration::from_millis(25),
+            ipc_address: dir.join("omnisd.sock").display().to_string(),
+            ipc_token: omnis_platform::IpcToken::from_string("t".repeat(64)),
         });
         let (sink, _) = collector();
         let helper = Arc::new(VoiceHelper::start(

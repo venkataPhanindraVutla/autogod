@@ -8,12 +8,14 @@ pub mod settings;
 pub mod shortcuts;
 pub mod supervisor;
 pub mod voice_io;
+pub mod winproc;
 
 use serde_json::Value;
 use shortcuts::{Action, PttGate, Role};
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
+use omnis_platform::IpcToken;
 use std::time::Duration;
 use supervisor::{BackoffPolicy, CommandSpec, Supervisor, SupervisorConfig};
 use tauri::menu::{Menu, MenuItem};
@@ -27,7 +29,10 @@ pub const PTT_CHANNEL: &str = "omnis://ptt";
 pub const COMMAND_BAR_CHANNEL: &str = "omnis://command-bar";
 
 struct HostState {
-    socket: PathBuf,
+    /// The daemon's IPC address: a socket path on Unix, a pipe name on Windows.
+    address: String,
+    /// Per-launch secret for `ipc.hello`. Never serialised, never returned from a command.
+    token: IpcToken,
     supervisor: Arc<Supervisor>,
     data_dir: PathBuf,
 }
@@ -82,11 +87,18 @@ async fn pick_folder(app: AppHandle) -> Result<Option<String>, ipc::IpcFailure> 
     }
 }
 
+/// `OMNIS_NATIVE_HELPER`, with `OMNIS_MACOS_HELPER` kept as an alias (ADR-0010 section 5).
+fn native_helper() -> Option<PathBuf> {
+    ["OMNIS_NATIVE_HELPER", "OMNIS_MACOS_HELPER"]
+        .iter()
+        .find_map(|name| std::env::var_os(name).filter(|p| !p.is_empty()))
+        .map(PathBuf::from)
+}
+
 /// Reads the four grants through the main helper. It never prompts.
 #[tauri::command]
 async fn permissions_status() -> Result<permissions::PermissionsStatus, ipc::IpcFailure> {
-    let helper = std::env::var_os("OMNIS_MACOS_HELPER")
-        .filter(|p| !p.is_empty())
+    let helper = native_helper()
         .map(PathBuf::from)
         .ok_or_else(|| {
             let e = permissions::ProbeError::HelperMissing;
@@ -107,6 +119,13 @@ fn open_privacy_pane(name: String, app: AppHandle) -> Result<(), ipc::IpcFailure
     use tauri_plugin_opener::OpenerExt;
     let url = permissions::privacy_url(&name)
         .ok_or_else(|| failure("E_INVALID_COMMAND", "unknown permission"))?;
+    // The panes are macOS deep links. Elsewhere the permission is "not needed on this system".
+    if !cfg!(target_os = "macos") {
+        return Err(failure(
+            "E_UNSUPPORTED",
+            "this system has no privacy pane for that permission",
+        ));
+    }
     app.opener()
         .open_url(url, None::<&str>)
         .map_err(|_| failure("E_OPEN", "System Settings did not open"))
@@ -118,7 +137,13 @@ async fn ipc_call(
     params: Option<Value>,
     state: State<'_, HostState>,
 ) -> Result<Value, ipc::IpcFailure> {
-    ipc::call(&state.socket, &method, params.unwrap_or(Value::Null)).await
+    ipc::call(
+        &state.address,
+        &state.token,
+        &method,
+        params.unwrap_or(Value::Null),
+    )
+    .await
 }
 
 /// The only door from the webview to the voice helper: validated appendix A commands, nothing else.
@@ -134,7 +159,7 @@ fn voice_io_send(
     })
 }
 
-/// Shows an export file in Finder. Only a file the daemon wrote under `<data dir>/exports` is accepted.
+/// Shows an export file in the file manager (Finder, Explorer, or the Linux default). Only a file the daemon wrote under `<data dir>/exports` is accepted.
 #[tauri::command]
 fn reveal_export(
     path: String,
@@ -146,26 +171,18 @@ fn reveal_export(
     })
 }
 
-/// Same per-user runtime directory the launcher uses (`<tmpdir>/omnis`, mode 0700), so the watchdog,
-/// the daemon and the tools agree on the heartbeat and lock paths.
-fn runtime_dir() -> std::io::Result<PathBuf> {
-    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-    let dir = std::env::temp_dir().join("omnis");
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&dir)?;
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
-    Ok(dir)
-}
-
 fn repo_root() -> PathBuf {
     std::env::var_os("OMNIS_REPO_ROOT")
         .map(PathBuf::from)
         .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."))
 }
 
-fn daemon_spec(settings: &settings::Settings, data_dir: &Path, socket: &Path) -> CommandSpec {
+fn daemon_spec(
+    settings: &settings::Settings,
+    data_dir: &Path,
+    address: &str,
+    token: &IpcToken,
+) -> CommandSpec {
     let root = repo_root();
     CommandSpec {
         program: std::env::var_os("OMNIS_NODE")
@@ -181,7 +198,7 @@ fn daemon_spec(settings: &settings::Settings, data_dir: &Path, socket: &Path) ->
         .map(String::from)
         .to_vec(),
         cwd: Some(root),
-        env: settings.daemon_env(data_dir, socket),
+        env: settings.daemon_env(data_dir, address, token),
     }
 }
 
@@ -191,10 +208,13 @@ fn watchdog_program() -> PathBuf {
     }
     let sibling = std::env::current_exe()
         .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join("omnis-watchdog")));
+        .and_then(|exe| {
+            exe.parent()
+                .map(|dir| dir.join(omnis_platform::executable_name("omnis-watchdog")))
+        });
     match sibling {
         Some(path) if path.exists() => path,
-        _ => PathBuf::from("omnis-watchdog"),
+        _ => PathBuf::from(omnis_platform::executable_name("omnis-watchdog")),
     }
 }
 
@@ -241,24 +261,27 @@ fn register_shortcuts(app: &AppHandle) -> Result<(), String> {
 }
 
 pub fn run() {
-    let data_dir = settings::data_dir(
-        std::env::var("OMNIS_DATA_DIR").ok().as_deref(),
-        std::env::var("HOME").ok().as_deref(),
-    );
+    let data_dir = omnis_platform::data_dir();
     let loaded = settings::Settings::load(&data_dir).unwrap_or_else(|error| {
         eprintln!("omnis-shell: {error}; using defaults");
         settings::Settings::default()
     });
-    let runtime = runtime_dir().expect("the per-user runtime directory must be creatable");
-    let socket = runtime.join("omnisd.sock");
-    let _ = std::fs::remove_file(&socket);
+    let runtime =
+        omnis_platform::runtime_dir().expect("the per-user runtime directory must be creatable");
+    let address = omnis_platform::ipc_address("omnisd");
+    #[cfg(unix)]
+    let _ = std::fs::remove_file(&address);
+    // One secret per launch: the daemon reads it from its environment, the host sends it as `ipc.hello`.
+    let token = IpcToken::generate().expect("the OS random source must work");
     let supervisor = Arc::new(Supervisor::start(SupervisorConfig {
-        daemon: daemon_spec(&loaded, &data_dir, &socket),
+        daemon: daemon_spec(&loaded, &data_dir, &address, &token),
         watchdog_program: watchdog_program(),
         heartbeat: runtime.join("heartbeat"),
         lock: runtime.join("input.lock"),
         backoff: BackoffPolicy::default(),
         poll: Duration::from_millis(250),
+        ipc_address: address.clone(),
+        ipc_token: token.clone(),
     }));
 
     let handler_roles: Vec<(Shortcut, Role)> = [
@@ -276,7 +299,8 @@ pub fn run() {
     .collect();
     let gate = Arc::new(Mutex::new(PttGate::default()));
 
-    let stream_socket = socket.clone();
+    let stream_address = address.clone();
+    let stream_token = token.clone();
     let quit_supervisor = supervisor.clone();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_notification::init())
@@ -300,7 +324,8 @@ pub fn run() {
         )
         .manage(reveal::ExportsRoot(data_dir.join("exports")))
         .manage(HostState {
-            socket,
+            address,
+            token,
             supervisor,
             data_dir,
         })
@@ -365,7 +390,7 @@ pub fn run() {
 
             // Daemon events go to the webview; the ones that need the user also notify while the window is hidden.
             let events_handle = handle.clone();
-            tauri::async_runtime::spawn(ipc::stream_events(stream_socket, move |event: Value| {
+            tauri::async_runtime::spawn(ipc::stream_events(stream_address, stream_token, move |event: Value| {
                 if let Some((title, body)) = ipc::notification_for(&event) {
                     let hidden = events_handle
                         .get_webview_window("main")

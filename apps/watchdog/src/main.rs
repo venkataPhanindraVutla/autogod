@@ -1,21 +1,76 @@
 //! Separate process from omnisd. The hotkey and the heartbeat both call
-//! `Watchdog::halt`, which reaps the tool process group and releases the lock.
+//! `Watchdog::halt`, which reaps the tool processes and releases the lock.
 use global_hotkey::hotkey::{Code, HotKey, Modifiers};
 use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
 use omnis_watchdog::{HaltReport, KillError, Watchdog, DEFAULT_HEARTBEAT_TIMEOUT, KILL_CHORD};
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
-/// The shell host forwards its own kill chord as SIGUSR1. The handler only sets a flag (async-signal-safe);
-/// the loop below does the halt.
+#[cfg(unix)]
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The shell host forwards its own kill chord as SIGUSR1 on Unix. The handler only sets a flag
+/// (async-signal-safe); the loop below does the halt.
+#[cfg(unix)]
 static KILL_SIGNAL: AtomicBool = AtomicBool::new(false);
 
+#[cfg(unix)]
 extern "C" fn on_kill_signal(_: libc::c_int) {
     KILL_SIGNAL.store(true, Ordering::SeqCst);
+}
+
+/// How the shell's kill chord reaches this process, and what the loop sleeps on. On Windows it is the
+/// named event `Local\omnis-<user>-watchdog-halt` (ADR-0010 section 4).
+struct HaltTrigger {
+    #[cfg(windows)]
+    event: Option<omnis_watchdog::win::HaltEvent>,
+}
+
+impl HaltTrigger {
+    #[cfg(unix)]
+    fn install() -> Self {
+        unsafe {
+            libc::signal(
+                libc::SIGUSR1,
+                on_kill_signal as extern "C" fn(libc::c_int) as libc::sighandler_t,
+            );
+        }
+        HaltTrigger {}
+    }
+
+    #[cfg(windows)]
+    fn install() -> Self {
+        let name = omnis_platform::watchdog_event_name();
+        let event = match omnis_watchdog::win::HaltEvent::open(&name) {
+            Ok(event) => Some(event),
+            Err(err) => {
+                eprintln!("halt event {name} unavailable: {err}");
+                None
+            }
+        };
+        HaltTrigger { event }
+    }
+
+    /// Waits one tick; true when the shell asked for a halt.
+    #[cfg(unix)]
+    fn tick(&self) -> bool {
+        thread::sleep(Duration::from_millis(50));
+        KILL_SIGNAL.swap(false, Ordering::SeqCst)
+    }
+
+    #[cfg(windows)]
+    fn tick(&self) -> bool {
+        match &self.event {
+            Some(event) => event.wait(50),
+            None => {
+                thread::sleep(Duration::from_millis(50));
+                false
+            }
+        }
+    }
 }
 
 struct HotkeyHook {
@@ -78,25 +133,24 @@ fn main() -> ExitCode {
             None
         }
     };
-
-    unsafe {
-        libc::signal(
-            libc::SIGUSR1,
-            on_kill_signal as extern "C" fn(libc::c_int) as libc::sighandler_t,
-        );
-    }
+    let trigger = HaltTrigger::install();
 
     loop {
-        if KILL_SIGNAL.load(Ordering::SeqCst) {
-            return finish(watchdog.on_hotkey());
-        }
         if hook.as_ref().is_some_and(|hook| hook.poll()) {
             return finish(watchdog.on_hotkey());
         }
         if let Some(report) = watchdog.poll_heartbeat() {
             return finish(report);
         }
-        thread::sleep(Duration::from_millis(50));
+        if trigger.tick() {
+            let code = finish(watchdog.on_hotkey());
+            // Unix: the group kill took the daemon too, so the supervisor restarts the pair. Windows: the
+            // daemon survives the halt, so keep watching it instead of exiting.
+            if cfg!(windows) {
+                continue;
+            }
+            return code;
+        }
     }
 }
 
