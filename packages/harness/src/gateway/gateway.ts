@@ -8,10 +8,18 @@ export interface TraceSpan {
   alias: ModelAlias
   model: string
   store: false
-  input: unknown
-  output: unknown
+  /** Absent when the call set `record_content: false`. */
+  input?: unknown
+  /** Absent when the call set `record_content: false`. */
+  output?: unknown
   usage: ModelUsage
   attempts: number
+  /** Present only for `record_content: false` calls: metadata in place of content. */
+  content?: false
+  inputLength?: number
+  outputLength?: number
+  latencyMs?: number
+  status?: 'ok'
 }
 
 export interface Tracer {
@@ -32,7 +40,11 @@ export interface ModelCompletion {
 
 export interface ModelGateway {
   resolve(alias: string): string
-  complete(alias: string, input: unknown, options?: { signal?: AbortSignal }): Promise<ModelCompletion>
+  /**
+   * `record_content: false` keeps input, output and tool arguments out of the log and trace;
+   * only metadata and lengths are recorded. Defaults to true.
+   */
+  complete(alias: string, input: unknown, options?: { signal?: AbortSignal; record_content?: boolean }): Promise<ModelCompletion>
   spentTokens(): number
   /**
    * Mints an ephemeral Realtime client secret for the `voice` alias. `session`
@@ -44,6 +56,20 @@ export interface ModelGateway {
   ): Promise<ClientSecret & { callsUrl: string; ttlSeconds: number }>
   /** Realtime session defaults from config (reasoning effort). */
   realtimeConfig(): GatewayConfig['realtime']
+}
+
+function lengthOf(value: unknown): number {
+  if (typeof value === 'string') return value.length
+  try {
+    return JSON.stringify(value)?.length ?? 0
+  } catch {
+    return 0
+  }
+}
+
+function errorCodeOf(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code
+  return typeof code === 'string' ? code : error instanceof TransportError ? 'E_TRANSPORT' : 'E_UNKNOWN'
 }
 
 function tokensOf(usage: ModelUsage): number {
@@ -115,6 +141,28 @@ export function createModelGateway(options: {
       return { ...secret, callsUrl: config.realtime.callsUrl, ttlSeconds: config.realtime.secretTtlSeconds }
     },
     async complete(alias, input, callOptions) {
+      const recordContent = callOptions?.record_content !== false
+      const started = Date.now()
+      try {
+        return await completeOnce(alias, input, callOptions, recordContent, started)
+      } catch (error) {
+        // Metadata only: the error message could quote the input.
+        if (!recordContent) {
+          log?.write(JSON.stringify({ event: 'model.complete', alias, status: 'error', error_code: errorCodeOf(error), inputLength: lengthOf(input), latencyMs: Date.now() - started }))
+        }
+        throw error
+      }
+    },
+  }
+
+  async function completeOnce(
+    alias: string,
+    input: unknown,
+    callOptions: { signal?: AbortSignal } | undefined,
+    recordContent: boolean,
+    started: number,
+  ): Promise<ModelCompletion> {
+    {
       const signal = callOptions?.signal
       if (signal?.aborted) {
         throw new GatewayError('E_TIMEOUT', 'aborted before the model call')
@@ -156,15 +204,28 @@ export function createModelGateway(options: {
       }
       const used = tokensOf(response.usage)
       spent += used
-      const span: TraceSpan = {
-        alias: parsedAlias,
-        model,
-        store: false,
-        input: redact(input),
-        output: redact(response.output),
-        usage: response.usage,
-        attempts,
-      }
+      const span: TraceSpan = recordContent
+        ? {
+            alias: parsedAlias,
+            model,
+            store: false,
+            input: redact(input),
+            output: redact(response.output),
+            usage: response.usage,
+            attempts,
+          }
+        : {
+            alias: parsedAlias,
+            model,
+            store: false,
+            usage: response.usage,
+            attempts,
+            content: false,
+            inputLength: lengthOf(input),
+            outputLength: lengthOf(response.output),
+            latencyMs: Date.now() - started,
+            status: 'ok',
+          }
       tracer?.record(span)
       log?.write(JSON.stringify(redact({ event: 'model.complete', span })))
       if (spent > config.budget.maxTotalTokens) {
@@ -179,6 +240,6 @@ export function createModelGateway(options: {
         usage: response.usage,
         store: false,
       }
-    },
+    }
   }
 }

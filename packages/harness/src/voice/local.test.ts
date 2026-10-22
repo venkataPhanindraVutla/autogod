@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { loadCatalog } from '@omnis/persona-catalog'
-import type { ModelGateway } from '../gateway/index.js'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { createModelGateway, loadGatewayConfig, type ModelGateway } from '../gateway/index.js'
 import { IPC_METHODS, RpcFailure, type IpcEvent, type TaskEvent } from '../ipc/index.js'
 import { createVoiceService, MAX_HISTORY_TURNS } from './index.js'
 
@@ -267,5 +269,36 @@ describe('T-308 voice.local_config', () => {
   it('does not accept an unknown setting', () => {
     expect(IPC_METHODS['voice.local_config'].params.safeParse({ settings: { persona: 'velvet' } }).success).toBe(false)
     expect(IPC_METHODS['voice.turn'].params.safeParse({ conversation_id: 'c', transcript: 'x', persona: 'velvet' }).success).toBe(false)
+  })
+})
+
+describe('T-309 voice.turn records no content', () => {
+  it('neither transcript, tool arguments nor reply reach logs, spans or cache files', async () => {
+    const TRANSCRIPT = 'quokka-transcript-marker'
+    const ARGS = 'narwhal-argument-marker'
+    const REPLY = 'platypus-reply-marker'
+    const script = [
+      { action: 'tool_call', name: 'delegate', arguments: { task_text: ARGS } },
+      { action: 'reply', text: `${REPLY}.` },
+    ]
+    const spans: unknown[] = []
+    const lines: string[] = []
+    const gateway = createModelGateway({
+      config: loadGatewayConfig({ aliases: { fast: 'f', reason: 'r', computer: 'c', voice: 'v', embed: 'e', transcribe: 't' }, budget: { maxTotalTokens: 1000 } }),
+      transport: { complete: async () => ({ output: script.shift(), usage: { inputTokens: 5, outputTokens: 6 } }) },
+      tracer: { record: (span) => spans.push(span) },
+      log: { write: (line) => lines.push(line) },
+    })
+    const r = fakeRuntime()
+    const service = createVoiceService({ gateway, runtime: r.runtime, catalog: loadCatalog(), glossary: () => [] })
+    const out = await service.handlers['voice.turn']!(IPC_METHODS['voice.turn'].params.parse({ conversation_id: 'c1', transcript: TRANSCRIPT, persona_context: {} }))
+    expect(JSON.stringify(out)).toContain(REPLY)
+    expect(spans).toHaveLength(2)
+    expect(lines).toHaveLength(2)
+    const all = JSON.stringify([spans, lines])
+    for (const marker of [TRANSCRIPT, ARGS, REPLY]) expect(all).not.toContain(marker)
+    expect(spans[0]).toMatchObject({ alias: 'fast', model: 'f', usage: { inputTokens: 5, outputTokens: 6 }, status: 'ok', content: false })
+    // The gateway has no on-disk cache: its source imports no fs, so there are no cache files to scan.
+    expect(readFileSync(path.join(import.meta.dirname, '../gateway/gateway.ts'), 'utf8')).not.toMatch(/node:fs/)
   })
 })
