@@ -25,7 +25,14 @@ Every tool takes its permission, roots and executables from the harness, never f
 5. **Manifest.** The `dev-infra` entry gains `optionalEnv: ["OMNIS_NATIVE_HELPER"]`, so the PTY helper is the primary path on every OS.
    - Remove the Linux golden test's manifest and idempotency-key patches.
    - Remove planner-supplied `policy` from the golden plans (for example `uc-dev-008`).
-6. **Tests.**
+6. **Left over from T-024.**
+   - **Probe reporting.** Every tool with argument-based raises reports `required_tier` and `required_triggers` on its dry-run result, so the T-024 probe holds the node at the real tier before you are asked. Today such nodes are denied at run time instead. Covers: shell outside the roots, `env.set` outside the roots, apt, dnf, script and winget machine scope.
+   - **Remove the bridge.** Delete `legacyArgsFromGrant`, `ToolInvoker.argKeys` and the bridge's call sites once every tool reads `ctx.grant`.
+   - **Computer use.** `harness/src/computer-use/loop.ts` uses its own invoker and sends no grant. Route it through `ToolInvoker` with a harness-built grant from the T5 decision, so `gui.*` calls work and are confirmed at the T5-raised tier.
+   - **Fixtures.** Remove reserved keys from the golden and injection fixtures (about 107 nodes), and drop the filters T-024 added in `golden-voice-rules.test.ts`, `injection-set/src/run-graph.ts` and `phase4-linux-golden.test.ts`.
+   - **Comms resend.** A send left `pending` is released only through a harness re-confirmation. The executor holds the node with an explicit "may already have been sent" read-back at tier ≥2. After a click or key, the grant carries a `resend` trigger. Add `resend` to `ESCALATION_TRIGGERS`; this is an authorised contract edit. Voice may approve it only at tier 2, with that read-back.
+   - **Linux gap.** `uc-dev-008` on Linux becomes a real tier-3 confirmation path in the golden run, no longer an `E_DENIED` gap.
+7. **Tests.**
    - Per tool: a grant below the computed tier gives `E_DENIED` with `required_tier`, and a tier-3 effect with `method: voice` gives `E_DENIED`.
    - Reserved keys are rejected by the schema.
    - Planner-supplied `bin` is impossible.

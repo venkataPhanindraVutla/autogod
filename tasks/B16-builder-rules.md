@@ -11,6 +11,9 @@ No other task runs until both merge.
 ## Authorised contract edit
 T-024 may edit `packages/capability-spec/src/contract.ts`, exactly as ADR-0011 specifies. Any other contract change must be reported, not made.
 
+## Authorised contract edit (T-025)
+T-025 may add `resend` to `ESCALATION_TRIGGERS`, and nothing else in the contract.
+
 ## Safety
 - **Reproductions.** The exploits from the review must be reproduced as failing tests first, then fixed. The proof-of-concept scripts live in the session scratchpad and are not part of the repo; recreate their scenarios as tests under temp directories.
 - **Disposable paths only.** Tests never delete or touch paths outside temp directories. A test for a destructive command uses a temp "outside" directory created by the test.
