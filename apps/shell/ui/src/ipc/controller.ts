@@ -44,6 +44,9 @@ export function createShellController(bridge: IpcBridge): ShellController {
         run(bridge.call('task.submit', { text, source: 'text' }))
       }
     },
+    setApiKey(key) {
+      run(bridge.call('settings.set_api_key', { key, method: 'click' }))
+    },
     confirm({ taskId, nodeIds, taintIds, method }) {
       run(bridge.call('task.confirm', { task_id: taskId, node_ids: nodeIds, method, ...(taintIds.length > 0 ? { taint_ids: taintIds } : {}) }))
     },

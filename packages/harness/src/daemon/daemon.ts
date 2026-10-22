@@ -8,6 +8,7 @@ import type { CheckpointStore } from '../executor/index.js'
 import { createRecipes } from '../recipes/index.js'
 import { createScheduler, createTriggerHandlers, type Scheduler, type SchedulerOptions } from '../scheduler/index.js'
 import { createTaskHandlers, createTaskRuntime, type TaskRuntime, type TaskRuntimeOptions } from '../runtime/index.js'
+import { createSettingsHandlers } from './settings-handlers.js'
 import { createLauncherInvoker, withAvailability } from '../launcher/availability.js'
 import { startLauncher, type Launcher, type LauncherOptions } from '../launcher/launcher.js'
 import type { ToolServerManifest } from '../launcher/manifest.js'
@@ -19,6 +20,8 @@ function policyRoots(policy: (() => unknown) | undefined): string[] {
 }
 
 export interface DaemonOptions {
+  /** `settings.set_api_key`. The daemon serves it with or without a runtime. */
+  settings?: { setApiKey(key: string): Promise<void> }
   socketPath: string
   manifest: ToolServerManifest
   manifestDir: string
@@ -121,7 +124,7 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
     runtime && tr
       ? createScheduler({
           ...tr,
-          submit: (params) => runtime.submit(params),
+          submit: (params, submitOptions) => runtime.submit(params, submitOptions),
           invoker,
           emit: (event) => omnisd?.emit(event),
           roots: tr.roots ?? (() => policyRoots(rt?.policy)),
@@ -131,7 +134,10 @@ export async function startDaemon(options: DaemonOptions): Promise<Daemon> {
   try {
     omnisd = await startOmnisd({
       socketPath: options.socketPath,
-      methods: runtime ? { ...createTaskHandlers(runtime), ...(scheduler ? createTriggerHandlers(scheduler) : {}), ...voice?.handlers } : undefined,
+      methods: {
+        ...(runtime ? { ...createTaskHandlers(runtime), ...(scheduler ? createTriggerHandlers(scheduler) : {}), ...voice?.handlers } : {}),
+        ...(options.settings ? createSettingsHandlers(options.settings) : {}),
+      },
     })
   } catch (error) {
     scheduler?.stop()

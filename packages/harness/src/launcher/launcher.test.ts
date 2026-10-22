@@ -404,14 +404,27 @@ describe('process group and availability', () => {
   })
 
   it('hides capabilities of a down server from the retriever and refuses to run them', async () => {
+    // Event-driven: wait for the launcher's own `server_down` record instead of polling a wall clock.
+    // The 60 s backoff keeps the server down for the rest of the test, so nothing else races.
+    let markDown: () => void = () => undefined
+    const dying = new Promise<void>((resolve) => {
+      markDown = resolve
+    })
+    const events: Logger = {
+      info: () => undefined,
+      error: (event, fields) => {
+        if (event === 'launcher.server_down' && fields?.server === 'dying') markDown()
+      },
+    }
     const { launcher, index } = await launch(
       manifestOf([
         fakeServer('steady', ['steady.state.read']),
         fakeServer('dying', ['dying.state.read'], { FAKE_CRASH: 'always' }),
       ]),
-      { backoff: { baseMs: 60_000, maxMs: 60_000 } },
+      { backoff: { baseMs: 60_000, maxMs: 60_000 }, log: events },
     )
-    await until(() => !launcher.isAvailable('dying.state.read'))
+    await dying
+    expect(launcher.isAvailable('dying.state.read')).toBe(false)
     const view = withAvailability(index, launcher)
     const hits = (await view.searchTools('Fake capability state read', { limit: 15 })).map((hit) => hit.id)
     expect(hits).toContain('steady.state.read')
@@ -433,5 +446,5 @@ describe('process group and availability', () => {
     expect(inner.calls).toBe(1)
     // With no inner invoker the launcher's own MCP connection serves the call.
     expect((await createLauncherInvoker(launcher).invoke(call('steady.state.read'))).ok).toBe(true)
-  })
+  }, 30_000)
 })

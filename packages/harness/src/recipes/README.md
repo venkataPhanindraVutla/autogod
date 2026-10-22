@@ -31,3 +31,7 @@ recipes.history(name): Recipe[]
 - Replay builds nodes from the **live** capability contract after its hash matched the recorded one, so a recipe cannot lower a tier, drop an escalation or skip a confirmation. `risk_tier` hints are carried over (they only raise).
 - Contract hash: sha256 over canonical JSON of id, tier, rungs, dry_run, idempotency key, escalations (sorted), `untrusted_output` and input schema.
 - Versions: re-recording a name adds a version; only the latest version of a name is matched, and a stale latest version is not matched until re-recorded. History is kept.
+
+## Run by id (T-023a)
+
+`run(id, params?)` returns a `RecipeReplay` for a trigger target: no request text, no model call. The newest version of the recipe's name is replayed; omitted parameters take the recorded examples. A missing, stale or drifted recipe throws `RecipeError` (a drifted one is marked stale first), so a scheduled run fails visibly instead of planning from guessed text. The runtime stores the recipe id and version on the task record, so a replay that fails after a restart still marks the recipe stale. Tests: `T-023a: run(id) ...` in `recipes.test.ts`, `T-023a: ...` in `runtime.test.ts`.

@@ -43,6 +43,7 @@ export function Shell({
           ) : null}
           <CommandBar view={view.command} actions={actions} />
           {voice}
+          {actions?.setApiKey ? <ApiKeyPanel actions={actions} /> : null}
           <Timeline steps={view.timeline} />
           {view.confirm ? <ConfirmSheet view={view.confirm} actions={actions} /> : null}
           {view.takeover ? <TakeoverPanel view={view.takeover} actions={actions} /> : null}
@@ -93,6 +94,31 @@ function CommandBar({ view, actions }: { view: ShellView['command']; actions?: S
         }}
       >
         <Input name="command" aria-label="Command" placeholder={view.question ? 'Answer' : view.placeholder} autoComplete="off" />
+      </form>
+    </Panel>
+  )
+}
+
+/** Blank input is ignored. The field is write-only and is cleared once sent. */
+export function handleApiKeySubmit(key: string, actions?: ShellActions): boolean {
+  const trimmed = key.trim()
+  if (!trimmed || !actions?.setApiKey) return false
+  actions.setApiKey(trimmed)
+  return true
+}
+
+function ApiKeyPanel({ actions }: { actions: ShellActions }) {
+  return (
+    <Panel name="api-key" title="API key">
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          const form = event.currentTarget
+          const input = form.elements.namedItem('api-key')
+          if (input instanceof HTMLInputElement && handleApiKeySubmit(input.value, actions)) form.reset()
+        }}
+      >
+        <Input name="api-key" type="password" aria-label="API key" placeholder="Set API key" autoComplete="off" />
       </form>
     </Panel>
   )

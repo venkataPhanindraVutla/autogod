@@ -6,7 +6,9 @@
  *
  * Environment: OMNIS_TOOL_SERVERS (manifest path, default `config/tool-servers.json`
  * next to the repo), OMNIS_SOCKET (default a per-user temp socket), OMNIS_GATEWAY_CONFIG
- * (JSON file), OMNIS_MODEL_ENDPOINT and OMNIS_MODEL_API_KEY for the embed alias.
+ * (JSON file), OMNIS_MODEL_ENDPOINT. The OpenAI key is read through the credential broker
+ * (`omnis.cred.openai`, via the macOS helper at OMNIS_MACOS_HELPER); OMNIS_MODEL_API_KEY is a dev override
+ * that wins over it. Without either the daemon starts and model calls fail until `settings.set_api_key`.
  * OMNIS_DATA_DIR (default `~/.omnis`) holds the ledger, the executor checkpoints and the task table.
  * OMNIS_ROOTS (path-delimited), OMNIS_ORG_DOMAINS (comma-separated) and OMNIS_TIER2_MODE (`notify`|`ask`)
  * set the policy context. SIGUSR2 is the kill switch: it aborts every unfinished task.
@@ -23,6 +25,8 @@ import { openLedger } from '../ledger/index.js'
 import { loadManifest } from '../launcher/manifest.js'
 import { openTaskStore } from '../runtime/index.js'
 import { createMemoryVectorStore, createToolRetriever } from '../retriever/index.js'
+import { createHelperKeychainBackend } from '../credentials/index.js'
+import { createApiKeySource } from './api-key.js'
 import { startDaemon } from './daemon.js'
 
 async function main(): Promise<void> {
@@ -30,13 +34,18 @@ async function main(): Promise<void> {
   const manifestPath = path.resolve(process.env.OMNIS_TOOL_SERVERS ?? path.join(repo, 'config/tool-servers.json'))
   const configPath = process.env.OMNIS_GATEWAY_CONFIG
   const endpoint = process.env.OMNIS_MODEL_ENDPOINT
-  const apiKey = process.env.OMNIS_MODEL_API_KEY
-  if (!configPath || !endpoint || !apiKey) {
-    throw new Error('OMNIS_GATEWAY_CONFIG, OMNIS_MODEL_ENDPOINT and OMNIS_MODEL_API_KEY must be set')
+  const helper = process.env.OMNIS_MACOS_HELPER
+  const override = process.env.OMNIS_MODEL_API_KEY
+  if (!configPath || !endpoint || (!helper && !override)) {
+    throw new Error('OMNIS_GATEWAY_CONFIG, OMNIS_MODEL_ENDPOINT and OMNIS_MACOS_HELPER (or OMNIS_MODEL_API_KEY) must be set')
   }
+  const apiKey = createApiKeySource({
+    backend: createHelperKeychainBackend({ binary: helper ?? '' }),
+    ...(override ? { override } : {}),
+  })
   const gateway = createModelGateway({
     config: loadGatewayConfig(JSON.parse(await readFile(configPath, 'utf8'))),
-    transport: createResponsesTransport({ endpoint, apiKey }),
+    transport: createResponsesTransport({ endpoint, apiKey: () => apiKey.resolve() }),
   })
   const dataDir = path.resolve(process.env.OMNIS_DATA_DIR ?? path.join(homedir(), '.omnis'))
   mkdirSync(dataDir, { recursive: true, mode: 0o700 })
@@ -51,6 +60,8 @@ async function main(): Promise<void> {
   }
   const daemon = await startDaemon({
     socketPath: process.env.OMNIS_SOCKET ?? defaultSocketPath(),
+    // Without the helper there is nowhere to store a key; the method is simply not served.
+    ...(helper ? { settings: { setApiKey: (key: string) => apiKey.set(key) } } : {}),
     manifest: await loadManifest(manifestPath),
     manifestDir: path.dirname(manifestPath),
     retriever: createToolRetriever({ gateway, store: createMemoryVectorStore() }),

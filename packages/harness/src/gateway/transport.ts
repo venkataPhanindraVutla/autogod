@@ -60,17 +60,28 @@ const ResponsesBodySchema = z.object({
  */
 export function createResponsesTransport(options: {
   endpoint: string
-  apiKey: string
+  /** A function is read on every call so a key set after start-up is picked up. */
+  apiKey: string | (() => Promise<string>)
   fetchImpl?: typeof fetch
 }): ModelTransport {
   const fetchImpl = options.fetchImpl ?? fetch
+  const keyOf = async (): Promise<string> => {
+    if (typeof options.apiKey === 'string') return options.apiKey
+    try {
+      return await options.apiKey()
+    } catch {
+      // Fixed text: the reader's error may name the credential store.
+      throw new GatewayError('E_UNSUPPORTED', 'model API key is not available')
+    }
+  }
   return {
     async mintClientSecret(request) {
+      const apiKey = await keyOf()
       let response: Response
       try {
         response = await fetchImpl(request.url, {
           method: 'POST',
-          headers: { authorization: `Bearer ${options.apiKey}`, 'content-type': 'application/json' },
+          headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
           body: JSON.stringify({
             expires_after: { anchor: 'created_at', seconds: request.ttlSeconds },
             session: request.session,
@@ -97,12 +108,13 @@ export function createResponsesTransport(options: {
       if (request.store !== false) {
         throw new GatewayError('E_UNSUPPORTED', 'Responses calls must set store: false')
       }
+      const apiKey = await keyOf()
       let response: Response
       try {
         response = await fetchImpl(options.endpoint, {
           method: 'POST',
           headers: {
-            authorization: `Bearer ${options.apiKey}`,
+            authorization: `Bearer ${apiKey}`,
             'content-type': 'application/json',
           },
           body: JSON.stringify({

@@ -67,6 +67,13 @@ export interface RecipeReplay {
 export interface Recipes {
   /** Returns a replayable graph, or null to plan as usual. Never throws for a missing or drifted recipe. */
   beforePlan(request: BeforePlanRequest): Promise<RecipeReplay | null>
+  /**
+   * Replays a recipe by id (trigger targets), with no request text and no model call. The id may name an older
+   * version; the newest version of that name is replayed. Parameters the caller leaves out take the values
+   * recorded with the recipe. Throws RecipeError when the recipe is missing, stale or has drifted (and marks
+   * a drifted one stale): a scheduled run must fail visibly, not fall back to guessing.
+   */
+  run(id: string, params?: ParamValues): Promise<RecipeReplay>
   /** Opt-in "save as recipe". Throws RecipeError when the run or the graph must not be stored. */
   record(input: RecordInput): Promise<Recipe>
   /** Wraps the runtime's replan hook: a postcondition or precondition failure marks the recipe stale, then the hook plans. */
@@ -241,7 +248,35 @@ export function createRecipes(options: RecipesOptions): Recipes {
     return { graph, recipe: { id: recipe.id, name: recipe.name, version: recipe.version }, params: values }
   }
 
+  function valuesFor(recipe: Recipe, given: ParamValues): ParamValues {
+    const values: Record<string, string | number> = {}
+    for (const param of recipe.params) {
+      const value = given[param.name] ?? param.example
+      const typed = param.type === 'string' ? typeof value === 'string' && value.trim().length > 0 : typeof value === 'number' && Number.isFinite(value)
+      if (!typed) throw new RecipeError('E_UNSUPPORTED', 'a recipe parameter has the wrong type')
+      values[param.name] = value
+    }
+    return values
+  }
+
   return {
+    async run(id, params = {}) {
+      const found = store.get(id)
+      if (!found) throw new RecipeError('E_UNSUPPORTED', 'the recipe does not exist')
+      const recipe = store.latest(found.name) ?? found
+      if (recipe.status === 'stale') throw new RecipeError('E_UNSUPPORTED', 'the recipe is stale')
+      const capabilities = await live()
+      const reason = await drift(recipe, capabilities)
+      if (reason) {
+        stale(recipe, reason)
+        throw new RecipeError('E_UNSUPPORTED', 'the recipe no longer matches the tools and was marked stale')
+      }
+      const values = valuesFor(recipe, params)
+      const graph = build(recipe, values, capabilities)
+      log.info('recipes.run', { recipe: recipe.name, version: recipe.version })
+      return { graph, recipe: { id: recipe.id, name: recipe.name, version: recipe.version }, params: values }
+    },
+
     async beforePlan(request) {
       try {
         return await tryBeforePlan(request)

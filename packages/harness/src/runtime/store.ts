@@ -25,6 +25,11 @@ export interface TaskRecord {
   clarifications: Clarification[]
   graph: TaskGraph | null
   planPath: 'recipe' | 'direct' | 'specialists' | null
+  /**
+   * The recipe this task replays. Set at submit for a run-by-id (name and version still null until it
+   * resolves) and when the planner's recipe match fires, so a failure after a restart still marks it stale.
+   */
+  recipe: { id: string; name: string | null; version: number | null } | null
   approvals: Approval[]
   pending: PendingConfirmationView[]
   /** Nodes the user resumed after a human wait; kept until the node has moved on. */
@@ -63,12 +68,14 @@ CREATE TABLE IF NOT EXISTS runtime_task (
   resumed_json TEXT NOT NULL,
   reason TEXT,
   replans INTEGER NOT NULL DEFAULT 0,
+  recipe_json TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
 `
 
 const ClarificationsSchema = z.array(z.object({ question: z.string(), answer: z.string() }))
+const RecipeRefSchema = z.object({ id: z.string().min(1).max(200), name: z.string().nullable(), version: z.number().int().nullable() })
 const PlanPathSchema = z.enum(['recipe', 'direct', 'specialists'])
 
 function parseJson(text: unknown): unknown {
@@ -95,6 +102,7 @@ function toRecord(row: Record<string, unknown>): TaskRecord {
     pending: z.array(PendingConfirmationSchema).parse(parseJson(row.pending_json)),
     resumed: z.array(z.string()).parse(parseJson(row.resumed_json)),
     reason: row.reason === null ? null : String(row.reason),
+    recipe: row.recipe_json === null || row.recipe_json === undefined ? null : RecipeRefSchema.parse(parseJson(row.recipe_json)),
     replans: Number(row.replans),
     createdAt: String(row.created_at),
     updatedAt: String(row.updated_at),
@@ -104,6 +112,9 @@ function toRecord(row: Record<string, unknown>): TaskRecord {
 export function openTaskStore(dbPath: string): TaskStore {
   const db = new DatabaseSync(dbPath)
   db.exec(SCHEMA)
+  // Task tables written before T-023a have no recipe column.
+  const columns = db.prepare('PRAGMA table_info(runtime_task)').all() as Array<{ name: string }>
+  if (!columns.some((column) => column.name === 'recipe_json')) db.exec('ALTER TABLE runtime_task ADD COLUMN recipe_json TEXT')
   let closed = false
 
   const get = (taskId: string): TaskRecord | undefined => {
@@ -130,7 +141,7 @@ export function openTaskStore(dbPath: string): TaskStore {
       const next: TaskRecord = { ...current, ...patch, updatedAt: now }
       db.prepare(
         `UPDATE runtime_task SET state = ?, question = ?, clarifications_json = ?, graph_json = ?, plan_path = ?,
-           approvals_json = ?, pending_json = ?, resumed_json = ?, reason = ?, replans = ?, updated_at = ? WHERE task_id = ?`,
+           approvals_json = ?, pending_json = ?, resumed_json = ?, reason = ?, replans = ?, recipe_json = ?, updated_at = ? WHERE task_id = ?`,
       ).run(
         next.state,
         next.question,
@@ -142,6 +153,7 @@ export function openTaskStore(dbPath: string): TaskStore {
         JSON.stringify(next.resumed),
         next.reason,
         next.replans,
+        next.recipe === null ? null : JSON.stringify(next.recipe),
         next.updatedAt,
         taskId,
       )

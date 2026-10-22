@@ -52,7 +52,8 @@ export interface TaskRuntimeOptions {
 }
 
 export interface TaskRuntime {
-  submit(params: TaskSubmitParams): { task_id: string }
+  /** `options.recipeId` starts the task from that recipe by id (trigger targets): no router, no planner. Not reachable over IPC. */
+  submit(params: TaskSubmitParams, options?: { recipeId?: string }): { task_id: string }
   answer(params: { task_id: string; text: string }): TaskAck
   confirm(params: TaskConfirmParams & { task_id: string }): TaskAck
   reject(params: { task_id: string }): Promise<TaskAck>
@@ -83,7 +84,7 @@ interface NodeView {
   confirmation: 'auto' | 'notify' | 'confirm'
 }
 
-const KNOWN_ERRORS = [PlannerError, RouterError, AgentError, GatewayError, BudgetExceededError, RetrieverError, ExecutorError, PolicyError]
+const KNOWN_ERRORS = [RecipeError, PlannerError, RouterError, AgentError, GatewayError, BudgetExceededError, RetrieverError, ExecutorError, PolicyError]
 
 /**
  * A specialist fails hard on a tool outside its domain (no silent drop), so the
@@ -121,7 +122,6 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
   const recipes = options.recipes
   const cancelGraceMs = options.cancelGraceMs ?? 2000
   const lives = new Map<string, Live>()
-  const replays = new Map<string, RecipeReplay>()
   let stopping = false
 
   const specialists: Specialist[] = options.agents
@@ -343,11 +343,17 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
     let graph: TaskGraph
     let path: 'recipe' | 'direct' | 'specialists'
 
-    const replay = recipes ? await recipes.beforePlan({ intent: intentOf(rec), signal }) : null
+    let replay: RecipeReplay | null = null
+    if (rec.recipe) {
+      if (!recipes) throw new RecipeError('E_UNSUPPORTED', 'recipes are not enabled')
+      replay = await recipes.run(rec.recipe.id)
+    } else if (recipes) {
+      replay = await recipes.beforePlan({ intent: intentOf(rec), signal })
+    }
     if (replay) {
       graph = parseGraph(replay.graph)
       path = 'recipe'
-      replays.set(taskId, replay)
+      patch(taskId, { recipe: { id: replay.recipe.id, name: replay.recipe.name, version: replay.recipe.version } })
     } else {
       const planned = await routeAndPlan(rec, signal, true)
       if (planned.kind === 'stopped') return
@@ -429,7 +435,10 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
 
     // A recipe that no longer fits is marked stale by the wrapper, then this plans afresh. Only when
     // nothing has committed yet: a new graph would run its own nodes again under new ids.
-    const replay = replays.get(taskId)
+    // From the stored record, not memory: a task resumed after a restart still knows its recipe.
+    const replay: RecipeReplay | undefined = rec.recipe
+      ? { graph, recipe: { id: rec.recipe.id, name: rec.recipe.name ?? '', version: rec.recipe.version ?? 0 }, params: {} }
+      : undefined
     const plannerReplan: ReplanHook = async (request) => {
       if (request.completedNodeIds.length > 0) return null
       const fresh = await routeAndPlan(mustGet(taskId), live.abort.signal, false)
@@ -651,9 +660,10 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
   // --- public surface -----------------------------------------------------------
 
   return {
-    submit(params) {
+    submit(params, submitOptions) {
       const taskId = createId('task')
       const created = tasks.create({ taskId, source: params.source, text: params.text, now: now().toISOString() })
+      if (submitOptions?.recipeId) patch(taskId, { recipe: { id: submitOptions.recipeId, name: null, version: null } })
       emit('task.created', { source: created.source, text_excerpt: excerpt(params.text) }, taskId)
       registerUntrusted(taskId, params.untrusted)
       begin(taskId, (live) => planTask(taskId, live))

@@ -46,7 +46,7 @@ export interface SchedulerOptions {
   /** Where trigger rows live, e.g. `<data dir>/triggers.sqlite`. */
   dbPath: string
   /** `runtime.submit`. */
-  submit: (params: TaskSubmitParams) => { task_id: string }
+  submit: (params: TaskSubmitParams, options?: { recipeId?: string }) => { task_id: string }
   /** Reads (calendar, mail search) and the announcement. Should sit behind the launcher's availability check. */
   invoker: ToolInvoker
   emit: (event: { type: string; payload: unknown }) => void
@@ -209,13 +209,17 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
     const target = fire.trigger.target
     const text = target.kind === 'recipe' ? target.request : target.text
     try {
-      const { task_id } = options.submit({
-        text,
-        source: 'event',
-        ...(fire.payloads.length > 0 ? { untrusted: fire.payloads } : {}),
-        // Armed consent for exactly one meeting (the trigger is scoped to one event id and was enabled by the user).
-        ...(fire.trigger.config.kind === 'calendar' && fire.trigger.config.event_id !== undefined && joinCapable(target) ? { context: { meeting_armed: true } } : {}),
-      })
+      const { task_id } = options.submit(
+        {
+          text,
+          source: 'event',
+          ...(fire.payloads.length > 0 ? { untrusted: fire.payloads } : {}),
+          // Armed consent for exactly one meeting (the trigger is scoped to one event id and was enabled by the user).
+          ...(fire.trigger.config.kind === 'calendar' && fire.trigger.config.event_id !== undefined && joinCapable(target) ? { context: { meeting_armed: true } } : {}),
+        },
+        // A recipe target replays by id; `text` is only the task's label.
+        target.kind === 'recipe' ? { recipeId: target.recipe_id } : undefined,
+      )
       emitFired(fire, 'started', { taskId: task_id })
     } catch (error) {
       log.error('trigger.submit_failed', { trigger: fire.trigger.id, reason: error instanceof Error ? error.name : 'error' })

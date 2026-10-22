@@ -33,6 +33,7 @@ interface Rig {
   clock: FakeClock
   invoker: FakeInvoker
   submitted: TaskSubmitParams[]
+  submitOptions: Array<{ recipeId?: string } | undefined>
   events: Array<{ type: string; payload: unknown }>
   order: string[]
   roots: string[]
@@ -46,14 +47,16 @@ function rig(options: { dir?: string; roots?: string[]; clock?: FakeClock; invok
   const order = options.order ?? []
   const invoker = options.invoker ?? fakeInvoker(order)
   const submitted: TaskSubmitParams[] = []
+  const submitOptions: Array<{ recipeId?: string } | undefined> = []
   const events: Rig['events'] = []
   const watcher = fakeWatch()
   const roots = options.roots ?? []
   const s = createScheduler({
     dbPath: path.join(dir, 'triggers.sqlite'),
-    submit: (params) => {
+    submit: (params, options) => {
       order.push('submit')
       submitted.push(params)
+      submitOptions.push(options)
       return { task_id: `task_${submitted.length}` }
     },
     invoker,
@@ -66,7 +69,7 @@ function rig(options: { dir?: string; roots?: string[]; clock?: FakeClock; invok
     ...options.extra,
   })
   schedulers.push(s)
-  return { s, clock, invoker, submitted, events, order, roots, watcher, dir }
+  return { s, clock, invoker, submitted, submitOptions, events, order, roots, watcher, dir }
 }
 
 const phases = (r: Rig) => r.events.flatMap((event) => {
@@ -211,7 +214,7 @@ describe('T-304 announce first', () => {
     expect(r.submitted).toHaveLength(1)
   })
 
-  it('a recipe target submits its saved request text', async () => {
+  it('a recipe target runs by recipe id; the saved request is only the label, and a text target has no recipe id', async () => {
     const r = rig()
     const { id } = r.s.create({ name: 'brief', config: { kind: 'timer', at: '2026-03-02T09:00:30Z' }, target: { kind: 'recipe', recipe_id: 'recipe_1', request: 'prepare my morning brief' } })
     r.s.enable(id)
@@ -220,6 +223,18 @@ describe('T-304 announce first', () => {
     await r.s.settled()
     r.clock.advance(10_000)
     expect(r.submitted[0]?.text).toBe('prepare my morning brief')
+    expect(r.submitOptions[0]).toEqual({ recipeId: 'recipe_1' })
+  })
+
+  it('T-023a: a text target submits without a recipe id', async () => {
+    const r = rig()
+    const { id } = r.s.create({ name: 'plain', config: { kind: 'timer', at: '2026-03-02T09:00:30Z' }, target: { kind: 'text', text: 'hello' } })
+    r.s.enable(id)
+    r.clock.jump(60_000)
+    await r.s.tick()
+    await r.s.settled()
+    r.clock.advance(10_000)
+    expect(r.submitOptions[0]).toBeUndefined()
   })
 })
 

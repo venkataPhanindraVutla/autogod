@@ -46,3 +46,7 @@ Missing and malformed names use `E_DENIED` because the contract has no separate 
 `createHelperKeychainBackend({ binary })` is a `KeychainBackend` that spawns the macOS helper (path from `OMNIS_MACOS_HELPER`, never imported) once per call and speaks the helper's stdin/stdout JSON. Names map to service `omnis.cred.<name>`, account `omnis`. The secret is never in argv or env, and the child's stderr is discarded. Wrap it with `createKeychainAdapter`. Tests run it against the helper in fixture mode (`OMNIS_KEYCHAIN_FIXTURE`).
 
 Manual live check (not run by tests): with the helper built, `set` one `omnis.test` item, `get` it back, `delete` it, and look at it in Keychain Access in between (generic password, "This device only", not synced).
+
+## OpenAI key (T-023a)
+
+`omnisd` resolves the model key through the broker (`{{cred:openai}}`, Keychain service `omnis.cred.openai`, helper backend at `OMNIS_MACOS_HELPER`) on every model call. `OMNIS_MODEL_API_KEY` is a dev override that wins and is never stored. `settings.set_api_key {key, method: click|key}` writes the key once; the result is `{stored: true}` and the key is never returned or logged. Tests: `daemon/api-key.test.ts` (fixture helper, never the real Keychain).

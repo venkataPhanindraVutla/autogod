@@ -369,6 +369,35 @@ describe('T-303 recipes', () => {
     expect((await t.recipes.beforePlan({ intent: ask }))?.recipe.version).toBe(3)
   })
 
+  it('T-023a: run(id) replays by id with recorded params, no planner and no model call; the live contract supplies the tier', async () => {
+    const t = setup()
+    const v1 = await t.recipes.record({ name: 'archive-report', request: REQUEST, graph: movedGraph(), run: goodRun })
+    t.aliases.length = 0
+    const replay = await t.recipes.run(v1.id)
+    expect(t.aliases).toEqual([])
+    expect(replay.recipe).toEqual({ id: v1.id, name: 'archive-report', version: 1 })
+    expect(replay.graph.nodes[0]?.args).toEqual({ source: '/tmp/work/report.pdf', dest: '/tmp/work/archive' })
+    expect(replay.graph.nodes[0]?.capability.tier).toBe(2)
+    const given = await t.recipes.run(v1.id, NEW_PARAMS)
+    expect(given.graph.nodes[0]?.args).toEqual({ source: '/tmp/work/invoice.pdf', dest: '/tmp/work/old' })
+    await expect(t.recipes.run(v1.id, { source: 5 as never })).rejects.toBeInstanceOf(RecipeError)
+    // An older id replays the newest version of its name.
+    const v2 = await t.recipes.record({ name: 'archive-report', request: REQUEST, graph: movedGraph(), run: goodRun })
+    expect((await t.recipes.run(v1.id)).recipe.version).toBe(2)
+    expect((await t.recipes.run(v2.id)).recipe.id).toBe(v2.id)
+  })
+
+  it('T-023a: run(id) refuses an unknown, stale or drifted recipe and marks a drifted one stale', async () => {
+    const t = setup()
+    const v1 = await t.recipes.record({ name: 'archive-report', request: REQUEST, graph: movedGraph(), run: goodRun })
+    await expect(t.recipes.run('recipe_missing')).rejects.toMatchObject({ code: 'E_UNSUPPORTED' })
+    t.liveRef.list = [{ capability: read }, { capability: { ...move, tier: 3 } }, { capability: trash }]
+    await expect(t.recipes.run(v1.id)).rejects.toMatchObject({ code: 'E_UNSUPPORTED' })
+    expect(t.recipes.history('archive-report')[0]?.status).toBe('stale')
+    t.liveRef.list = [{ capability: read }, { capability: move }, { capability: trash }]
+    await expect(t.recipes.run(v1.id)).rejects.toThrow(/stale/)
+  })
+
   it('beforePlan never throws for a model failure: it returns null so the planner runs', async () => {
     const t = setup()
     await t.recipes.record({ name: 'archive-report', request: REQUEST, graph: movedGraph(), run: goodRun })
