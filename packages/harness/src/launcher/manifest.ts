@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises'
-import { currentPlatform, isAbsolutePath, isKnownFolderToken } from '@omnis/shared/platform'
+import { currentPlatform, isAbsolutePath, isDataToken, isKnownFolderToken } from '@omnis/shared/platform'
 import { z } from 'zod'
 import { LauncherError } from './errors.js'
 
@@ -24,7 +24,7 @@ export const ToolServerSchema = z
     optionalEnv: z.array(EnvName).default([]),
     /** Extra fixed variables for the child. Not for secrets: use `{{cred:name}}` brokers. */
     env: z.record(EnvName, z.string()).default({}),
-    /** Absolute directories (a leading `~/` is the user's home, `known:documents|downloads|desktop` the OS folder) the server may touch. */
+    /** Absolute directories (a leading `~/` is the user's home, `known:documents|downloads|desktop` the OS folder, `data:<name>` a folder under the per-user data directory) the server may touch. */
     grantedRoots: z.array(z.string().min(1)).default([]),
     /** Operating systems this server runs on. Absent means all; the launcher skips the server elsewhere. */
     platforms: z.array(z.enum(['darwin', 'linux', 'win32'])).min(1).optional(),
@@ -37,7 +37,7 @@ export const ToolServerSchema = z
       }
     }
     for (const [i, root] of server.grantedRoots.entries()) {
-      if (!(isAbsolutePath(root, current) || root === '~' || root.startsWith('~/') || isKnownFolderToken(root))) {
+      if (!(isAbsolutePath(root, current) || root === '~' || root.startsWith('~/') || isKnownFolderToken(root) || isDataToken(root))) {
         ctx.addIssue({ code: 'custom', message: 'granted roots are absolute paths', path: ['grantedRoots', i] })
       }
     }

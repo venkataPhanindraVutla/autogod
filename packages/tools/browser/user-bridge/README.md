@@ -19,6 +19,10 @@ Chrome starts the native host (`src/host-main.ts`) and owns its stdio (4-byte li
 |---|---|---|
 | Chrome | `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/com.omnis.bridge.json` | `~/.config/google-chrome/NativeMessagingHosts/` |
 | Edge | `~/Library/Application Support/Microsoft Edge/NativeMessagingHosts/com.omnis.bridge.json` | `~/.config/microsoft-edge/NativeMessagingHosts/` |
+| Chromium | not supported | `~/.config/chromium/NativeMessagingHosts/` |
+| Brave | not supported | `~/.config/BraveSoftware/Brave-Browser/NativeMessagingHosts/` |
+
+The relay socket is guarded like the daemon's: each connection must open with `ipc.hello {token}` carrying `OMNIS_BRIDGE_SECRET` (ADR-0010 §3), or it is closed without a reply. The MCP server reads the secret from `OMNIS_BRIDGE_SECRET` (the manifest copies it from omnisd's environment, where the credential broker resolved `{{cred:omnis-bridge}}`); without it every call is `E_UNSUPPORTED`.
 
 Windows needs a registry key and returns `E_UNSUPPORTED`.
 

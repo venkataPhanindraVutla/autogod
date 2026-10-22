@@ -73,8 +73,8 @@ export interface IdempotencyStore {
 
 /** Thrown by a port that has no real implementation behind it; surfaces as E_UNSUPPORTED. */
 export class PortUnavailableError extends Error {
-  constructor(port: string) {
-    super(`the ${port} port is not wired in this server; the harness must compose it from gui-automation and native-os`)
+  constructor(port: string, reason?: string) {
+    super(reason ?? `the ${port} port is not wired in this server; the harness must compose it from gui-automation and native-os`)
     this.name = 'PortUnavailableError'
   }
 }

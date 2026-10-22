@@ -22,6 +22,7 @@ import {
   parseProcStatPgid,
   processGroupOf,
   resolveRoot,
+  isDataToken,
   runtimeDir,
   runtimeDirPath,
   RuntimeDirError,
@@ -143,6 +144,16 @@ describe('T-403 platform layer beyond the contract', () => {
     expect(resolveRoot('known:downloads', win)).toBe('C:\\Users\\Ana\\Downloads')
     expect(resolveRoot('~/x', mac)).toBe('/Users/ana/x')
     expect(resolveRoot('/abs', mac)).toBe('/abs')
+  })
+
+  it('resolveRoot resolves data: tokens under the data directory on every OS', () => {
+    expect(resolveRoot('data:browser', mac)).toBe('/Users/ana/.omnis/browser')
+    expect(resolveRoot('data:browser', linux)).toBe('/home/ana/.local/share/omnis/browser')
+    expect(resolveRoot('data:browser', win)).toBe('C:\\Users\\Ana\\AppData\\Local\\Omnis\\browser')
+    expect(resolveRoot('data:browser', { ...linux, env: { OMNIS_DATA_DIR: '/srv/omnis' } })).toBe('/srv/omnis/browser')
+    // Not a token: no slash or dot-dot can get through the name.
+    expect(isDataToken('data:browser')).toBe(true)
+    for (const bad of ['data:', 'data:../x', 'data:a/b', 'data:.hidden', 'Data:x']) expect(isDataToken(bad), bad).toBe(false)
   })
 
   it('defaultSearchPath per platform', () => {

@@ -5,6 +5,7 @@ import type { CommandExecutor } from './executor.js'
 import { createHelperClientFromEnv } from './helper-client.js'
 import type { HelperClient } from './helper-client.js'
 import { createImageEditTool } from './image-edit.js'
+import type { ImageEngine } from './sharp-engine.js'
 import { createPlayerControlTool, createPlayerStateTool } from './player.js'
 import { createRecordTool } from './record.js'
 import type { RecorderAdapter } from './record.js'
@@ -22,6 +23,7 @@ export function createMediaTools(options: {
   roots: readonly string[]
   helper?: HelperClient
   executor?: CommandExecutor
+  engine?: ImageEngine
   recorder?: RecorderAdapter
 }): ToolDefinition[] {
   const helper = options.helper ?? createHelperClientFromEnv()
@@ -29,7 +31,7 @@ export function createMediaTools(options: {
   return [
     createPlayerStateTool(shared),
     createPlayerControlTool(shared),
-    createImageEditTool(shared),
+    createImageEditTool({ roots: options.roots, ...(options.engine ? { engine: options.engine } : {}) }),
     createRemoveBackgroundTool({ helper, roots: options.roots }),
     createCaptureTool({ ...shared, helper }),
     createRecordTool({ helper, roots: options.roots, ...(options.recorder ? { recorder: options.recorder } : {}) }),

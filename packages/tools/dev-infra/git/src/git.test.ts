@@ -25,12 +25,12 @@ import type { GitRemote, GitRemoteRequest } from './remote.js'
 import { GIT_ENV, createShellRunner, type CommandRunner } from './runner.js'
 import { parseClone, parseCommit, parsePush, parseResolve } from './schema.js'
 import { createGitTools } from './tools.js'
-import { useHelperPty } from '../../shell/src/testing/helper-binary.js'
+import { PTY_TESTS, useHelperPty } from '../../shell/src/testing/helper-binary.js'
 
 // T-127: the PTY comes from the compiled helper, not /usr/bin/python3.
 // ADR-0010 §10: this suite compiles the Swift helper or drives the macOS-only dev shell, so it runs on macOS only.
 beforeAll(async () => {
-  if (process.platform !== 'darwin') return
+  if (!PTY_TESTS) return
   await useHelperPty()
 }, 240_000)
 
@@ -79,7 +79,7 @@ afterEach(() => {
   }
 })
 
-describe.skipIf(process.platform !== 'darwin')('T-122 contract', () => {
+describe.skipIf(!PTY_TESTS)('T-122 contract', () => {
   it('declares tier, rungs, dry_run, and escalation', () => {
     expect(cloneCapability).toMatchObject({
       id: 'dev.git.clone',
@@ -114,7 +114,7 @@ describe.skipIf(process.platform !== 'darwin')('T-122 contract', () => {
   })
 })
 
-describe.skipIf(process.platform !== 'darwin')('dev.git.push', () => {
+describe.skipIf(!PTY_TESTS)('dev.git.push', () => {
   it('Force push is tier 3', async () => {
     const root = scratch()
     const repo = path.join(root, 'repo')
@@ -216,7 +216,7 @@ describe.skipIf(process.platform !== 'darwin')('dev.git.push', () => {
   })
 })
 
-describe.skipIf(process.platform !== 'darwin')('dev.git.commit', () => {
+describe.skipIf(!PTY_TESTS)('dev.git.commit', () => {
   it('a detected secret blocks staging', async () => {
     const root = scratch()
     const repo = path.join(root, 'repo')
@@ -302,7 +302,7 @@ describe.skipIf(process.platform !== 'darwin')('dev.git.commit', () => {
   })
 })
 
-describe.skipIf(process.platform !== 'darwin')('dev.git.clone', () => {
+describe.skipIf(!PTY_TESTS)('dev.git.clone', () => {
   it('failure path: clone returns E_UNSUPPORTED when git is missing', async () => {
     const root = scratch()
     const dest = path.join(root, 'fresh')
@@ -367,7 +367,7 @@ describe.skipIf(process.platform !== 'darwin')('dev.git.clone', () => {
   })
 })
 
-describe.skipIf(process.platform !== 'darwin')('dev.git.resolve', () => {
+describe.skipIf(!PTY_TESTS)('dev.git.resolve', () => {
   it('conflict flow runs tests before staging', async () => {
     const root = scratch()
     const repo = path.join(root, 'repo')
@@ -438,7 +438,7 @@ describe.skipIf(process.platform !== 'darwin')('dev.git.resolve', () => {
   })
 })
 
-describe.skipIf(process.platform !== 'darwin')('git runner environment', () => {
+describe.skipIf(!PTY_TESTS)('git runner environment', () => {
   it('every git call runs with the pager and credential prompts off', async () => {
     const root = scratch()
     const repo = path.join(root, 'repo')
@@ -497,7 +497,7 @@ const IDENTITY_ENV = ['HOME', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'GIT_A
  * location so the host's identity, hooks path and config cannot leak in. The
  * identity, when a test wants one, goes in the temp repo's LOCAL config only.
  */
-describe.skipIf(process.platform !== 'darwin')('dev.git.commit with real git', { timeout: 20_000 }, () => {
+describe.skipIf(!PTY_TESTS)('dev.git.commit with real git', { timeout: 20_000 }, () => {
   const saved = new Map<string, string | undefined>()
 
   beforeEach(() => {

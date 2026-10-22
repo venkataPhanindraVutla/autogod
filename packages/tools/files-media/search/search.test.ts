@@ -399,7 +399,7 @@ describe('T-110 files search', () => {
           return { ...quiet(), code: null, missing: true }
         },
       }
-      const result = await executeSearch({ path: dir, roots: [dir], content: 'Budget' }, CTX, createCliHost(runner))
+      const result = await executeSearch({ path: dir, roots: [dir], content: 'Budget' }, CTX, createCliHost(runner, 'darwin'))
       expect(calls).toEqual(['mdfind', 'rga'])
       expect(result.error).toEqual({
         code: 'E_UNSUPPORTED',

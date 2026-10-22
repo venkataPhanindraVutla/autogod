@@ -1,7 +1,7 @@
 export { commandRunner } from './invoke.js'
 export type { CommandRunner } from './invoke.js'
 export { executePkg } from './pkg.js'
-export { executeEnv } from './profile.js'
+export { executeEnv, isPathEntry } from './profile.js'
 export { executeRuntime } from './runtime.js'
 export { executeSys } from './sys.js'
 export {

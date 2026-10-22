@@ -4,8 +4,15 @@ import path from 'node:path'
 
 export const HOST_NAME = 'com.omnis.bridge'
 export const SECRET_REF = '{{cred:omnis-bridge}}'
-export const BROWSERS = ['chrome', 'edge'] as const
+export const BROWSERS = ['chrome', 'edge', 'chromium', 'brave'] as const
 export type Browser = (typeof BROWSERS)[number]
+
+const LINUX_PROFILE_DIR: Record<Browser, string> = {
+  chrome: 'google-chrome',
+  edge: 'microsoft-edge',
+  chromium: 'chromium',
+  brave: path.join('BraveSoftware', 'Brave-Browser'),
+}
 
 const EXTENSION_ID = /^[a-p]{32}$/
 
@@ -19,16 +26,19 @@ export class InstallError extends Error {
 /** Where each browser looks for native host manifests, relative to the given home directory. */
 export function hostManifestDir(browser: Browser, platform: NodeJS.Platform, home: string): string {
   if (platform === 'darwin') {
+    // Chromium and Brave are installed from Linux packages first; macOS keeps Chrome and Edge.
+    if (browser === 'chromium' || browser === 'brave') {
+      throw new InstallError(`E_UNSUPPORTED: native host registration for ${browser} is implemented on Linux only`)
+    }
     const base = path.join(home, 'Library', 'Application Support')
     return browser === 'chrome'
       ? path.join(base, 'Google', 'Chrome', 'NativeMessagingHosts')
       : path.join(base, 'Microsoft Edge', 'NativeMessagingHosts')
   }
   if (platform === 'linux') {
+    // `$XDG_CONFIG_HOME` is not read here: browsers look under `~/.config` for these manifests.
     const base = path.join(home, '.config')
-    return browser === 'chrome'
-      ? path.join(base, 'google-chrome', 'NativeMessagingHosts')
-      : path.join(base, 'microsoft-edge', 'NativeMessagingHosts')
+    return path.join(base, LINUX_PROFILE_DIR[browser], 'NativeMessagingHosts')
   }
   // Windows registers hosts in the registry, not in a directory.
   throw new InstallError('E_UNSUPPORTED: native host registration on this OS needs a registry key and is not implemented')

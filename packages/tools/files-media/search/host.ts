@@ -7,6 +7,8 @@ import { fileExtension, type ListedFile } from './filters.js'
 import { OUTSIDE_GRANT, isInsideAny, resolveGrantedRoots } from './grants.js'
 import { parseRipgrep, ripgrepArgs, type ContentHit } from './ripgrep.js'
 import type { FilesSearchArgs } from './schema.js'
+import { currentPlatform, type PlatformOs } from '../../../shared/src/platform/index.js'
+import { LINUX_LIST_ORDER, locateArgs, parseNulPaths, unsupportedLinuxFilter, walkCommand } from './locate.js'
 import { mdfindArgs, parseMdfind } from './spotlight.js'
 import type { ErrorCode } from './deps.js'
 
@@ -357,18 +359,76 @@ function commandError(bin: 'mdfind' | 'rg' | 'rga', result: CommandResult): Host
 
 const BATCH = 100
 
-/** Spotlight for the candidate list, then `rg` or `rga`. A missing binary is `E_UNSUPPORTED`; document bytes are not parsed here. */
-export function createCliHost(runner: CommandRunner): SearchHost {
+interface Candidate {
+  path: string
+  authors: readonly string[]
+}
+
+type Lister = (root: string, args: FilesSearchArgs, runner: CommandRunner, signal: AbortSignal | undefined) => Promise<HostValue<Candidate[]>>
+
+const listWithSpotlight: Lister = async (root, args, runner, signal) => {
+  const result = await runner.run('mdfind', mdfindArgs(root, args), signal)
+  const failure = commandError('mdfind', result)
+  if (failure) return { ok: false, error: failure }
+  return { ok: true, value: parseMdfind(result.stdout).map((file) => ({ path: file.path, authors: file.authors })) }
+}
+
+const NO_LIST_TOOL = 'files.search.query needs plocate, locate, fd or ripgrep to list files on Linux: none is installed'
+
+/**
+ * plocate, then locate, then a walk with fd or rg. A locate database can be stale or missing, so
+ * a locate answer that is empty or failed is checked by a walk when one is installed; a walk's
+ * answer is final. Candidates are only names: the host stats every one of them.
+ */
+const listOnLinux: Lister = async (root, args, runner, signal) => {
+  const unsupported = unsupportedLinuxFilter(args)
+  if (unsupported) return { ok: false, error: { code: 'E_UNSUPPORTED', explanation: unsupported } }
+  let locateAnsweredEmpty = false
+  for (const tool of LINUX_LIST_ORDER) {
+    const walking = tool === 'fd' || tool === 'fdfind' || tool === 'rg'
+    const command = tool === 'fd' || tool === 'fdfind' || tool === 'rg' ? walkCommand(tool, root) : { bin: tool, args: locateArgs(root) }
+    const result = await runner.run(command.bin, command.args, signal)
+    if (result.timedOut) return { ok: false, error: { code: 'E_TIMEOUT', explanation: TIMED_OUT } }
+    if (result.truncated) return { ok: false, error: { code: 'E_PARTIAL', explanation: OUTPUT_TOO_BIG } }
+    if (result.missing) continue
+    if (result.denied) return { ok: false, error: { code: 'E_DENIED', explanation: READ_DENIED } }
+    const paths = result.code === 0 ? parseNulPaths(result.stdout, root) : []
+    if (!walking) {
+      if (paths.length > 0) return { ok: true, value: paths.map((file) => ({ path: file, authors: [] })) }
+      locateAnsweredEmpty ||= result.code === 0 || result.code === 1
+      continue
+    }
+    if (result.code === 0 || result.code === 1) return { ok: true, value: paths.map((file) => ({ path: file, authors: [] })) }
+    // A walker that failed (bad flag on an old version, say) hands over to the next tool.
+  }
+  if (locateAnsweredEmpty) return { ok: true, value: [] }
+  return { ok: false, error: { code: 'E_UNSUPPORTED', explanation: NO_LIST_TOOL } }
+}
+
+function listerFor(os: PlatformOs): Lister {
+  if (os === 'darwin') return listWithSpotlight
+  if (os === 'linux') return listOnLinux
+  return async () => ({
+    ok: false,
+    error: { code: 'E_UNSUPPORTED', explanation: 'files.search.query has no file index on Windows yet' },
+  })
+}
+
+/**
+ * Spotlight (macOS) or locate and fd (Linux) for the candidate list, then `rg` or `rga`. A missing
+ * binary is `E_UNSUPPORTED`; document bytes are not parsed here.
+ */
+export function createCliHost(runner: CommandRunner, os: PlatformOs = currentPlatform().os): SearchHost {
+  const lister = listerFor(os)
   return {
     async listFiles(root, args, signal) {
       const granted = await resolveGrantedRoots(args.roots)
       if (!granted.ok) return { ok: false, error: granted.error }
       if (!isInsideAny(root, granted.roots)) return { ok: false, error: { code: 'E_DENIED', explanation: OUTSIDE_GRANT } }
-      const result = await runner.run('mdfind', mdfindArgs(root, args), signal)
-      const failure = commandError('mdfind', result)
-      if (failure) return { ok: false, error: failure }
+      const candidates = await lister(root, args, runner, signal)
+      if (!candidates.ok) return candidates
       const files: ListedFile[] = []
-      for (const parsed of parseMdfind(result.stdout)) {
+      for (const parsed of candidates.value) {
         // mdfind paths and the root can disagree on symlink prefixes (/var vs
         // /private/var). Resolve first. A target outside the grant is refused.
         let resolved: string
@@ -384,6 +444,8 @@ export function createCliHost(runner: CommandRunner): SearchHost {
         }
         try {
           const info = await stat(resolved)
+          // locate indexes directories too; Spotlight results stay as they were.
+          if (os === 'linux' && !info.isFile()) continue
           files.push({
             path: resolved,
             bytes: info.size,

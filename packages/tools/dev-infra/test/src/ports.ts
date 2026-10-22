@@ -14,7 +14,9 @@ import { storeCached, takeCached } from './cache.js'
 import { resolveCwd } from './confine.js'
 import { callShell, shellExecutor, shellOutput, type ShellExecutor } from './executor.js'
 import { lsofCommand, parseLsof, parsePs, PS_COMMAND, type LsofRow, type ProcRow } from './lsof.js'
+import { procSourceFromEnv, type ProcSource } from './proc-helper.js'
 import { errno, failed, settle, succeeded } from './result.js'
+import { currentPlatform, type PlatformOs } from '../../../../shared/src/platform/index.js'
 
 export const PortLookupArgsSchema = z.strictObject({
   port: z.number().int().min(1).max(65535),
@@ -62,6 +64,9 @@ export const portKillCapability = defineCapability({
 
 export interface PortHost {
   execute: ShellExecutor
+  /** macOS reads `lsof` and `ps` through the shell; Linux reads the native helper's `proc.*` methods. */
+  os: PlatformOs
+  proc?: ProcSource | undefined
   uid: number
   selfPid: number
   signal(pid: number, signal: NodeJS.Signals): void
@@ -99,6 +104,42 @@ const PROTECTED = new Set([
   'runningboardd',
   'amfid',
   'watchdogd',
+  // Linux. `comm` is cut at 15 characters, so the long systemd names appear in their short form.
+  'systemd',
+  'init',
+  'sshd',
+  'dbus-daemon',
+  'dbus-broker',
+  'systemd-journal',
+  'systemd-logind',
+  'systemd-udevd',
+  'systemd-resolve',
+  'systemd-timesyn',
+  'systemd-oomd',
+  'NetworkManager',
+  'wpa_supplicant',
+  'polkitd',
+  'cron',
+  'rsyslogd',
+  'agetty',
+  'login',
+  'containerd',
+  'dockerd',
+  'Xorg',
+  'Xwayland',
+  'gdm',
+  'gdm3',
+  'gnome-shell',
+  'pipewire',
+  'wireplumber',
+  'pulseaudio',
+  'udisksd',
+  'upowerd',
+  'avahi-daemon',
+  'cupsd',
+  'snapd',
+  'chronyd',
+  'kthreadd',
 ])
 
 export function currentUid(): number {
@@ -108,6 +149,8 @@ export function currentUid(): number {
 export function createPortHost(over: Partial<PortHost> = {}): PortHost {
   return {
     execute: shellExecutor,
+    os: currentPlatform().os,
+    proc: currentPlatform().os === 'linux' ? procSourceFromEnv() : undefined,
     uid: currentUid(),
     selfPid: process.pid,
     signal(pid, signal) {
@@ -171,6 +214,12 @@ async function readListeners(
   signal: AbortSignal | undefined,
   logger: Logger,
 ): Promise<Read<LsofRow>> {
+  if (host.os === 'linux') {
+    if (!host.proc) return { ok: false, failure: failed(false, 'E_UNSUPPORTED', 'the native helper is not configured: set OMNIS_NATIVE_HELPER to read ports on Linux') }
+    const read = await host.proc.listeners(protocol, port, signal)
+    return read.ok ? read : { ok: false, failure: failed(false, read.failure.code, read.failure.explanation) }
+  }
+  if (host.os === 'win32') return { ok: false, failure: failed(false, 'E_UNSUPPORTED', 'port lookup is not available on Windows yet') }
   const ran = await callShell(host.execute, lsofCommand(protocol, port), cwd, [cwd, ...roots], timeoutMs, signal, logger)
   if (!ran.ok && ran.error) return { ok: false, failure: failed(false, ran.error.code, ran.error.explanation) }
   const output = shellOutput(ran)
@@ -194,6 +243,12 @@ async function readProcs(
   signal: AbortSignal | undefined,
   logger: Logger,
 ): Promise<Read<ProcRow>> {
+  if (host.os === 'linux') {
+    if (!host.proc) return { ok: false, failure: failed(false, 'E_UNSUPPORTED', 'the native helper is not configured: set OMNIS_NATIVE_HELPER to read processes on Linux') }
+    const read = await host.proc.processes(signal)
+    return read.ok ? read : { ok: false, failure: failed(false, read.failure.code, read.failure.explanation) }
+  }
+  if (host.os === 'win32') return { ok: false, failure: failed(false, 'E_UNSUPPORTED', 'the process table is not available on Windows yet') }
   const ran = await callShell(host.execute, PS_COMMAND, cwd, [cwd, ...roots], timeoutMs, signal, logger)
   if (!ran.ok && ran.error) return { ok: false, failure: failed(false, ran.error.code, ran.error.explanation) }
   const output = shellOutput(ran)

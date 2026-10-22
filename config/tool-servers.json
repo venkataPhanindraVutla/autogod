@@ -94,7 +94,7 @@
         "OMNIS_CHROMIUM_PATH"
       ],
       "grantedRoots": [
-        "~/.omnis/browser"
+        "data:browser"
       ]
     },
     {
@@ -113,6 +113,9 @@
         "darwin",
         "linux",
         "win32"
+      ],
+      "optionalEnv": [
+        "OMNIS_BRIDGE_SECRET"
       ]
     },
     {

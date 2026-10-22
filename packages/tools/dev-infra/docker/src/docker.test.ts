@@ -35,12 +35,12 @@ import {
   type CliRunner,
   CliTimedOut,
 } from './index.js'
-import { useHelperPty } from '../../shell/src/testing/helper-binary.js'
+import { PTY_TESTS, useHelperPty } from '../../shell/src/testing/helper-binary.js'
 
 // T-127: the PTY comes from the compiled helper, not /usr/bin/python3.
 // ADR-0010 §10: this suite compiles the Swift helper or drives the macOS-only dev shell, so it runs on macOS only.
 beforeAll(async () => {
-  if (process.platform !== 'darwin') return
+  if (!PTY_TESTS) return
   await useHelperPty()
 }, 240_000)
 
@@ -106,7 +106,7 @@ afterEach(() => {
   }
 })
 
-describe.skipIf(process.platform !== 'darwin')('T-124 docker', () => {
+describe.skipIf(!PTY_TESTS)('T-124 docker', () => {
   it('capabilities keep the contract', () => {
     expect(dockerTools).toHaveLength(dockerCapabilities.length)
     for (const capability of dockerCapabilities) {

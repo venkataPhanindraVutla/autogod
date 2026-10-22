@@ -13,7 +13,7 @@
 | `dev.env.set` | 1 | T0 | journal of the profile bytes. Edits stay inside `# >>> omnis env >>>` … `# <<< omnis env <<<`. |
 | `dev.env.runtime` | 1 | T0 | journal of mise pin files, or removal of a virtualenv this call created. `global`, conda, nvm, pyenv, and rbenv are refused. |
 | `dev.pkg.install` | 1 | T0 | journal of the project manifests. pip runs only inside a virtualenv. gem, composer, and go are refused. |
-| `dev.sys.install` | 2 | T0 | Homebrew install journals the formula list and undo uninstalls it. apt, winget, and choco return `E_UNSUPPORTED` on macOS. |
+| `dev.sys.install` | 2 (3 for a Linux install, upgrade or remove) | T0 | macOS: Homebrew install journals the formula list and undo uninstalls it; apt, dnf, winget and choco return `E_UNSUPPORTED`. Linux: `apt-get` or `dnf` through `pkexec` at tier 3 (root), `dpkg -s` / `rpm -q` for a query, undo removes what an install journaled; homebrew, winget and choco return `E_UNSUPPORTED`. |
 
 Every mutation has `dry_run`, idempotency key equal to the capability id, and `path_outside_root` → tier 3. A live call needs its own idempotency key. Logs are the action, tier, dry_run, ok, and error code.
 

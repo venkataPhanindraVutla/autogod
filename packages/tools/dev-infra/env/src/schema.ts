@@ -59,7 +59,7 @@ export type PkgArgs = z.infer<typeof PkgArgsSchema>
 
 export const SysArgsSchema = z.strictObject({
   action: z.enum(['query', 'install', 'upgrade', 'uninstall', 'undo']),
-  manager: z.enum(['homebrew', 'apt', 'winget', 'choco', 'script']),
+  manager: z.enum(['homebrew', 'apt', 'dnf', 'winget', 'choco', 'script']),
   packages: z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9@+._-]{0,127}$/)).max(32).optional(),
   script_url: z.string().max(2048).optional(),
   cwd: z.string().min(1),

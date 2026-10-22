@@ -4,6 +4,8 @@ import path from 'node:path'
 import { OmnisError, createId } from '../../../../shared/src/index.js'
 import { commitJournal, openJournal, rememberNew, rollbackJournal } from '../../convert/src/journal.js'
 import { appliedResult } from '../../convert/src/result.js'
+import { currentPlatform } from '../../../../shared/src/platform/index.js'
+import type { PlatformOs } from '../../../../shared/src/platform/index.js'
 import { defineMediaTool } from './common.js'
 import type { Logger, ToolResult } from './common.js'
 import type { HelperClient } from './helper-client.js'
@@ -48,6 +50,8 @@ export function createSpawnRecorder(): RecorderAdapter {
 }
 
 export interface RecordDeps {
+  /** Test seam: the OS to behave as. Default: the running one. */
+  os?: PlatformOs
   helper: HelperClient
   recorder?: RecorderAdapter
   logger?: Logger
@@ -109,6 +113,15 @@ export function createRecordTool(deps: RecordDeps) {
         })
       }
 
+      const os = deps.os ?? currentPlatform().os
+      if (os !== 'darwin') {
+        throw new OmnisError(
+          'E_UNSUPPORTED',
+          os === 'linux'
+            ? 'screen recording is not available on Linux yet: it needs a portal ScreenCast session, which the native helper does not provide'
+            : 'screen recording is not available on this system yet',
+        )
+      }
       if (args.system_audio === true) {
         throw new OmnisError(
           'E_UNSUPPORTED',

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { helperBinary } from '@omnis/shared/platform'
 import { swiftc } from '@omnis/shared/testing/swift'
 
 /**
@@ -29,8 +30,22 @@ export async function buildHelperForTest(): Promise<string> {
   return binary
 }
 
-/** Points the shell executor at the compiled helper for the rest of this test file's process. */
+/**
+ * Linux container suite (ADR-0010 §10, T-411): `docker/linux-test.sh` builds the Rust helper and
+ * sets OMNIS_NATIVE_HELPER and OMNIS_LINUX_LIVE=1. Without them these suites stay skipped on Linux.
+ */
+export const LINUX_LIVE = process.platform === 'linux' && process.env.OMNIS_LINUX_LIVE === '1' && Boolean(helperBinary())
+
+/** True where a real PTY helper is available: macOS (Swift, built on demand) or the Linux live container. */
+export const PTY_TESTS = process.platform === 'darwin' || LINUX_LIVE
+
+/** Points the shell executor at the helper for the rest of this test file's process. */
 export async function useHelperPty(): Promise<string> {
+  if (process.platform !== 'darwin') {
+    const binary = helperBinary()
+    if (!LINUX_LIVE || !binary) throw new Error('no native helper: run through docker/linux-test.sh with OMNIS_LINUX_LIVE=1')
+    return binary
+  }
   const binary = await buildHelperForTest()
   process.env.OMNIS_MACOS_HELPER = binary
   return binary

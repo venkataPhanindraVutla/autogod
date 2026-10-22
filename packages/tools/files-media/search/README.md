@@ -1,6 +1,8 @@
 # `packages/tools/files-media/search`
 
-**Responsibility:** Spotlight (`mdfind`) metadata search and ripgrep / ripgrep-all content search for UC-FIL-001.
+**Responsibility:** Spotlight (`mdfind`) metadata search on macOS, `plocate` / `locate` / `fd` / `rg --files` on Linux, and ripgrep / ripgrep-all content search for UC-FIL-001.
+
+**Linux listing (T-411):** `plocate`, then `locate`, then `fd` (`fdfind` on Debian), then `rg --files`, all NUL separated and run with an argv. An index answer that is empty or failed is checked by a walk when one is installed; a walk's answer is final. Size and dates come from `stat`. `author` is `E_UNSUPPORTED` on Linux (no author metadata). None of the four installed: `E_UNSUPPORTED` naming what to install.
 
 **Owning tasks:** T-110
 

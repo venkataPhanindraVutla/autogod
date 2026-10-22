@@ -203,6 +203,7 @@ describe('T-123 test parsers and ports', () => {
       { port: 3000, protocol: 'tcp', cwd: dir, roots: [dir], timeout_ms: 1000 },
       ctx('lsof-missing'),
       createPortHost({
+        os: 'darwin',
         uid: 501,
         selfPid: 99999,
         execute: async (args: ShellArgs, _call: ShellCall) => {
@@ -222,6 +223,7 @@ describe('T-123 test parsers and ports', () => {
     const signaled: number[] = []
     const hostFor = (lsof: string, ps: string) =>
       createPortHost({
+        os: 'darwin',
         uid: 501,
         selfPid: 99999,
         signal(pid) {
@@ -281,6 +283,7 @@ describe('T-123 test parsers and ports', () => {
       { port: 3000, protocol: 'tcp', pid: 400, cwd: dir, roots: [dir], timeout_ms: 1000 },
       ctx('kill-no-lsof'),
       createPortHost({
+        os: 'darwin',
         uid: 501,
         selfPid: 99999,
         signal(pid) {
