@@ -20,7 +20,7 @@
 - A write over an existing file first copies it to `<dir>/.omnis-versions/name.vN.docx` (or `backup_dir`), never overwriting a version. Create refuses an existing file unless `overwrite` is set.
 - Undo handle = journal in the versions directory. Undo refuses if the file changed since the write, and keeps a copy of what it replaces.
 - `dry_run` runs the full edit in memory and returns the change list; nothing is written.
-- Output is validated (every XML part re-parsed) before writing and read back from disk afterwards.
+- Output is validated (every XML part re-parsed) before writing and read back from disk afterwards; a read-back mismatch returns `E_PARTIAL`.
 - Document text is untrusted. Change lists carry at most 80-character excerpts; logs carry no text. Packages are bounded (size, entry count), DOCTYPE is refused.
 
 ## Edit behaviour and limits

@@ -66,7 +66,7 @@ export async function executePermissions(args: PermissionArgs, ctx: ToolContext)
     if (args.hidden !== undefined) await writeHidden(file, args.hidden, ctx.signal)
     const confirmed = await snapshot(file, ctx.signal)
     if (confirmed.mode !== after.mode || (args.hidden !== undefined && confirmed.hidden !== args.hidden)) {
-      return failed(false, 'E_UNSUPPORTED', 'the file system did not confirm the change')
+      return { ...failed(false, 'E_PARTIAL', 'the file system did not confirm the change', before), after: confirmed }
     }
     const handle = newHandle()
     await saveJournal(journalDir, {

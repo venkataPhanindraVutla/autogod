@@ -17,7 +17,7 @@
 
 **AppleScript.** Each player script is a fixed constant that reads its values from `on run argv`; only the application name (a two-value enum) is placed in the text. Scripts test `is running` first, because `tell application` would launch a player. Track titles and artists come back as data and the result is tagged `untrusted: tool_output`.
 
-**Read-back.** Transport: the state after the action must show it (playing, paused, new track, position within 2 s, exact volume), else E_UNSUPPORTED with before and after. Image edit: the output size is read with `sips -g` and compared with the size computed from the operations; a mismatch rolls the file back. Capture and recording: the file must exist with bytes; clipboard capture checks `clipboard info`.
+**Read-back.** Transport: the state after the action must show it (playing, paused, new track, position within 2 s, exact volume), else E_PARTIAL with before and after. Image edit: the output size is read with `sips -g` and compared with the size computed from the operations; a mismatch rolls the file back and returns E_PARTIAL. Capture and recording: the file must exist with bytes; clipboard capture checks `clipboard info`.
 
 **Writes.** A new file by default (`-edited`, `-cutout`, numbered when taken). An existing output is replaced only with `overwrite: true`, and the journal keeps a versioned copy (`undoMedia(undo_handle)` restores it or deletes a new file). Paths are realpath'd against the granted roots; outside them is E_DENIED and policy raises `path_outside_root` to tier 3.
 

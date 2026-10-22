@@ -9,8 +9,8 @@ import { assessCommand, executeShell, parseBash, shellCapability, shellTool, typ
 import { useHelperPty } from './testing/helper-binary.js'
 
 // T-127: the PTY comes from the compiled helper, not /usr/bin/python3.
-beforeAll(() => {
-  useHelperPty()
+beforeAll(async () => {
+  await useHelperPty()
 }, 240_000)
 
 const dirs: string[] = []

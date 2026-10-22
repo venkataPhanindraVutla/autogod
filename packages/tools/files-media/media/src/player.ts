@@ -183,7 +183,7 @@ export function createPlayerControlTool(deps: PlayerDeps = {}) {
         return withUntrusted(
           failedResult({
             dryRun: false,
-            code: 'E_UNSUPPORTED',
+            code: 'E_PARTIAL',
             explanation: `${APP[args.player]} did not confirm ${verb}: the state read back does not show the change`,
             before,
             after,

@@ -36,9 +36,9 @@ Filled in as tasks merge (each task updates its rows; see `tasks/README.md`). Gr
 | UC-FIL-009 | Storage hogs | files.storage.size_scan | T0 | A | T-113 | uc-fil-009 | Done |
 | UC-FIL-010 | Cache cleanup | files.storage.cache_cleanup | T0 | A | T-113 | uc-fil-010 | Done |
 | UC-FIL-011 | Duplicates | files.storage.dedupe | T0 | A | T-113 | uc-fil-011 | Done |
-| UC-WEB-001 | Tab lifecycle | browser.tab.* | T3 (bridge) | B | T-201 | — | Planned |
+| UC-WEB-001 | Tab lifecycle | browser.tab.list, browser.tab.open, browser.tab.close, browser.tab.close_many, browser.tab.focus, browser.tab.pin, browser.tab.group | T3 (bridge) | B | T-201 | packages/tools/browser/user-bridge/src/bridge.test.ts | Built (tool tests on a fake Chrome; no golden task yet) |
 | UC-WEB-002 | Navigation | browser.page.navigate | T3 | A | T-200 | packages/tools/browser/agent-browser/src/browser.test.ts | Built |
-| UC-WEB-003 | Incognito | browser.session.incognito | T3 | B | T-201 | — | Planned |
+| UC-WEB-003 | Incognito | browser.session.incognito_open | T3 (bridge) | B | T-201 | packages/tools/browser/user-bridge/src/bridge.test.ts | Built (needs Allow in Incognito, else E_DENIED with steps; no golden task yet) |
 | UC-WEB-004 | Form filling | browser.page.fill, browser.page.select | T3 | A | T-200 | packages/tools/browser/agent-browser/src/browser.test.ts | Built |
 | UC-WEB-005 | Upload and download | browser.page.upload, browser.page.download | T3 | A | T-200 | packages/tools/browser/agent-browser/src/browser.test.ts | Built |
 | UC-WEB-006 | Clicks, scroll, hover | browser.page.click, browser.page.scroll, browser.page.hover | T3 | A | T-200 | packages/tools/browser/agent-browser/src/browser.test.ts | Built |

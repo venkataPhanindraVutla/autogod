@@ -141,6 +141,7 @@ Voice is a **front-of-house, not the brain**. The Realtime model handles convers
 
 | Decision | Choice | Tradeoff |
 |---|---|---|
+| Voice model | `gpt-realtime-2.1`, configured behind the `voice` alias (never named in code), reasoning effort `low` | The alias is the only place the model name lives; a model change is a config edit. Low effort keeps replies fast because planning is delegated |
 | Brain separation | Realtime model delegates; reasoning/planning stays in text models | Voice model stays fast and cheap; plans are inspectable and loggable. Cost: one extra hop for complex asks |
 | Always-listening | **Off by default.** Push-to-talk hotkey; optional local wake word (openWakeWord/Porcupine) with local VAD gating, nothing streamed until triggered | Privacy and cost. Cost: no hands-free by default |
 | Transport | **WebRTC** direct from UI to OpenAI using an ephemeral client secret | Lowest latency; harness never relays audio. Needs the v2 key-minting backend, or in v1 BYOK minted locally |
@@ -157,6 +158,8 @@ The assistant's voice is a **persona = base voice + style instructions + pacing 
 **How it works (two knobs, both OpenAI-native):**
 1. **Base voice**: one of OpenAI's built-in preset voices (Realtime and TTS expose a fixed list; the current roster is read from the API at startup, not hard-coded). Females-sounding presets are shortlisted per persona after an **audition step** (the app plays the same sample line in each candidate voice; the user picks). Selection is by ear because preset names do not map reliably to gender or timbre.
 2. **Style steering**: a persona prompt block injected into the Realtime session instructions (and into `instructions` for the TTS fallback model) that controls tone, pace, breathiness, energy, and phrasing. Voice cloning is **not** used.
+
+**Live versus new session.** Style instructions and pace (speed) change live with a `session.update`. A base-voice change needs a new session once the current one has produced audio (the Realtime API cannot change a voice after that); before any audio it also updates live. The new session carries the open voice task ids, so nothing in flight is lost.
 
 | Persona | Delivery spec (goes into style instructions) | Pace / energy | Good for |
 |---|---|---|---|

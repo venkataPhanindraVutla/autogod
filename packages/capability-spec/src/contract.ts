@@ -22,7 +22,7 @@ export type Rung = z.infer<typeof RungSchema>
  * E_UNSUPPORTED: the OS or service cannot do it (AGENTS.md, ADR-0001).
  * E_DENIED: permission was refused.
  * E_TIMEOUT: the deadline elapsed before the OS confirmed the change.
- * E_PARTIAL: a batch applied some items and stopped.
+ * E_PARTIAL: something was applied but the result is not what was asked: a batch applied some items and stopped, or an action ran and its read-back shows a different state. `before`/`after` carry the actual state.
  */
 export const ERROR_CODES = ['E_UNSUPPORTED', 'E_DENIED', 'E_TIMEOUT', 'E_PARTIAL'] as const
 export const ErrorCodeSchema = z.enum(ERROR_CODES)
