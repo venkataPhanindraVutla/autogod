@@ -5,6 +5,9 @@ import path from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { buildVoiceHelper, installFakeSidecar, toneWav, VoiceSession } from './testing/voice-helper.js'
 
+// These suites compile or drive the Swift helper, which only exists on macOS (ADR-0010 §10).
+const notDarwin = process.platform !== 'darwin'
+
 /**
  * T-307: `omnis-voice-helper --voice` against ADR-0009 appendix A, with OMNIS_VOICE_FAKE=1 (no
  * devices, no Speech assets, no models) and a fake sidecar script for appendix B.
@@ -16,6 +19,7 @@ let wav: string
 const sessions: VoiceSession[] = []
 
 beforeAll(async () => {
+  if (notDarwin) return
   binary = await buildVoiceHelper()
   dir = mkdtempSync(path.join(tmpdir(), 'omnis-voice-test-'))
   sidecar = installFakeSidecar(dir)
@@ -61,7 +65,7 @@ async function ready(session: VoiceSession): Promise<void> {
   throw new Error('sidecar never became ready')
 }
 
-describe('protocol round trips (appendix A)', () => {
+describe.skipIf(notDarwin)('protocol round trips (appendix A)', () => {
   it('status reports engines, sidecar state and models', async () => {
     const { session } = start()
     await ready(session)
@@ -120,7 +124,7 @@ describe('protocol round trips (appendix A)', () => {
   })
 })
 
-describe('listening', () => {
+describe.skipIf(notDarwin)('listening', () => {
   it('apple: SpeechTranscriber without a glossary, DictationTranscriber with one; partial then final', async () => {
     const { session } = start({ OMNIS_VOICE_FAKE_TRANSCRIPT: 'send it to Priya' }, false)
     const plain = session.send({ cmd: 'listen.start', engine: 'apple', locale: 'en-US', glossary: [] })
@@ -183,7 +187,7 @@ describe('listening', () => {
   })
 })
 
-describe('speaking', () => {
+describe.skipIf(notDarwin)('speaking', () => {
   it('plays segments in order; neutral goes native, persona goes to the sidecar; neutral text never reaches it', async () => {
     const { session, log } = start()
     await ready(session)
@@ -291,7 +295,7 @@ describe('speaking', () => {
   })
 })
 
-describe('per-segment fallback', () => {
+describe.skipIf(notDarwin)('per-segment fallback', () => {
   const speakPersona = (session: VoiceSession, strategy: string, extra: Record<string, unknown> = {}) =>
     session.send({
       cmd: 'speak',
@@ -384,7 +388,7 @@ describe('per-segment fallback', () => {
   })
 })
 
-describe('persona.prepare and models.install', () => {
+describe.skipIf(notDarwin)('persona.prepare and models.install', () => {
   it('prepare forwards to the sidecar and returns ref_voice', async () => {
     const { session } = start()
     await ready(session)
@@ -420,7 +424,7 @@ describe('persona.prepare and models.install', () => {
   })
 })
 
-describe('process lifetime', () => {
+describe.skipIf(notDarwin)('process lifetime', () => {
   it('closing stdin stops the helper and the sidecar it owns', async () => {
     const { session, log } = start()
     await ready(session)
@@ -432,7 +436,7 @@ describe('process lifetime', () => {
   })
 })
 
-describe('--record', () => {
+describe.skipIf(notDarwin)('--record', () => {
   it('writes the fixture in fake mode and prints a result line', () => {
     const out = path.join(dir, 'recorded.wav')
     const stdout = execFileSync(binary, ['--record', out, '2'], { env: { PATH: '/usr/bin:/bin', OMNIS_VOICE_FAKE: '1', OMNIS_VOICE_FAKE_INPUT: wav } }).toString()

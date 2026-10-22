@@ -4,6 +4,22 @@ import { currentPlatform, type PlatformInfo } from './info.js'
 const WINDOWS_HELPER_ENV = ['SystemRoot', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'PATHEXT', 'ComSpec']
 
 /**
+ * Session variables the Linux native helper needs (D-Bus, display, desktop, XDG dirs). Without them
+ * most helper groups degrade to E_UNSUPPORTED. None of them is a secret.
+ */
+const LINUX_HELPER_ENV = [
+  'HOME',
+  'XDG_RUNTIME_DIR',
+  'DBUS_SESSION_BUS_ADDRESS',
+  'DISPLAY',
+  'WAYLAND_DISPLAY',
+  'XDG_SESSION_TYPE',
+  'XDG_CURRENT_DESKTOP',
+  'XDG_DATA_DIRS',
+  'XDG_DATA_HOME',
+]
+
+/**
  * The PATH for helper children. macOS keeps `/usr/bin:/bin` (unchanged); Linux adds
  * `/usr/local/bin`; Windows is `%SystemRoot%\System32;%SystemRoot%`.
  */
@@ -22,12 +38,18 @@ export function defaultSearchPath(info: PlatformInfo = currentPlatform()): strin
 
 /**
  * Environment for a helper child (ADR-0010 §5): the default PATH, plus the Windows variables
- * the OS needs. No secret and nothing else from the parent: `extra` is the caller's explicit addition.
+ * or the Linux session variables the OS needs. No secret and nothing else from the parent: `extra` is the caller's explicit addition.
  */
 export function baseEnv(extra: NodeJS.ProcessEnv = {}, info: PlatformInfo = currentPlatform()): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { PATH: defaultSearchPath(info) }
   if (info.os === 'win32') {
     for (const name of WINDOWS_HELPER_ENV) {
+      const value = info.env[name]
+      if (value !== undefined) env[name] = value
+    }
+  }
+  if (info.os === 'linux') {
+    for (const name of LINUX_HELPER_ENV) {
       const value = info.env[name]
       if (value !== undefined) env[name] = value
     }

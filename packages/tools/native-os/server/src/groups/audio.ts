@@ -1,9 +1,12 @@
 /**
  * T-101 audio. The helper is the only OS boundary. Tests pass a fake port.
- * An unset OMNIS_MACOS_HELPER never opens a device.
- * Per-app volume does not call the helper: ADR-0001 says macOS has no public
- * API, and this task does not invent a scripting path around that.
+ * An unset OMNIS_NATIVE_HELPER never opens a device.
+ * Per-app volume does not call the helper on macOS: ADR-0001 says macOS has no public
+ * API, and this task does not invent a scripting path around that. Elsewhere it uses the
+ * helper's `audio.apps.list` and `audio.apps.set_volume`, which a helper that lacks them
+ * answers E_UNSUPPORTED (the capability gate).
  */
+import { currentPlatform, type PlatformOs } from '@omnis/shared/platform'
 import type { HelperCall, HelperErrorCode, HelperToolResult } from '../bridge.js'
 import { liveHelperSession } from '../helper-session.js'
 import type { NativeOsServer, NativeOsTool, NativeOsToolResult } from '../registry.js'
@@ -413,6 +416,19 @@ function isCode(value: string): value is HelperErrorCode {
   return value === 'E_UNSUPPORTED' || value === 'E_DENIED' || value === 'E_TIMEOUT' || value === 'E_PARTIAL'
 }
 
+function asApps(value: unknown): { id: string; name: string; volume: number }[] | undefined {
+  if (!isRecord(value) || !Array.isArray(value.apps)) return undefined
+  const out: { id: string; name: string; volume: number }[] = []
+  for (const item of value.apps) {
+    if (!isRecord(item) || typeof item.id !== 'string' || typeof item.name !== 'string' || !isLevel(item.volume)) return undefined
+    const entry: Record<string, unknown> = { id: item.id, name: scrub(item.name), volume: item.volume }
+    if (typeof item.muted === 'boolean') entry.muted = item.muted
+    if (typeof item.pid === 'number' && Number.isInteger(item.pid)) entry.pid = item.pid
+    out.push(entry as { id: string; name: string; volume: number })
+  }
+  return out
+}
+
 function clamp(level: number): number {
   if (level < 0) return 0
   if (level > 100) return 100
@@ -719,7 +735,7 @@ function defineTool(
   }
 }
 
-export function createAudioTools(port: AudioPort): readonly NativeOsTool[] {
+export function createAudioTools(port: AudioPort, os: PlatformOs = currentPlatform().os): readonly NativeOsTool[] {
   const cache = new Map<string, Cached>()
   const sequence = ids()
   const setVolume = defineTool(
@@ -762,17 +778,41 @@ export function createAudioTools(port: AudioPort): readonly NativeOsTool[] {
     {
       id: 'native.audio.app_volume',
       description:
-        'Per-application volume on macOS. There is no public API, so every call returns E_UNSUPPORTED.',
+        'Per-application volume: list or set the volume of one application\'s audio streams. macOS has no public API for it, so there every call returns E_UNSUPPORTED.',
       rungs: ['T2'],
       schema: APP_SCHEMA,
       parse: parseApp,
       skipCallKey: true,
-      execute(_args, ctx) {
-        return Promise.resolve(
-          refuse(ctx.dryRun, 'E_UNSUPPORTED', PER_APP_AUDIO_EXPLANATION, {
+      async execute(args, ctx) {
+        if (os === 'darwin') {
+          return refuse(ctx.dryRun, 'E_UNSUPPORTED', PER_APP_AUDIO_EXPLANATION, {
             reason: 'per-app audio has no undo because the OS cannot apply it',
-          }),
-        )
+          })
+        }
+        const parsed = args as AppArgs
+        if (ctx.signal?.aborted) return aborted(ctx.dryRun)
+        if (parsed.action === 'mute') {
+          return refuse(ctx.dryRun, 'E_UNSUPPORTED', 'muting a single application is not available on this system', {
+            reason: 'nothing was changed',
+          })
+        }
+        if (parsed.action === 'list') {
+          const listed = await callPort(port, { id: sequence.next(), method: 'audio.apps.list', dry_run: false })
+          if (!listed.ok) return fromHelper(ctx.dryRun, listed, null)
+          const apps = asApps(listed.after)
+          if (!apps) return refuse(ctx.dryRun, 'E_UNSUPPORTED', 'helper response does not match the contract')
+          const wanted = parsed.app.toLowerCase()
+          const view = { apps: apps.filter((entry) => entry.name.toLowerCase() === wanted) }
+          return succeed(ctx.dryRun, view, view, null, 'a list changes nothing')
+        }
+        const wrote = await callPort(port, {
+          id: sequence.next(),
+          method: 'audio.apps.set_volume',
+          params: { app: parsed.app, volume: String(parsed.level) },
+          dry_run: ctx.dryRun,
+        })
+        if (!wrote.ok) return fromHelper(ctx.dryRun, wrote, wrote.before)
+        return succeed(ctx.dryRun, wrote.before, wrote.after, null, 'the previous volume is in before')
       },
     },
     cache,
@@ -882,7 +922,7 @@ function unboundPort(): AudioPort {
     call(request) {
       const session = liveHelperSession()
       if (!session) {
-        return Promise.resolve(helperFailure('E_UNSUPPORTED', 'the macOS helper binary is not configured'))
+        return Promise.resolve(helperFailure('E_UNSUPPORTED', 'the native helper binary is not configured'))
       }
       return session.call(request)
     },

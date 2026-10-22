@@ -137,7 +137,7 @@ function dry() {
 }
 
 function harness(fake = new FakeAudio()) {
-  const tools = createAudioTools(fake.port())
+  const tools = createAudioTools(fake.port(), 'darwin')
   return {
     fake,
     tool(id: string) {
@@ -209,7 +209,7 @@ describe('T-101 native audio', () => {
         throw new Error('per-app audio must not touch the helper')
       },
     }
-    const app = createAudioTools(port).find((item) => item.id === 'native.audio.app_volume')
+    const app = createAudioTools(port, 'darwin').find((item) => item.id === 'native.audio.app_volume')
     if (!app) throw new Error('missing app volume')
     for (const appName of ['Spotify', 'Safari', 'Zoom']) {
       const result = await app.run({ app: appName, action: 'set', level: 15 }, live(`app-${appName}`))
@@ -384,7 +384,7 @@ describe('T-101 native audio', () => {
       const result = await volume.run({ action: 'set', level: 10 }, live('unbound'))
       expect(result.error).toEqual({
         code: 'E_UNSUPPORTED',
-        explanation: 'the macOS helper binary is not configured',
+        explanation: 'the native helper binary is not configured',
       })
     } finally {
       if (previous === undefined) delete process.env.OMNIS_MACOS_HELPER

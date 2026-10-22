@@ -5,6 +5,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { spawnHelper, type HelperSession } from './bridge.js'
 import { buildHelperBinary } from './test-helper-binary.js'
 
+// These suites compile or drive the Swift helper, which only exists on macOS (ADR-0010 §10).
+const notDarwin = process.platform !== 'darwin'
+
 const states = {
   accessibility: 'granted',
   screen_recording: 'denied',
@@ -16,6 +19,7 @@ let work: string
 let binary: string
 
 beforeAll(async () => {
+  if (notDarwin) return
   work = mkdtempSync(path.join(tmpdir(), 'omnis-t100-'))
   binary = await buildHelperBinary()
 }, 180_000)
@@ -39,7 +43,7 @@ async function withSession(fixture: string, body: (session: HelperSession) => Pr
   }
 }
 
-describe('T-100 macOS helper bridge', () => {
+describe.skipIf(notDarwin)('T-100 macOS helper bridge', () => {
   it('Probe reports each permission state', async () => {
     await withSession(fixtureFile('probe.json'), async (session) => {
       const result = await session.call({ id: 'probe', method: 'permissions.probe' })

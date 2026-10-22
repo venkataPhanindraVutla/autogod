@@ -6,6 +6,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { spawnHelper, type HelperSession } from './bridge.js'
 import { buildHelperBinary } from './test-helper-binary.js'
 
+// These suites compile or drive the Swift helper, which only exists on macOS (ADR-0010 §10).
+const notDarwin = process.platform !== 'darwin'
+
 // T-108. Fixture mode only: the real Keychain is never touched.
 const SECRET = 'fake-secret-value-7731-xyz'
 let binary = ''
@@ -14,6 +17,7 @@ let fixture = ''
 const sessions: HelperSession[] = []
 
 beforeAll(async () => {
+  if (notDarwin) return
   binary = await buildHelperBinary()
   dir = mkdtempSync(path.join(tmpdir(), 'omnis-kc-'))
 }, 240_000)
@@ -31,7 +35,7 @@ function session(): HelperSession {
 
 const item = (service: string, extra: Record<string, string> = {}) => ({ service, account: 'main', ...extra })
 
-describe('T-108 keychain helper (fixture mode)', () => {
+describe.skipIf(notDarwin)('T-108 keychain helper (fixture mode)', () => {
   it('get/set/delete/exists round-trip through the compiled helper', async () => {
     const helper = session()
     const call = (method: string, params: Record<string, string>, dry_run?: boolean) =>

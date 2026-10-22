@@ -6,6 +6,9 @@ import { spawnHelper, type HelperSession, type HelperToolResult } from '../bridg
 import { buildHelperBinary } from '../test-helper-binary.js'
 import { CONNECTIVITY_HELPER_METHODS, createConnectivityTools } from './connectivity.js'
 
+// These suites compile or drive the Swift helper, which only exists on macOS (ADR-0010 §10).
+const notDarwin = process.platform !== 'darwin'
+
 /**
  * T-106 L2. Drives the real compiled helper through OMNIS_CONNECTIVITY_FIXTURE. No radio, network,
  * disk, or user default is touched: the helper reads and writes only the fixture file.
@@ -52,6 +55,7 @@ let binary: string
 let counter = 0
 
 beforeAll(async () => {
+  if (notDarwin) return
   work = mkdtempSync(path.join(tmpdir(), 'omnis-t106-l2-'))
   binary = await buildHelperBinary()
 }, 180_000)
@@ -95,7 +99,7 @@ function call(
 
 const M = CONNECTIVITY_HELPER_METHODS
 
-describe('T-106 L2 connectivity helper (fixture)', () => {
+describe.skipIf(notDarwin)('T-106 L2 connectivity helper (fixture)', () => {
   it('every connectivity method name is served', async () => {
     const calls: [string, Record<string, string> | undefined][] = [
       [M.wifiStatus, undefined],
