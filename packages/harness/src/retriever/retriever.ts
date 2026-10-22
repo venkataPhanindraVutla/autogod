@@ -10,7 +10,7 @@ import {
   type CoreToolId,
   type SearchToolsMeta,
 } from './core.js'
-import { embedText } from './embed.js'
+import { EMBED_BATCH_SIZE, embedBatch, embedText } from './embed.js'
 import { RetrieverError } from './errors.js'
 import type { VectorHit, VectorStore } from './store.js'
 
@@ -174,25 +174,28 @@ export function createToolRetriever(options: {
         const entries = parseBatch(rawEntries)
         let stored = 0
         try {
-          for (const entry of entries) {
+          for (let start = 0; start < entries.length; start += EMBED_BATCH_SIZE) {
             if (callOptions?.signal?.aborted) {
               throw new RetrieverError(
                 stored === 0 ? 'E_TIMEOUT' : 'E_PARTIAL',
                 stored === 0 ? 'aborted before the embedding call' : partialMessage(stored),
               )
             }
-            const vector = await embedText(gateway, entry.description, callOptions?.signal)
-            try {
-              await store.upsert({ id: entry.capability.id, vector })
-            } catch {
-              throw new RetrieverError('E_UNSUPPORTED', 'vector store rejected the write')
+            const batch = entries.slice(start, start + EMBED_BATCH_SIZE)
+            const vectors = await embedBatch(gateway, batch.map((entry) => entry.description), callOptions?.signal)
+            for (const [offset, entry] of batch.entries()) {
+              try {
+                await store.upsert({ id: entry.capability.id, vector: vectors[offset] as number[] })
+              } catch {
+                throw new RetrieverError('E_UNSUPPORTED', 'vector store rejected the write')
+              }
+              catalog.set(entry.capability.id, {
+                capability: copyCapability(entry.capability),
+                description: entry.description,
+              })
+              stored += 1
+              log.info('retriever.indexed', { id: entry.capability.id })
             }
-            catalog.set(entry.capability.id, {
-              capability: copyCapability(entry.capability),
-              description: entry.description,
-            })
-            stored += 1
-            log.info('retriever.indexed', { id: entry.capability.id })
           }
         } catch (error) {
           if (stored > 0 && !(error instanceof RetrieverError && error.code === 'E_PARTIAL')) {

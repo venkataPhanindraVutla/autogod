@@ -19,6 +19,12 @@ afterAll(() => rmSync(temp, { recursive: true, force: true }))
 const gateway: ModelGateway = {
   resolve: () => 'alias-embed',
   spentTokens: () => 0,
+  async embed(text, options) {
+    return ((await this.complete('embed', { input: text }, options)).output as { embedding: number[] }).embedding
+  },
+  async embedMany(texts, options) {
+    return Promise.all(texts.map((text) => this.embed(text, options)))
+  },
   async complete(_alias, input) {
     z.object({ input: z.string() }).parse(input)
     return { alias: 'embed', model: 'alias-embed', output: { embedding: [1, 0] }, usage: { inputTokens: 1, outputTokens: 0 }, store: false }

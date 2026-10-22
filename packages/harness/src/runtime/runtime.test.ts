@@ -74,6 +74,12 @@ function gatewayFor(script: Script, calls: string[]): ModelGateway {
   return {
     resolve: (alias) => alias,
     spentTokens: () => 0,
+    async embed(text, options) {
+      return ((await this.complete('embed', { input: text }, options)).output as { embedding: number[] }).embedding
+    },
+    async embedMany(texts, options) {
+      return Promise.all(texts.map((text) => this.embed(text, options)))
+    },
     async complete(alias) {
       calls.push(alias)
       const queue = alias === 'fast' ? script.fast : script.reason

@@ -3,7 +3,6 @@ import path from 'node:path'
 import { CapabilitySchema, type Capability } from '@omnis/capability-spec'
 import { createLogger } from '@omnis/shared'
 import { describe, expect, it } from 'vitest'
-import { z } from 'zod'
 import type { ModelCompletion, ModelGateway } from '../gateway/index.js'
 import { CORE_TOOL_IDS, MAX_TOOLS_PER_TURN, SEARCH_TOOLS, SEMANTIC_SLOTS } from './core.js'
 import { RetrieverError } from './errors.js'
@@ -37,13 +36,17 @@ function gatewayOf(respond: (text: string) => unknown): {
     gateway: {
       resolve: () => 'alias-embed',
       spentTokens: () => 0,
-      async complete(alias, input, options) {
-        if (alias !== 'embed') throw new Error(`unexpected alias ${alias}`)
-        calls.push(alias)
-        const text = z.object({ input: z.string() }).parse(input).input
+      async complete() {
+        throw new Error('the retriever must use gateway.embed, not complete')
+      },
+      async embed(text, options) {
+        calls.push('embed')
         inputs.push(text)
         signals.push(options?.signal)
-        return completion(respond(text))
+        return (respond(text) as { embedding: number[] }).embedding
+      },
+      async embedMany(texts, options) {
+        return Promise.all(texts.map((text) => this.embed(text, options)))
       },
     },
   }
@@ -244,8 +247,10 @@ describe('T-009 tool retriever', () => {
     })
     let caught: unknown
     try {
+      // Batches are all-or-nothing: a full first batch lands, the broken second one does not.
       await retriever.index([
         { capability: readCap('files.search.query'), description: 'renamebatch' },
+        ...Array.from({ length: 99 }, (_, index) => capEntry(index)),
         {
           capability: readCap('test.fixture.list'),
           description: `BROKEN ${secret} ${shot} FILEBODY_SENTINEL`,
@@ -257,7 +262,7 @@ describe('T-009 tool retriever', () => {
     expect(caught).toBeInstanceOf(RetrieverError)
     expect(caught).toMatchObject({
       code: 'E_PARTIAL',
-      message: 'indexing stopped with prefix length 1',
+      message: 'indexing stopped with prefix length 100',
     })
     const message = caught instanceof Error ? caught.message : ''
     expect(message).not.toContain(secret)
@@ -267,7 +272,22 @@ describe('T-009 tool retriever', () => {
     expect(lines.join('\n')).not.toContain(secret)
     expect(lines.join('\n')).not.toContain('FILEBODY_SENTINEL')
     const found = await retriever.searchTools('renamebatch')
-    expect(found.map((item) => item.id)).toEqual(['files.search.query'])
+    expect(found[0]?.id).toBe('files.search.query')
+  })
+
+  it('index embeds descriptions in batches of 100 through gateway.embedMany', async () => {
+    const sizes: number[] = []
+    const fake = gatewayOf(() => ({ embedding: [1, 0] }))
+    const gateway: ModelGateway = {
+      ...fake.gateway,
+      async embedMany(texts, options) {
+        sizes.push(texts.length)
+        return fake.gateway.embedMany(texts, options)
+      },
+    }
+    const retriever = createToolRetriever({ gateway, store: createMemoryVectorStore() })
+    await retriever.index(Array.from({ length: 250 }, (_, index) => capEntry(index)))
+    expect(sizes).toEqual([100, 100, 50])
   })
 
   it('retrieve times out when the signal is already aborted', async () => {

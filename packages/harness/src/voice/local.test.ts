@@ -18,6 +18,12 @@ function fakeGateway(script: unknown[]) {
   const gateway = {
     resolve: (alias: string) => alias,
     spentTokens: () => 0,
+    async embed(text, options) {
+      return ((await this.complete('embed', { input: text }, options)).output as { embedding: number[] }).embedding
+    },
+    async embedMany(texts, options) {
+      return Promise.all(texts.map((text) => this.embed(text, options)))
+    },
     realtimeConfig: () => ({ reasoningEffort: 'low' }),
     mintRealtimeSecret: () => Promise.reject(new Error('local mode never mints a Realtime secret')),
     async complete(alias: string, input: unknown) {

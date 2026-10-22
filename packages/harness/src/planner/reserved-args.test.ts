@@ -19,6 +19,12 @@ function gatewayReturning(output: unknown): ModelGateway {
   return {
     resolve: (alias) => `alias-${alias}`,
     spentTokens: () => 0,
+    async embed(text, options) {
+      return ((await this.complete('embed', { input: text }, options)).output as { embedding: number[] }).embedding
+    },
+    async embedMany(texts, options) {
+      return Promise.all(texts.map((text) => this.embed(text, options)))
+    },
     async complete(alias) {
       return { alias: alias as ModelAlias, model: `alias-${alias}`, output, usage: { inputTokens: 1, outputTokens: 1 }, store: false }
     },

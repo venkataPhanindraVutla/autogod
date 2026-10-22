@@ -2,7 +2,7 @@ import type { GatewayConfig, ModelAlias } from './config.js'
 import { ModelAliasSchema } from './config.js'
 import { BudgetExceededError, GatewayError, TransportError } from './errors.js'
 import { redact } from './redact.js'
-import type { ClientSecret, ModelRequest, ModelResponse, ModelTransport, ModelUsage } from './transport.js'
+import type { ClientSecret, EmbedResponse, ModelRequest, ModelResponse, ModelTransport, ModelUsage } from './transport.js'
 
 export interface TraceSpan {
   alias: ModelAlias
@@ -45,6 +45,10 @@ export interface ModelGateway {
    * only metadata and lengths are recorded. Defaults to true.
    */
   complete(alias: string, input: unknown, options?: { signal?: AbortSignal; record_content?: boolean }): Promise<ModelCompletion>
+  /** One vector via the embeddings endpoint. Same retry, budget, redaction and tracing as `complete`. */
+  embed(text: string, options?: { signal?: AbortSignal; record_content?: boolean }): Promise<number[]>
+  /** One call for many inputs (the caller keeps batches to 100 or fewer). Vectors come back in input order. */
+  embedMany(texts: string[], options?: { signal?: AbortSignal; record_content?: boolean }): Promise<number[][]>
   spentTokens(): number
   /**
    * Mints an ephemeral Realtime client secret for the `voice` alias. `session`
@@ -140,6 +144,8 @@ export function createModelGateway(options: {
       log?.write(JSON.stringify({ event: 'model.mint_client_secret', alias: 'voice', ttlSeconds: config.realtime.secretTtlSeconds }))
       return { ...secret, callsUrl: config.realtime.callsUrl, ttlSeconds: config.realtime.secretTtlSeconds }
     },
+    embed: async (text, callOptions) => (await embedBatch([text], callOptions))[0] as number[],
+    embedMany: (texts, callOptions) => embedBatch(texts, callOptions),
     async complete(alias, input, callOptions) {
       const recordContent = callOptions?.record_content !== false
       const started = Date.now()
@@ -153,6 +159,53 @@ export function createModelGateway(options: {
         throw error
       }
     },
+  }
+
+  async function embedBatch(
+    texts: string[],
+    callOptions: { signal?: AbortSignal; record_content?: boolean } | undefined,
+  ): Promise<number[][]> {
+    const recordContent = callOptions?.record_content !== false
+    const signal = callOptions?.signal
+    const started = Date.now()
+    try {
+      if (signal?.aborted) throw new GatewayError('E_TIMEOUT', 'aborted before the model call')
+      const model = resolve('embed')
+      if (!transport.embed) throw new GatewayError('E_UNSUPPORTED', 'this transport cannot embed')
+      if (spent >= config.budget.maxTotalTokens) {
+        throw new BudgetExceededError(`token budget of ${config.budget.maxTotalTokens} is already spent (${spent})`)
+      }
+      let response: EmbedResponse | undefined
+      let attempts = 0
+      while (!response) {
+        if (signal?.aborted) throw new GatewayError('E_TIMEOUT', 'aborted before the model call')
+        attempts += 1
+        try {
+          response = await transport.embed({ url: config.embeddings.url, model, input: texts, signal })
+        } catch (error) {
+          const retriable = error instanceof TransportError && error.retriable
+          if (!retriable || attempts >= config.retry.maxAttempts) throw error
+          await sleep(config.retry.backoffMs, signal)
+        }
+      }
+      const usage: ModelUsage = { inputTokens: response.usage.inputTokens, outputTokens: 0 }
+      spent += tokensOf(usage)
+      // Vectors are never traced: they are large and add nothing a reader can use.
+      const span: TraceSpan = recordContent
+        ? { alias: 'embed', model, store: false, input: redact(texts), usage, attempts }
+        : { alias: 'embed', model, store: false, usage, attempts, content: false, inputLength: lengthOf(texts), latencyMs: Date.now() - started, status: 'ok' }
+      tracer?.record(span)
+      log?.write(JSON.stringify(redact({ event: 'model.embed', span })))
+      if (spent > config.budget.maxTotalTokens) {
+        throw new BudgetExceededError(`token budget of ${config.budget.maxTotalTokens} exceeded at ${spent}`)
+      }
+      return response.embeddings
+    } catch (error) {
+      if (!recordContent) {
+        log?.write(JSON.stringify({ event: 'model.embed', alias: 'embed', status: 'error', error_code: errorCodeOf(error), inputLength: lengthOf(texts), latencyMs: Date.now() - started }))
+      }
+      throw error
+    }
   }
 
   async function completeOnce(

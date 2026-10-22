@@ -33,6 +33,12 @@ function fakeGateway(): ModelGateway {
   return {
     resolve: () => 'alias-embed',
     spentTokens: () => 0,
+    async embed(text, options) {
+      return ((await this.complete('embed', { input: text }, options)).output as { embedding: number[] }).embedding
+    },
+    async embedMany(texts, options) {
+      return Promise.all(texts.map((text) => this.embed(text, options)))
+    },
     async complete(_alias, input) {
       const text = z.object({ input: z.string() }).parse(input).input
       const vector = new Array<number>(64).fill(0)
@@ -154,6 +160,31 @@ describe('runtime directory', () => {
     } finally {
       spy.mockRestore()
     }
+  })
+})
+
+describe('T-026 E_INDEX cause', () => {
+  it('the start error carries the underlying code and its short message', async () => {
+    const index = retriever()
+    const failing = Object.assign(index, {
+      index: async () => {
+        throw Object.assign(new Error('embeddings transport status 401'), { code: 'E_UNSUPPORTED' })
+      },
+    })
+    const manifest = manifestOf([fakeServer('alpha', ['alpha.zebra.wrangle'])])
+    await expect(
+      startLauncher({
+        manifest,
+        manifestDir: scripts.dir,
+        index: failing,
+        runtime: ensureRuntimeDir({ baseDir: tempDir() }),
+        resolvePgid: async () => 4242,
+        processPid: 4242,
+      }),
+    ).rejects.toMatchObject({
+      code: 'E_INDEX',
+      message: 'indexing capabilities failed (E_UNSUPPORTED: embeddings transport status 401)',
+    })
   })
 })
 

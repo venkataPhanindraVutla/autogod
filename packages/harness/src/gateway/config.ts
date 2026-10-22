@@ -20,6 +20,12 @@ export const RealtimeConfigSchema = z.object({
 })
 export type RealtimeConfig = z.infer<typeof RealtimeConfigSchema>
 
+/** Embeddings endpoint. The Responses endpoint does not serve embedding models. */
+export const EmbeddingsConfigSchema = z.object({
+  url: z.string().url().default('https://api.openai.com/v1/embeddings'),
+})
+export type EmbeddingsConfig = z.infer<typeof EmbeddingsConfigSchema>
+
 export const GatewayConfigSchema = z.object({
   aliases: z.object({
     fast: z.string().min(1),
@@ -38,6 +44,7 @@ export const GatewayConfigSchema = z.object({
       backoffMs: z.number().int().nonnegative(),
     })
     .default({ maxAttempts: 3, backoffMs: 0 }),
+  embeddings: EmbeddingsConfigSchema.default(() => EmbeddingsConfigSchema.parse({})),
   realtime: RealtimeConfigSchema.default(() => RealtimeConfigSchema.parse({})),
 })
 export type GatewayConfig = z.infer<typeof GatewayConfigSchema>

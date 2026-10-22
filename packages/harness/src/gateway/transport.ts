@@ -35,8 +35,23 @@ export interface ClientSecret {
   expiresAt: number | null
 }
 
+export interface EmbedRequest {
+  url: string
+  model: string
+  input: string[]
+  signal?: AbortSignal
+}
+
+export interface EmbedResponse {
+  /** One vector per input, in input order. */
+  embeddings: number[][]
+  usage: { inputTokens: number }
+}
+
 export interface ModelTransport {
   complete(request: ModelRequest): Promise<ModelResponse>
+  /** Posts `{model, input}` to the embeddings endpoint. */
+  embed?(request: EmbedRequest): Promise<EmbedResponse>
   /** Mints a short-lived client secret. The long-lived key never leaves the transport's closure. */
   mintClientSecret?(request: ClientSecretRequest): Promise<ClientSecret>
 }
@@ -44,6 +59,11 @@ export interface ModelTransport {
 const ClientSecretBodySchema = z.object({
   value: z.string().min(1),
   expires_at: z.number().optional(),
+})
+
+const EmbeddingsBodySchema = z.object({
+  data: z.array(z.object({ index: z.number().int().nonnegative().optional(), embedding: z.array(z.number()) })),
+  usage: z.object({ prompt_tokens: z.number().int().nonnegative() }),
 })
 
 const ResponsesBodySchema = z.object({
@@ -103,6 +123,36 @@ export function createResponsesTransport(options: {
       const parsed = ClientSecretBodySchema.safeParse(body)
       if (!parsed.success) throw new GatewayError('E_UNSUPPORTED', 'client secret body had no value')
       return { value: parsed.data.value, expiresAt: parsed.data.expires_at ?? null }
+    },
+    async embed(request) {
+      const apiKey = await keyOf()
+      let response: Response
+      try {
+        response = await fetchImpl(request.url, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ model: request.model, input: request.input }),
+          signal: request.signal,
+        })
+      } catch {
+        throw new TransportError('embeddings transport failed', true)
+      }
+      if (!response.ok) {
+        throw new TransportError(`embeddings transport status ${response.status}`, response.status === 429 || response.status >= 500)
+      }
+      let body: unknown
+      try {
+        body = await response.json()
+      } catch {
+        throw new GatewayError('E_UNSUPPORTED', 'embeddings body was not JSON')
+      }
+      const parsed = EmbeddingsBodySchema.safeParse(body)
+      if (!parsed.success || parsed.data.data.length !== request.input.length) {
+        throw new GatewayError('E_UNSUPPORTED', 'embeddings body did not match the request; no usage was assumed')
+      }
+      const rows = parsed.data.data.map((row, position) => ({ index: row.index ?? position, embedding: row.embedding }))
+      rows.sort((a, b) => a.index - b.index)
+      return { embeddings: rows.map((row) => row.embedding), usage: { inputTokens: parsed.data.usage.prompt_tokens } }
     },
     async complete(request) {
       if (request.store !== false) {

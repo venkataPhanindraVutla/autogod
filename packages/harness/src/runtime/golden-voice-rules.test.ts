@@ -74,6 +74,12 @@ let stream: { close(): void }
 const gateway: ModelGateway = {
   resolve: (alias) => alias,
   spentTokens: () => 0,
+  async embed(text, options) {
+    return ((await this.complete('embed', { input: text }, options)).output as { embedding: number[] }).embedding
+  },
+  async embedMany(texts, options) {
+    return Promise.all(texts.map((text) => this.embed(text, options)))
+  },
   async complete(alias) {
     const output = alias === 'fast' ? { disposition: 'single_step' } : script.shift()
     return { alias: alias as 'fast', model: alias, output, usage: { inputTokens: 0, outputTokens: 0 }, store: false }
