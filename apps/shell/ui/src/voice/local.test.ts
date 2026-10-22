@@ -316,15 +316,15 @@ describe('T-308 settings, models and audition', () => {
     return { controller, h, ipcCalls, fakeHost }
   }
 
-  it('settings default to local mode, and junk is normalised', () => {
-    expect(normalizeSettings(null)).toEqual({ mode: 'local', stt_engine: 'apple', native_voice: '', strategy: 'designed' })
+  it('settings default to dictate mode, and junk is normalised', () => {
+    expect(normalizeSettings(null)).toEqual({ mode: 'dictate', stt_engine: 'apple', native_voice: '', strategy: 'designed' })
     expect(normalizeSettings({ mode: 'cloud', stt_engine: 7, strategy: 'clone', native_voice: 'x'.repeat(300) })).toEqual({
-      mode: 'local',
+      mode: 'dictate',
       stt_engine: 'apple',
       native_voice: 'x'.repeat(200),
       strategy: 'designed',
     })
-    expect(normalizeSettings({ mode: 'dictate' }).mode).toBe('dictate')
+    expect(normalizeSettings({ mode: 'local' }).mode).toBe('local')
     expect(readLegacySettings(memoryStorage({ [SETTINGS_KEY]: '{nope' }))).toBeNull()
     expect(readLegacySettings(memoryStorage({ [SETTINGS_KEY]: JSON.stringify({ mode: 'realtime', stt_engine: 'parakeet', strategy: 'kokoro', native_voice: 'x' }) }))).toEqual({
       mode: 'realtime',
@@ -337,7 +337,7 @@ describe('T-308 settings, models and audition', () => {
   it('load reads the host settings; nothing is read from localStorage once migrated', async () => {
     const legacy = memoryStorage({ [SETTINGS_KEY]: JSON.stringify({ mode: 'realtime' }) })
     const { controller, fakeHost } = makeController(undefined, { voice_migrated: true, voice_mode: 'realtime', voice_stt_engine: 'parakeet', voice_strategy: 'native', voice_native_voice: 'abc' }, legacy)
-    expect(controller.settings().mode).toBe('local')
+    expect(controller.settings().mode).toBe('dictate')
     await controller.load()
     expect(controller.settings()).toEqual({ mode: 'realtime', stt_engine: 'parakeet', strategy: 'native', native_voice: 'abc' })
     expect(fakeHost.patches).toEqual([])
@@ -393,7 +393,7 @@ describe('T-308 settings, models and audition', () => {
     const { controller, fakeHost } = makeController(undefined, {}, throwing)
     await controller.load()
     expect(fakeHost.patches).toEqual([{ voice_migrated: true }])
-    expect(controller.settings().mode).toBe('local')
+    expect(controller.settings().mode).toBe('dictate')
     expect(controller.error()).toBeNull()
   })
 

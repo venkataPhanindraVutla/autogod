@@ -417,7 +417,7 @@ describe('T-504 keyboard: the command bar and the voice control', () => {
   })
 
   it('Hold to talk: Space down starts listening, Space up stops; the state is spoken through a live region', async () => {
-    const rig = createRig()
+    const rig = createRig({ settings: { voice_mode: 'local' } })
     const view = await mount(rig)
     const live = view.container.querySelector('[data-voice-live]') as HTMLElement
     expect(live.getAttribute('role')).toBe('status')

@@ -79,7 +79,7 @@ export function describeVoice(voice: NativeVoice): string {
 export function normalizeSettings(value: Partial<Record<keyof LocalVoiceSettings, unknown>> | null | undefined): LocalVoiceSettings {
   const v = value ?? {}
   return {
-    mode: v.mode === 'realtime' || v.mode === 'dictate' ? v.mode : 'local',
+    mode: v.mode === 'realtime' || v.mode === 'local' ? v.mode : 'dictate',
     stt_engine: v.stt_engine === 'parakeet' ? 'parakeet' : 'apple',
     native_voice: typeof v.native_voice === 'string' ? v.native_voice.slice(0, 200) : '',
     strategy: v.strategy === 'instruct' || v.strategy === 'kokoro' || v.strategy === 'native' ? v.strategy : 'designed',

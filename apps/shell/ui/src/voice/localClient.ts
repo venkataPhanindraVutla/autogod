@@ -3,7 +3,7 @@ import type { HelperMessage, LocalConfig, LocalVoiceClientOptions, LocalVoiceSet
 
 export const STOP_PHRASE = /^\s*(?:ok(?:ay)?[, ]+)?(?:stop|cancel|stop that|cancel that|never ?mind)[.! ]*$/i
 
-export const DEFAULT_LOCAL_SETTINGS: LocalVoiceSettings = { mode: 'local', stt_engine: 'apple', native_voice: '', strategy: 'designed' }
+export const DEFAULT_LOCAL_SETTINGS: LocalVoiceSettings = { mode: 'dictate', stt_engine: 'apple', native_voice: '', strategy: 'designed' }
 
 let conversations = 0
 const newConversationId = (): string => `conv-${Date.now().toString(36)}-${(conversations += 1)}`
