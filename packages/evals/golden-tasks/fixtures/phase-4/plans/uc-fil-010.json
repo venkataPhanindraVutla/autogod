@@ -1,0 +1,27 @@
+{
+  "task": "uc-fil-010",
+  "nodes": {
+    "cleanup": {
+      "args": {
+        "path": "{{work}}",
+        "paths": [
+          "{{work}}/cache"
+        ]
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "file": "{{work}}/cache/old.tmp",
+          "exists": false
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

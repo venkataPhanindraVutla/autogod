@@ -1,0 +1,30 @@
+{
+  "task": "uc-med-004",
+  "nodes": {
+    "filter": {
+      "args": {
+        "source": "{{work}}/photo.png",
+        "operations": [
+          {
+            "op": "filter",
+            "filter": "grayscale"
+          }
+        ]
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "file": "{{work}}/photo-edited.png",
+          "exists": true
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

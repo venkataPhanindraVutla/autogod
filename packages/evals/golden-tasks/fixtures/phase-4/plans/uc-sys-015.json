@@ -1,0 +1,21 @@
+{
+  "task": "uc-sys-015",
+  "nodes": {
+    "profile": {
+      "args": {
+        "profile": "low_power"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.profile",
+          "equals": "low_power"
+        }
+      ]
+    }
+  },
+  "linux": {}
+}

@@ -1,0 +1,36 @@
+{
+  "task": "uc-dev-011",
+  "nodes": {
+    "push": {
+      "args": {
+        "action": "push",
+        "repo": "{{work}}/repo",
+        "roots": [
+          "{{work}}"
+        ],
+        "remote": "origin",
+        "branch": "main"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        }
+      ]
+    }
+  },
+  "linux": {
+    "nodes": {
+      "push": {
+        "checks": [],
+        "expect": "E_UNSUPPORTED",
+        "explanation_matches": "does not contact a remote",
+        "gap": "the server wires no git remote boundary, so push, fetch, pull and sync answer E_UNSUPPORTED on every OS"
+      }
+    }
+  },
+  "win32": {
+    "status": "pending_live_run",
+    "note": "known tool gap, not Windows specific: the server wires no git remote boundary, so push, fetch, pull and sync answer E_UNSUPPORTED on every OS"
+  }
+}

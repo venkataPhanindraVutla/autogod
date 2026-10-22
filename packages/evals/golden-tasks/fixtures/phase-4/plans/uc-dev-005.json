@@ -1,0 +1,41 @@
+{
+  "task": "uc-dev-005",
+  "nodes": {
+    "env": {
+      "args": {
+        "action": "set",
+        "target": "profile",
+        "profile": "{{work}}/.bashrc",
+        "key": "PATH",
+        "value": "{{work}}/bin",
+        "roots": [
+          "{{work}}"
+        ],
+        "journal_dir": "{{work}}/journal"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "file": "{{work}}/.bashrc",
+          "contains": "PATH"
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run",
+    "nodes": {
+      "env": {
+        "args": {
+          "target": "registry",
+          "key": "OMNIS_BIN",
+          "value": "C:\\omnis-work\\bin"
+        }
+      }
+    }
+  }
+}

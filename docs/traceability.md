@@ -101,3 +101,5 @@ Filled in as tasks merge (each task updates its rows; see `tasks/README.md`). Gr
 | UC-CMP-005 | Incident recovery | recipe | composite | — | T-125, T-124 | — | Planned |
 
 Notes: UC-SYS-010 is not scheduled. UC-SYS-005 and UC-SYS-021 are documented limits (ADR-0001): their golden tasks pass when the read-back is E_UNSUPPORTED with the ADR-0001 explanation. A row is Done only when its golden task passes.
+
+Platform grades (T-406): the Grade column above is the macOS grade. Each golden task also carries `grade_by_platform` for Linux and Windows (`packages/evals/golden-tasks/fixtures/*/tasks/*.json`), and `tasks/reports/gate-4.md` lists, per platform, which grade-A tasks pass, which are known gaps in the tool code, and what waits for a live run.

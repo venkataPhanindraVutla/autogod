@@ -1,0 +1,24 @@
+{
+  "task": "uc-sys-011",
+  "nodes": {
+    "airplane": {
+      "args": {
+        "action": "on"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.wifi",
+          "equals": "off"
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

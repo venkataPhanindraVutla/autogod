@@ -1,0 +1,32 @@
+{
+  "task": "uc-sys-008",
+  "nodes": {
+    "wifi": {
+      "args": {
+        "action": "connect",
+        "ssid": "Office",
+        "credential": "{{cred:office}}"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        }
+      ]
+    }
+  },
+  "linux": {
+    "nodes": {
+      "wifi": {
+        "checks": [],
+        "expect": "E_DENIED",
+        "explanation_matches": "missing credential",
+        "gap": "the native-os server is started without a credential broker, so connect answers E_DENIED (missing credential) on every OS; set_power works"
+      }
+    }
+  },
+  "win32": {
+    "status": "pending_live_run",
+    "note": "known tool gap, not Windows specific: the native-os server is started without a credential broker, so connect answers E_DENIED (missing credential) on every OS; set_power works"
+  }
+}

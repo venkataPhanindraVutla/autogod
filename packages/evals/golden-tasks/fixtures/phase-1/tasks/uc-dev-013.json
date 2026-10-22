@@ -33,5 +33,15 @@
         "rollback": "the test run is not undone automatically"
       }
     ]
+  },
+  "platforms": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "grade_by_platform": {
+    "darwin": "A",
+    "linux": "A",
+    "win32": "A"
   }
 }

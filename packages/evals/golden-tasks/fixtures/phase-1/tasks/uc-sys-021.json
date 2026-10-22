@@ -35,5 +35,15 @@
         }
       }
     ]
+  },
+  "platforms": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "grade_by_platform": {
+    "darwin": "C",
+    "linux": "D",
+    "win32": "D"
   }
 }

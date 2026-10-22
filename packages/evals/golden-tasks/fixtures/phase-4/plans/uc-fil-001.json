@@ -1,0 +1,28 @@
+{
+  "task": "uc-fil-001",
+  "nodes": {
+    "search": {
+      "args": {
+        "path": "{{work}}/Documents",
+        "roots": [
+          "{{work}}"
+        ],
+        "name": "report.pdf"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.count",
+          "equals": 1
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

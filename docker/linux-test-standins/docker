@@ -1,0 +1,14 @@
+#!/bin/sh
+# Stand-in for the docker CLI in the Linux test image (T-406). The container has no Docker daemon, and the docker
+# tools run their CLI under `env -i` with PATH=/usr/bin:/bin:/usr/local/bin, so the stand-in lives in /usr/local/bin.
+# It prints what the real CLI prints (build progress text, a bare container id), not what a tool might wish for, and
+# logs its argv. Nothing else.
+printf '%s\n' "$*" >> /tmp/omnis-standin-docker.log
+case "$1" in
+  build)
+    printf '#1 [internal] load build definition from Dockerfile\n'
+    printf '#2 writing image sha256:3a1f0000000000000000000000000000000000000000000000000000000000aa done\n'
+    ;;
+  run) printf 'c0ffee0000000000000000000000000000000000000000000000000000000000\n' ;;
+  *) printf 'ok\n' ;;
+esac

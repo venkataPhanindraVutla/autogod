@@ -1,0 +1,19 @@
+{
+  "task": "uc-sys-017",
+  "nodes": {
+    "resources": {
+      "args": {},
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.cpu_percent",
+          "equals": 22
+        }
+      ]
+    }
+  },
+  "linux": {}
+}

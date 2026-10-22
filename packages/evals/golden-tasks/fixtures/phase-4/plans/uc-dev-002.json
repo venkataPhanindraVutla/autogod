@@ -1,0 +1,30 @@
+{
+  "task": "uc-dev-002",
+  "nodes": {
+    "replace": {
+      "args": {
+        "root": "{{work}}/repo",
+        "roots": [
+          "{{work}}"
+        ],
+        "pattern": "OldName",
+        "replacement": "NewName",
+        "journal_dir": "{{work}}/journal"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "file": "{{work}}/repo/src.ts",
+          "contains": "NewName"
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

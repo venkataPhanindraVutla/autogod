@@ -1,0 +1,26 @@
+{
+  "task": "uc-fil-004",
+  "nodes": {
+    "permissions": {
+      "args": {
+        "roots": [
+          "{{work}}"
+        ],
+        "path": "{{work}}/notes.txt",
+        "mode": "644",
+        "journal_dir": "{{work}}/journal"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.mode",
+          "equals": "0644"
+        }
+      ]
+    }
+  },
+  "linux": {}
+}

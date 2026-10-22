@@ -1,0 +1,27 @@
+{
+  "task": "uc-fil-005",
+  "nodes": {
+    "archive": {
+      "args": {
+        "action": "create",
+        "format": "zip",
+        "source": "{{work}}/shots",
+        "dest": "{{work}}/out.zip"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "file": "{{work}}/out.zip",
+          "exists": true
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

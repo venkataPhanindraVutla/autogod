@@ -1,0 +1,25 @@
+{
+  "task": "uc-sys-014",
+  "nodes": {
+    "sleep": {
+      "args": {
+        "action": "sleep",
+        "confirmed": true
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.applied",
+          "equals": true
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

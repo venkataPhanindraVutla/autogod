@@ -42,5 +42,15 @@
         "rollback": "undo journal restores the previous names"
       }
     ]
+  },
+  "platforms": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "grade_by_platform": {
+    "darwin": "A",
+    "linux": "A",
+    "win32": "A"
   }
 }

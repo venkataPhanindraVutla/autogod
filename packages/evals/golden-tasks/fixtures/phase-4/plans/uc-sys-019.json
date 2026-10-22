@@ -1,0 +1,28 @@
+{
+  "task": "uc-sys-019",
+  "nodes": {
+    "tile": {
+      "args": {
+        "window_id": "321:1",
+        "preset": "left",
+        "screen": {
+          "x": 0,
+          "y": 0,
+          "width": 1600,
+          "height": 900
+        }
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.frame.width",
+          "equals": 800
+        }
+      ]
+    }
+  },
+  "linux": {}
+}

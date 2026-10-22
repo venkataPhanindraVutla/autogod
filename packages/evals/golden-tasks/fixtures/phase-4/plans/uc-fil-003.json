@@ -1,0 +1,35 @@
+{
+  "task": "uc-fil-003",
+  "nodes": {
+    "rename": {
+      "args": {
+        "roots": [
+          "{{work}}"
+        ],
+        "path": "{{work}}/shots",
+        "rule": {
+          "prefix": "2026-"
+        },
+        "journal_dir": "{{work}}/journal"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "file": "{{work}}/shots/2026-a.png",
+          "exists": true
+        },
+        {
+          "file": "{{work}}/shots/a.png",
+          "exists": false
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

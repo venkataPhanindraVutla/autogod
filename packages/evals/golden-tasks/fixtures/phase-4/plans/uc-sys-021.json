@@ -1,0 +1,14 @@
+{
+  "task": "uc-sys-021",
+  "nodes": {
+    "spaces": {
+      "args": {
+        "desktop_id": "desk-2"
+      },
+      "checks": [],
+      "expect": "E_UNSUPPORTED",
+      "explanation_matches": "grade C"
+    }
+  },
+  "linux": {}
+}

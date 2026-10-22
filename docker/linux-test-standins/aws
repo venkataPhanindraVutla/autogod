@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stand-in for the aws CLI in the Linux test image (T-406): there is no cloud account in the container. Read replies only.
+printf '%s\n' "$*" >> /tmp/omnis-standin-aws.log
+printf '%s\n' '{"services":[{"serviceName":"web","status":"ACTIVE","desiredCount":2,"runningCount":2}]}'

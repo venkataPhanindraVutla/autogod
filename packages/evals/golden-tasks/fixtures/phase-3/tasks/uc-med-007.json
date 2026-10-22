@@ -75,5 +75,15 @@
         "rollback": "delete the movie (undo handle)"
       }
     ]
+  },
+  "platforms": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "grade_by_platform": {
+    "darwin": "B",
+    "linux": "D",
+    "win32": "D"
   }
 }

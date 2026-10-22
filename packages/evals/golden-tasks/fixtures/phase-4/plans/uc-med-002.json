@@ -1,0 +1,15 @@
+{
+  "task": "uc-med-002",
+  "nodes": {
+    "seek": {
+      "args": {
+        "player": "music",
+        "action": "seek",
+        "position_seconds": 150
+      },
+      "checks": [],
+      "expect": "E_UNSUPPORTED"
+    }
+  },
+  "linux": {}
+}

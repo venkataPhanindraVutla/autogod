@@ -1,0 +1,32 @@
+{
+  "task": "uc-dev-018",
+  "nodes": {
+    "cloud": {
+      "args": {
+        "provider": "aws",
+        "profile": "readonly",
+        "service": "ecs",
+        "subgroup": [],
+        "operation": "describe-services",
+        "args": [
+          "--region",
+          "us-east-1"
+        ],
+        "config_dir": "{{work}}/aws",
+        "resource": []
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        }
+      ]
+    }
+  },
+  "linux": {
+    "note": "aws is a stand-in script in the test image: no cloud account in the container"
+  },
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

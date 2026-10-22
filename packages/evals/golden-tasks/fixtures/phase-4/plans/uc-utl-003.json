@@ -1,0 +1,26 @@
+{
+  "task": "uc-utl-003",
+  "nodes": {
+    "clipboard": {
+      "args": {
+        "action": "write",
+        "text": "standup",
+        "state_dir": "{{work}}/state"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.byte_length",
+          "equals": 7
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

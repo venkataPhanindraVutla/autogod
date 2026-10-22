@@ -33,5 +33,15 @@
         "rollback": "quit the launched app"
       }
     ]
+  },
+  "platforms": [
+    "darwin",
+    "linux",
+    "win32"
+  ],
+  "grade_by_platform": {
+    "darwin": "A",
+    "linux": "B",
+    "win32": "B"
   }
 }

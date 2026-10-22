@@ -1,0 +1,27 @@
+{
+  "task": "uc-fil-007",
+  "nodes": {
+    "convert-image": {
+      "args": {
+        "source": "{{work}}/cover.png",
+        "dest": "{{work}}/cover.webp",
+        "from": "png",
+        "to": "webp"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "file": "{{work}}/cover.webp",
+          "exists": true
+        }
+      ]
+    }
+  },
+  "linux": {},
+  "win32": {
+    "status": "pending_live_run"
+  }
+}

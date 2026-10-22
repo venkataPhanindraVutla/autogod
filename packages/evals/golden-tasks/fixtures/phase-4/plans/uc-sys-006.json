@@ -1,0 +1,23 @@
+{
+  "task": "uc-sys-006",
+  "nodes": {
+    "set-route": {
+      "args": {
+        "action": "set",
+        "role": "output",
+        "device_id": "hp-office"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.output_id",
+          "equals": "hp-office"
+        }
+      ]
+    }
+  },
+  "linux": {}
+}

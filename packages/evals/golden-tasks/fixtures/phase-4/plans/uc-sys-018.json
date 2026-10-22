@@ -1,0 +1,22 @@
+{
+  "task": "uc-sys-018",
+  "nodes": {
+    "launch": {
+      "args": {
+        "action": "launch",
+        "app": "Notes"
+      },
+      "checks": [
+        {
+          "field": "ok",
+          "equals": true
+        },
+        {
+          "field": "after.running",
+          "equals": true
+        }
+      ]
+    }
+  },
+  "linux": {}
+}
