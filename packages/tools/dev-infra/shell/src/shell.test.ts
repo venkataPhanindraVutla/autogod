@@ -9,7 +9,9 @@ import { assessCommand, executeShell, parseBash, shellCapability, shellTool, typ
 import { useHelperPty } from './testing/helper-binary.js'
 
 // T-127: the PTY comes from the compiled helper, not /usr/bin/python3.
+// ADR-0010 §10: this suite compiles the Swift helper or drives the macOS-only dev shell, so it runs on macOS only.
 beforeAll(async () => {
+  if (process.platform !== 'darwin') return
   await useHelperPty()
 }, 240_000)
 
@@ -89,7 +91,7 @@ afterEach(() => {
   }
 })
 
-describe('T-120 dev shell', () => {
+describe.skipIf(process.platform !== 'darwin')('T-120 dev shell', () => {
   it('dev.shell.run keeps the capability contract', () => {
     expect(shellCapability.id).toBe('dev.shell.run')
     expect(shellCapability.tier).toBe(2)

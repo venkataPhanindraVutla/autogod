@@ -2,9 +2,10 @@ import { createHelperInputSource, createInputLock } from './input-lock/index.js'
 import { createAxTools } from './ax/index.js'
 import { createVisionTools } from './vision/index.js'
 import { runStdioToolServer } from '@omnis/shared'
+import { helperBinary } from '@omnis/shared/platform'
 import { createHelperProcess, inputLockOptionsFromEnv, toToolDefinition } from './server-support.js'
 
-const helper = createHelperProcess(process.env.OMNIS_MACOS_HELPER)
+const helper = createHelperProcess(helperBinary())
 const lockOptions = inputLockOptionsFromEnv(process.env)
 if (!lockOptions) {
   // The watchdog releases a lock file at a path only the launcher knows. A made-up path would be one it never releases.

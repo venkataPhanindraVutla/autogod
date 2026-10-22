@@ -1,6 +1,7 @@
 import { realpath } from 'node:fs/promises'
 import type { ErrorCode, ToolResultBody } from './deps.js'
 import { createId } from './deps.js'
+import { isAbsolutePath } from '../../../../shared/src/platform/index.js'
 import { executeShell } from '../../shell/src/index.js'
 
 function firstLine(stdout: string): string {
@@ -85,7 +86,7 @@ export async function gitWorktreeRoot(
   }
   if (topText.code !== 0) return { ok: false, code: 'E_UNSUPPORTED', explanation: 'the directory is not a git worktree' }
   const printed = firstLine(topText.stdout)
-  if (!printed.startsWith('/')) return { ok: false, code: 'E_UNSUPPORTED', explanation: 'the directory is not a git worktree' }
+  if (!isAbsolutePath(printed)) return { ok: false, code: 'E_UNSUPPORTED', explanation: 'the directory is not a git worktree' }
   const [expected, actual] = await Promise.all([realpath(cwd), realpath(printed)])
   if (expected !== actual) return { ok: false, code: 'E_UNSUPPORTED', explanation: 'the path is not the git worktree root' }
   return { ok: true, root: actual }

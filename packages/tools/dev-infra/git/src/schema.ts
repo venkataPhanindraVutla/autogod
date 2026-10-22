@@ -1,3 +1,4 @@
+import { isRootedPath } from '../../../../shared/src/platform/index.js'
 import { ESCALATION_TRIGGERS, type EscalationTrigger, type Tier } from '../../../../capability-spec/src/index.js'
 
 /**
@@ -37,7 +38,8 @@ function hasNul(value: string): boolean {
 export function isBranch(value: string): boolean {
   if (value.length < 1 || value.length > 128) return false
   if (value === 'HEAD') return false
-  if (value.startsWith('-') || value.startsWith('/') || value.endsWith('/') || value.endsWith('.lock')) return false
+  // A leading '/' needs no test of its own: the character class below starts with a letter or digit.
+  if (value.startsWith('-') || value.endsWith('/') || value.endsWith('.lock')) return false
   if (value.includes('..') || value.includes('//') || value.includes('@{')) return false
   if (/[*?\s\\]/.test(value)) return false
   return /^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(value)
@@ -62,7 +64,7 @@ export function isCloneUrl(value: string): boolean {
 
 export function isSafeRelative(value: string): boolean {
   if (value.length < 1 || value.length > 512) return false
-  if (value.startsWith('-') || value.startsWith('/')) return false
+  if (value.startsWith('-') || isRootedPath(value)) return false
   if (value.includes('\0') || /[*?]/.test(value)) return false
   if (value.split('/').some((part) => part === '' || part === '.' || part === '..')) return false
   return true

@@ -107,3 +107,96 @@ function sendRaw(socketPath: string, payload: string): Promise<{ error?: { code:
     })
   })
 }
+
+describe('T-403 IPC hello token and daemon.halt (ADR-0010 §3)', () => {
+  const TOKEN = 'a'.repeat(64)
+
+  async function bootWithToken(halt?: () => number): Promise<Omnisd> {
+    const daemon = await startOmnisd({ socketPath: socketPath(), token: TOKEN, ...(halt ? { halt } : {}) })
+    running.push(daemon)
+    return daemon
+  }
+
+  /** Writes `payload`, then resolves with everything received until the server closes or 300 ms pass. */
+  function probe(address: string, payload: string): Promise<{ received: string; closed: boolean }> {
+    return new Promise((resolve, reject) => {
+      const socket = net.connect(address)
+      let received = ''
+      let closed = false
+      socket.setEncoding('utf8')
+      socket.once('error', reject)
+      socket.on('data', (chunk: string) => {
+        received += chunk
+      })
+      socket.on('close', () => {
+        closed = true
+        resolve({ received, closed })
+      })
+      socket.on('connect', () => socket.write(payload))
+      setTimeout(() => {
+        socket.destroy()
+        resolve({ received, closed })
+      }, 300)
+    })
+  }
+
+  const hello = (token: string) => `${JSON.stringify({ jsonrpc: '2.0', method: 'ipc.hello', params: { token } })}\n`
+  const ping = `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' })}\n`
+  const halt = `${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'daemon.halt' })}\n`
+
+  it('a request without a hello closes the connection with no reply', async () => {
+    const daemon = await bootWithToken()
+    expect(await probe(daemon.socketPath, ping)).toEqual({ received: '', closed: true })
+  })
+
+  it('a wrong token closes the connection with no reply, even when a request follows', async () => {
+    const daemon = await bootWithToken()
+    expect(await probe(daemon.socketPath, hello('b'.repeat(64)) + ping)).toEqual({ received: '', closed: true })
+    expect(await probe(daemon.socketPath, hello('') + ping)).toEqual({ received: '', closed: true })
+    expect(await probe(daemon.socketPath, `{"jsonrpc":"2.0","method":"ipc.hello"}\n${ping}`)).toEqual({ received: '', closed: true })
+  })
+
+  it('a correct hello (a notification, so no reply) lets requests through', async () => {
+    const daemon = await bootWithToken()
+    const { received } = await probe(daemon.socketPath, hello(TOKEN) + ping)
+    expect(JSON.parse(received.trim())).toEqual({ jsonrpc: '2.0', id: 1, result: { pong: true } })
+  })
+
+  it('the Node client sends the hello from its token option or OMNIS_IPC_TOKEN', async () => {
+    const daemon = await bootWithToken()
+    await expect(rpcCall(daemon.socketPath, 'ping', undefined, { token: TOKEN })).resolves.toEqual({ pong: true })
+    await expect(rpcCall(daemon.socketPath, 'ping', undefined, { token: 'wrong' })).rejects.toThrow(/closed/)
+    process.env.OMNIS_IPC_TOKEN = TOKEN
+    try {
+      await expect(rpcCall(daemon.socketPath, 'ping')).resolves.toEqual({ pong: true })
+    } finally {
+      delete process.env.OMNIS_IPC_TOKEN
+    }
+    await expect(rpcCall(daemon.socketPath, 'ping')).rejects.toThrow(/closed/)
+  })
+
+  it('daemon.halt aborts only for a hello-authenticated connection', async () => {
+    let halts = 0
+    const daemon = await bootWithToken(() => ++halts)
+    const { received } = await probe(daemon.socketPath, hello(TOKEN) + halt)
+    expect(JSON.parse(received.trim())).toEqual({ jsonrpc: '2.0', id: 2, result: { halted: true, aborted: 1 } })
+    expect(halts).toBe(1)
+    // No token configured: nothing can be authenticated, so halt is refused as an unknown method.
+    const open = await startOmnisd({ socketPath: socketPath(), halt: () => ++halts, warn: () => {} })
+    running.push(open)
+    const refused = await probe(open.socketPath, hello(TOKEN) + halt)
+    expect(JSON.parse(refused.received.trim())).toMatchObject({ id: 2, error: { code: -32601 } })
+    expect(halts).toBe(1)
+  })
+
+  it('daemon.halt is internal: absent from IPC_METHODS and from the shell allowlist', async () => {
+    const { IPC_METHODS } = await import('./methods.js')
+    expect(Object.keys(IPC_METHODS)).not.toContain('daemon.halt')
+    expect(Object.keys(IPC_METHODS)).not.toContain('ipc.hello')
+    const allowlist = JSON.parse(
+      fs.readFileSync(path.resolve(import.meta.dirname, '../../../../apps/shell/src-tauri/allowed-methods.json'), 'utf8'),
+    ) as { ipc_methods: string[]; extra: string[] }
+    expect([...allowlist.ipc_methods, ...allowlist.extra]).not.toContain('daemon.halt')
+    expect([...allowlist.ipc_methods, ...allowlist.extra]).not.toContain('ipc.hello')
+  })
+})

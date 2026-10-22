@@ -1,12 +1,12 @@
 import { existsSync, lstatSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { runtimeDirPath } from '@omnis/shared/platform'
 
 /**
  * The file the watchdog holds and releases (apps/watchdog `--lock`). The launcher must pass the
- * same path to both. os.tmpdir() is per-user on macOS, so another user cannot pre-create it.
+ * same path to both. The runtime dir (ADR-0010: os.tmpdir()/omnis on macOS, per-user everywhere) is created owner-only by the launcher.
  */
-export const DEFAULT_INPUT_LOCK_PATH = path.join(tmpdir(), 'omnis', 'input.lock')
+export const DEFAULT_INPUT_LOCK_PATH = path.join(runtimeDirPath(), 'input.lock')
 
 /** The managed directory must be ours alone: owned by this user and not group or world writable. */
 export function unsafeLockDirReason(dir: string): string | null {

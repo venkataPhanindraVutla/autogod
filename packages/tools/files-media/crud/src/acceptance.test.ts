@@ -355,7 +355,8 @@ describe('T-111 files crud and rename', () => {
     }
   })
 
-  it('trash and permission undo restore the previous file', async () => {
+  // `hidden` is chflags on macOS only until the Linux and Windows adapters land (T-411, T-401).
+  it.skipIf(process.platform !== 'darwin')('trash and permission undo restore the previous file', async () => {
     const { root, journal, trash, names } = await fixture()
     const file = path.join(names, 'note.txt')
     await writeFile(file, 'note')

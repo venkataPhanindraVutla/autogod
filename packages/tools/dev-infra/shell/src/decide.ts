@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { homedir } from 'node:os'
+import { isRootedPath } from '@omnis/shared/platform'
 import type { Capability, ErrorCode, EscalationTrigger, Tier } from '@omnis/capability-spec'
 import type { ShellArgs } from './capability.js'
 import { triggerMatches } from './match.js'
@@ -86,7 +87,7 @@ function rmRfHitsSystem(argv: readonly string[], cwd: string): boolean {
 
 function looksLikePath(word: string): boolean {
   return (
-    word.startsWith('/') ||
+    isRootedPath(word) ||
     word.startsWith('~') ||
     word.startsWith('./') ||
     word.startsWith('../') ||

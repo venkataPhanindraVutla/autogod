@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process'
+import { baseEnv } from '@omnis/shared/platform'
 import type { KeychainBackend } from './keychain.js'
 
 /**
  * KeychainBackend that talks to the macOS helper binary over stdin/stdout JSON. The binary path
- * comes from configuration (OMNIS_MACOS_HELPER); the harness never imports the tool package, so
+ * comes from configuration (OMNIS_NATIVE_HELPER, alias OMNIS_MACOS_HELPER); the harness never imports the tool package, so
  * the framing is reimplemented here. One process per call: the secret is never in argv or env and
  * the child's stderr is discarded. Thrown messages are fixed text (the adapter drops them anyway).
  */
@@ -42,7 +43,7 @@ function callHelper(
 ): Promise<Reply> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(abortError())
-    const env: NodeJS.ProcessEnv = { PATH: '/usr/bin:/bin' }
+    const env: NodeJS.ProcessEnv = baseEnv()
     if (options.fixturePath) env.OMNIS_KEYCHAIN_FIXTURE = options.fixturePath
     const child = spawn(options.binary, [], { env, stdio: ['pipe', 'pipe', 'ignore'] })
     let buffer = ''

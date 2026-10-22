@@ -18,7 +18,9 @@ import {
 import { useHelperPty } from '../../shell/src/testing/helper-binary.js'
 
 // T-127: the PTY comes from the compiled helper, not /usr/bin/python3.
+// ADR-0010 §10: this suite compiles the Swift helper or drives the macOS-only dev shell, so it runs on macOS only.
 beforeAll(async () => {
+  if (process.platform !== 'darwin') return
   await useHelperPty()
 }, 240_000)
 
@@ -58,7 +60,7 @@ afterEach(() => {
   }
 })
 
-describe('T-124 cloud', () => {
+describe.skipIf(process.platform !== 'darwin')('T-124 cloud', () => {
   it('capabilities keep the contract', () => {
     expect(cloudTools.map((tool) => tool.id)).toEqual(cloudCapabilities.map((capability) => capability.id))
     expect(cloudReadCapability.tier).toBe(0)

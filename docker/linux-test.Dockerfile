@@ -1,0 +1,19 @@
+# Linux test image for ADR-0010 (T-403). Build context is this directory only; the repo is mounted at run time.
+# The suite expects: git (worktree and clone tests), ripgrep (file search), python3 (PTY fallback and fixtures),
+# zip/unzip (archive tests), and a C toolchain is NOT needed (no native add-ons are compiled).
+FROM node:22-bookworm
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ripgrep git python3 zip unzip ca-certificates procps \
+ && rm -rf /var/lib/apt/lists/*
+
+# Same pnpm as the repo's packageManager field.
+RUN npm install -g pnpm@12.14.0
+
+# A non-root user: the suite checks owner-only directories and refuses to trust root-owned ones as "someone else".
+RUN useradd --create-home --uid 1001 omnis
+USER omnis
+ENV CI=1 \
+    PNPM_HOME=/home/omnis/.pnpm \
+    XDG_RUNTIME_DIR=
+WORKDIR /repo

@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { z } from 'zod'
 import { defineTool, type ToolDefinition } from '@omnis/shared'
+import { baseEnv } from '@omnis/shared/platform'
 import type { GuiHelper, GuiTool } from './helper.js'
 import type { InputLockOptions } from './input-lock/index.js'
 
@@ -35,12 +36,12 @@ function unavailableHelper(reason: string): GuiHelper {
  * One request at a time. No parent environment reaches the helper.
  */
 export function createHelperProcess(binary: string | undefined, timeoutMs = 30_000): GuiHelper {
-  if (!binary) return unavailableHelper('OMNIS_MACOS_HELPER is not set')
+  if (!binary) return unavailableHelper('OMNIS_NATIVE_HELPER (or OMNIS_MACOS_HELPER) is not set')
   const fixtureEnv: Record<string, string> = {}
   for (const [name, value] of Object.entries(process.env)) {
     if (value !== undefined && /^OMNIS_([A-Z]+_FIXTURE|GUI_LIVE)$/.test(name)) fixtureEnv[name] = value
   }
-  const child = spawn(binary, [], { env: { PATH: '/usr/bin:/bin', ...fixtureEnv }, stdio: ['pipe', 'pipe', 'ignore'] })
+  const child = spawn(binary, [], { env: baseEnv(fixtureEnv), stdio: ['pipe', 'pipe', 'ignore'] })
   let dead = false
   let buffer = ''
   const waiting: Array<(line: string | null) => void> = []

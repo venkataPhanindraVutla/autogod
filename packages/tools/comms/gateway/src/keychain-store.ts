@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process'
+import { baseEnv, helperBinary } from '@omnis/shared/platform'
 import { GatewayError, isAbortError } from './errors.js'
 import type { SecureStore } from './secure-store.js'
 
 /**
  * SecureStore backed by the macOS helper's keychain.* methods. The helper binary is named by
- * configuration (OMNIS_MACOS_HELPER) and spoken to over stdin/stdout JSON, one process per call:
+ * configuration (OMNIS_NATIVE_HELPER, alias OMNIS_MACOS_HELPER) and spoken to over stdin/stdout JSON, one process per call:
  * the secret is never in argv or env, and the child's stderr is discarded. Errors carry fixed
  * text only, because the helper's output may hold a secret.
  */
@@ -33,7 +34,7 @@ function callHelper(
 ): Promise<HelperReply> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new GatewayError('E_TIMEOUT', 'aborted before the keychain call'))
-    const env: NodeJS.ProcessEnv = { PATH: '/usr/bin:/bin' }
+    const env: NodeJS.ProcessEnv = baseEnv()
     if (options.fixturePath) env.OMNIS_KEYCHAIN_FIXTURE = options.fixturePath
     const child = spawn(options.binary, [], { env, stdio: ['pipe', 'pipe', 'ignore'] })
     let buffer = ''
@@ -123,9 +124,9 @@ export function createUnavailableSecureStore(explanation: string): SecureStore {
 }
 
 export function createSecureStoreFromEnv(env: NodeJS.ProcessEnv): SecureStore {
-  const binary = env.OMNIS_MACOS_HELPER
+  const binary = helperBinary(env)
   if (!binary) {
-    return createUnavailableSecureStore('no secure token store is configured: set OMNIS_MACOS_HELPER to the macOS helper binary')
+    return createUnavailableSecureStore('no secure token store is configured: set OMNIS_NATIVE_HELPER (or the alias OMNIS_MACOS_HELPER) to the native helper binary')
   }
   return createHelperSecureStore({ binary })
 }

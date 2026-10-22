@@ -448,3 +448,96 @@ describe('process group and availability', () => {
     expect((await createLauncherInvoker(launcher).invoke(call('steady.state.read'))).ok).toBe(true)
   }, 30_000)
 })
+
+describe('T-403 platform handling (ADR-0010)', () => {
+  const winInfo = {
+    os: 'win32' as const,
+    env: { SystemRoot: 'C:\\Windows', USERPROFILE: 'C:\\Users\\Ana', LOCALAPPDATA: 'C:\\Users\\Ana\\AppData\\Local', SECRET: 'x' },
+    homedir: 'C:\\Users\\Ana',
+    username: 'Ana',
+  }
+  const linuxInfo = { os: 'linux' as const, env: {}, homedir: '/home/ana', uid: 1000, username: 'ana' }
+
+  it('manifest accepts Windows absolute roots on Windows only, and known: tokens everywhere', () => {
+    const server = { id: 'a', command: 'node', enabled: true }
+    expect(parseManifest({ version: 1, servers: [{ ...server, grantedRoots: ['known:documents', 'known:downloads', 'known:desktop', '~/x'] }] }).servers).toHaveLength(1)
+    expect(() => parseManifest({ version: 1, servers: [{ ...server, grantedRoots: ['known:music'] }] })).toThrow(/absolute/)
+    expect(() => parseManifest({ version: 1, servers: [{ ...server, platforms: ['plan9'] }] })).toThrow(LauncherError)
+  })
+
+  it('every committed server declares platforms; gui-automation is darwin only', () => {
+    const manifest = parseManifest(JSON.parse(readFileSync(path.join(REPO, 'config/tool-servers.json'), 'utf8')))
+    for (const server of manifest.servers) expect(server.platforms, server.id).toBeDefined()
+    expect(manifest.servers.find((server) => server.id === 'native-os')?.platforms).toEqual(['darwin', 'linux', 'win32'])
+    expect(manifest.servers.find((server) => server.id === 'gui-automation')?.platforms).toEqual(['darwin'])
+  })
+
+  it('the default roots resolve through the known folders of the platform', () => {
+    const manifest = parseManifest(JSON.parse(readFileSync(path.join(REPO, 'config/tool-servers.json'), 'utf8')))
+    const docs = manifest.servers.find((server) => server.id === 'docs')!
+    expect(docs.grantedRoots).toEqual(['known:documents', 'known:downloads', 'known:desktop'])
+    const runtime = ensureRuntimeDir({ baseDir: tempDir() })
+    const roots = (platform: typeof winInfo | typeof linuxInfo) =>
+      JSON.parse(buildChildEnv(docs, runtime, {}, platform).OMNIS_GRANTED_ROOTS!) as string[]
+    expect(roots(winInfo)).toEqual(['C:\\Users\\Ana\\Documents', 'C:\\Users\\Ana\\Downloads', 'C:\\Users\\Ana\\Desktop'])
+    expect(roots(linuxInfo)).toHaveLength(3)
+  })
+
+  it('a server whose platforms exclude this OS is skipped, with the reason in status', async () => {
+    const log = path.join(tempDir(), 'platform.log')
+    const gui = { ...fakeServer('gui', ['g.one.use'], { FAKE_LOG: log }), platforms: ['darwin'] }
+    const both = fakeServer('both', ['b.one.use'])
+    const { launcher } = await launch(manifestOf([gui, both]), { platform: linuxInfo, resolvePgid: async () => 4242 })
+    expect(launcher.status()).toEqual([
+      expect.objectContaining({ id: 'gui', state: 'skipped', reason: 'not available on linux (runs on darwin)', capabilityIds: [] }),
+      expect.objectContaining({ id: 'both', state: 'up' }),
+    ])
+    expect(existsSync(log)).toBe(false)
+    expect(launcher.isAvailable('g.one.use')).toBe(false)
+  })
+
+  it('the leader check is skipped on Windows (Job Objects, no process groups)', async () => {
+    const { launcher } = await launch(manifestOf([fakeServer('a', ['a.one.use'])]), {
+      platform: winInfo,
+      processPid: 1234,
+      resolvePgid: async () => {
+        throw new Error('must not be called')
+      },
+    })
+    expect(launcher.status()[0]?.state).toBe('up')
+  })
+
+  it('the helper env var and its alias satisfy requiredEnv and reach the child under both names', async () => {
+    const server = { ...fakeServer('h', ['h.one.use']), requiredEnv: ['OMNIS_NATIVE_HELPER'] }
+    const aliasOnly = await launch(manifestOf([server]), { env: { PATH: process.env.PATH, OMNIS_MACOS_HELPER: '/h' } })
+    expect(aliasOnly.launcher.status()[0]?.state).toBe('up')
+    const none = await launch(manifestOf([server]), { env: { PATH: process.env.PATH } })
+    expect(none.launcher.status()[0]).toMatchObject({ state: 'skipped', reason: 'required environment not set: OMNIS_NATIVE_HELPER' })
+    const parsed = ToolServerSchema.parse(server)
+    const env = buildChildEnv(parsed, aliasOnly.launcher.runtime, { OMNIS_MACOS_HELPER: '/h' })
+    expect(env).toMatchObject({ OMNIS_NATIVE_HELPER: '/h', OMNIS_MACOS_HELPER: '/h' })
+    // A server that never asked for the helper does not get it.
+    const plain = buildChildEnv(ToolServerSchema.parse(fakeServer('p', ['p.one.use'])), aliasOnly.launcher.runtime, { OMNIS_MACOS_HELPER: '/h' })
+    expect(plain.OMNIS_MACOS_HELPER).toBeUndefined()
+  })
+
+  it('child env follows the per-platform allowlist and drops secrets', () => {
+    const runtime = ensureRuntimeDir({ baseDir: tempDir() })
+    const server = ToolServerSchema.parse(fakeServer('p', ['p.one.use']))
+    const win = buildChildEnv(server, runtime, { ...winInfo.env, PATH: 'C:\\x', OPENAI_API_KEY: 'k' }, winInfo)
+    expect(win).toMatchObject({ SystemRoot: 'C:\\Windows', PATH: 'C:\\x' })
+    expect(win.OPENAI_API_KEY).toBeUndefined()
+    expect(win.SECRET).toBeUndefined()
+    const linux = buildChildEnv(server, runtime, { XDG_RUNTIME_DIR: '/run/user/1000', HOME: '/home/ana', OPENAI_API_KEY: 'k' }, linuxInfo)
+    expect(linux).toMatchObject({ XDG_RUNTIME_DIR: '/run/user/1000', HOME: '/home/ana' })
+    expect(linux.OPENAI_API_KEY).toBeUndefined()
+  })
+
+  it('the runtime dir comes from the platform layer and keeps the lock and heartbeat names', () => {
+    const base = tempDir()
+    const runtime = ensureRuntimeDir({ baseDir: base })
+    expect(runtime.dir).toBe(path.join(base, 'omnis'))
+    expect(runtime.lockPath).toBe(path.join(runtime.dir, 'input.lock'))
+    expect(runtime.heartbeatPath).toBe(path.join(runtime.dir, 'heartbeat'))
+  })
+})

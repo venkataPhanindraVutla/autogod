@@ -31,7 +31,9 @@ import type { RgRunner } from './ripgrep.js'
 import { useHelperPty } from '../../shell/src/testing/helper-binary.js'
 
 // T-127: the PTY comes from the compiled helper, not /usr/bin/python3.
+// ADR-0010 §10: this suite compiles the Swift helper or drives the macOS-only dev shell, so it runs on macOS only.
 beforeAll(async () => {
+  if (process.platform !== 'darwin') return
   await useHelperPty()
 }, 240_000)
 
@@ -219,7 +221,7 @@ async function previewApplyUndo(runner: RgRunner | undefined): Promise<void> {
 const SOURCE = 'function calculateTax() {\n  return "calculateTax"\n}\ncalculateTax()\n'
 const RENAMED = 'function computeTax() {\n  return "calculateTax"\n}\ncomputeTax()\n'
 
-describe('T-125 IDE refactor and Codex worker', () => {
+describe.skipIf(process.platform !== 'darwin')('T-125 IDE refactor and Codex worker', () => {
   it('dev.ide.open keeps the capability contract', () => {
     expect(ideOpenCapability.id).toBe('dev.ide.open')
     expect(ideOpenCapability.tier).toBe(1)

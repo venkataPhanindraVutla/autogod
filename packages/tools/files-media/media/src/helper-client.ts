@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { OmnisError } from '../../../../shared/src/index.js'
+import { baseEnv, helperBinary } from '../../../../shared/src/platform/index.js'
 
 /**
  * Reaches the macOS helper by spawning the binary named in OMNIS_MACOS_HELPER and speaking its
@@ -30,7 +31,7 @@ export function createProcessHelperClient(options: {
       return new Promise<HelperReply>((resolve, reject) => {
         if (call.signal?.aborted) return reject(new OmnisError('E_TIMEOUT', 'cancelled before the helper call'))
         const child = spawn(options.binary, [], {
-          env: { PATH: '/usr/bin:/bin', ...options.env },
+          env: baseEnv(options.env),
           stdio: ['pipe', 'pipe', 'ignore'],
         })
         let buffer = ''
@@ -92,9 +93,9 @@ export function createUnavailableHelperClient(explanation: string): HelperClient
 }
 
 export function createHelperClientFromEnv(env: NodeJS.ProcessEnv = process.env): HelperClient {
-  const binary = env.OMNIS_MACOS_HELPER
+  const binary = helperBinary(env)
   if (!binary) {
-    return createUnavailableHelperClient('the macOS helper is not configured: set OMNIS_MACOS_HELPER to the helper binary')
+    return createUnavailableHelperClient('the native helper is not configured: set OMNIS_NATIVE_HELPER (or the alias OMNIS_MACOS_HELPER) to the helper binary')
   }
   return createProcessHelperClient({ binary })
 }

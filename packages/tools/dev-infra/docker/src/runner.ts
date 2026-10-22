@@ -5,6 +5,7 @@
  * hold DOCKER_HOST and cloud credentials.
  */
 import { createId } from '@omnis/shared'
+import { baseEnv, definedOnly } from '@omnis/shared/platform'
 import { assessCommand, executeShell, shellCapability, type ShellArgs } from '../../shell/src/index.js'
 
 export interface CliRequest {
@@ -49,10 +50,7 @@ export interface ToolCall {
 
 /** process.env is not copied: it carries credentials and DOCKER_HOST. */
 export function scrubbedEnv(home: string): Record<string, string> {
-  return {
-    PATH: '/usr/bin:/bin',
-    HOME: home,
-  }
+  return definedOnly(baseEnv({ HOME: home }))
 }
 
 function shellQuote(token: string): string {

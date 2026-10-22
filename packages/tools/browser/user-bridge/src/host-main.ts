@@ -1,4 +1,4 @@
-import path from 'node:path'
+import { ipcAddress } from '../../../../shared/src/platform/index.js'
 import { NativeHostLink } from './link.js'
 import { serveRelay } from './relay.js'
 
@@ -12,7 +12,7 @@ const runtime = process.env.OMNIS_RUNTIME_DIR ?? ''
 if (secret.length < 32 || runtime.length === 0) process.exit(1)
 
 const link = new NativeHostLink({ input: process.stdin, output: process.stdout, secret })
-const socketPath = process.env.OMNIS_BRIDGE_SOCKET ?? path.join(runtime, 'bridge.sock')
+const socketPath = process.env.OMNIS_BRIDGE_SOCKET ?? ipcAddress('bridge')
 void serveRelay({ socketPath, link }).then((server) => {
   process.stdin.once('close', () => server.close())
 })

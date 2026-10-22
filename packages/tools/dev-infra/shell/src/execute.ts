@@ -3,6 +3,7 @@ import { existsSync, statSync } from 'node:fs'
 import type { Readable } from 'node:stream'
 import { ToolResultSchema, type ToolResult } from '@omnis/capability-spec'
 import { createLogger, defineTool, type Logger } from '@omnis/shared'
+import { helperBinary, killTree } from '@omnis/shared/platform'
 import { ShellArgsSchema, shellCapability, type ShellArgs } from './capability.js'
 import { assessCommand } from './decide.js'
 
@@ -90,7 +91,7 @@ export interface ShellCall {
   signal?: AbortSignal
   onStream?: (event: ShellStreamEvent) => void
   logger?: Logger
-  /** Test seam: the PTY helper binary. Defaults to OMNIS_MACOS_HELPER. */
+  /** Test seam: the PTY helper binary. Defaults to OMNIS_NATIVE_HELPER (alias OMNIS_MACOS_HELPER). */
   helper?: string
   /** Test seam: the python fallback. Defaults to /usr/bin/python3. */
   python?: string
@@ -125,16 +126,7 @@ function canonical(value: unknown): string {
 
 function killGroup(pid: number): void {
   if (!Number.isInteger(pid) || pid <= 0) return
-  try {
-    process.kill(-pid, 'SIGKILL')
-  } catch {
-    // The group is already gone.
-  }
-  try {
-    process.kill(pid, 'SIGKILL')
-  } catch {
-    // The process is already gone.
-  }
+  void killTree(pid)
 }
 
 function rejected(explanation: string, dryRun: boolean, before: unknown, code: 'E_DENIED' | 'E_UNSUPPORTED' | 'E_TIMEOUT' = 'E_DENIED'): ToolResult {
@@ -254,7 +246,7 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
     return finish(rejected('/bin/zsh is not available', false, before, 'E_UNSUPPORTED'), true)
   }
   // The signed Omnis helper provides the PTY; python is only a fallback for when it is not configured.
-  const helperPath = call.helper ?? process.env.OMNIS_MACOS_HELPER
+  const helperPath = call.helper ?? helperBinary()
   const pythonPath = call.python ?? PYTHON
   const useHelper = Boolean(helperPath) && existsSync(helperPath as string)
   if (!useHelper && !existsSync(pythonPath)) {
@@ -262,7 +254,7 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
       rejected(
         helperPath
           ? `the PTY helper ${helperPath} does not exist and /usr/bin/python3 is not available; reinstall Omnis or install the Xcode Command Line Tools (xcode-select --install)`
-          : 'no PTY bridge is available: set OMNIS_MACOS_HELPER to the Omnis macOS helper binary, or install the Xcode Command Line Tools (xcode-select --install) for /usr/bin/python3',
+          : 'no PTY bridge is available: set OMNIS_NATIVE_HELPER (or the alias OMNIS_MACOS_HELPER) to the Omnis native helper binary, or install the Xcode Command Line Tools (xcode-select --install) for /usr/bin/python3',
         false,
         before,
         'E_UNSUPPORTED',

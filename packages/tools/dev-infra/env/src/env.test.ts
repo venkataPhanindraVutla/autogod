@@ -224,7 +224,8 @@ describe('T-121 dev environment', () => {
     expect(fake.commands).toEqual([])
   })
 
-  it('system installs are tier 2', async () => {
+  // Homebrew is the only system installer so far; apt, dnf and winget arrive with T-411 and T-401.
+  it.skipIf(process.platform !== 'darwin')('system installs are tier 2', async () => {
     const dir = await scratch()
     const fake = recorder()
     const tools = toolsWith(fake.runner)
@@ -307,7 +308,7 @@ describe('T-121 dev environment', () => {
     expect(JSON.stringify(confirmed)).not.toContain('stdout')
   })
 
-  it('a homebrew install does not return executor output', async () => {
+  it.skipIf(process.platform !== 'darwin')('a homebrew install does not return executor output', async () => {
     const dir = await scratch()
     const marker = 'package-log-body-not-for-the-result'
     const fake = recorder(marker)

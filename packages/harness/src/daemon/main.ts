@@ -5,21 +5,21 @@
  * cleanly; the watchdog's SIGKILL needs no cooperation because the children share the group.
  *
  * Environment: OMNIS_TOOL_SERVERS (manifest path, default `config/tool-servers.json`
- * next to the repo), OMNIS_SOCKET (default a per-user temp socket), OMNIS_GATEWAY_CONFIG
+ * next to the repo), OMNIS_SOCKET (default `ipcAddress('omnisd')`: a socket in the runtime dir, a named
+ * pipe on Windows), OMNIS_IPC_TOKEN (the shell's per-launch secret; connections must open with `ipc.hello`), OMNIS_GATEWAY_CONFIG
  * (JSON file), OMNIS_MODEL_ENDPOINT. The OpenAI key is read through the credential broker
- * (`omnis.cred.openai`, via the macOS helper at OMNIS_MACOS_HELPER); OMNIS_MODEL_API_KEY is a dev override
+ * (`omnis.cred.openai`, via the native helper at OMNIS_NATIVE_HELPER, alias OMNIS_MACOS_HELPER); OMNIS_MODEL_API_KEY is a dev override
  * that wins over it. Without either the daemon starts and model calls fail until `settings.set_api_key`.
- * OMNIS_DATA_DIR (default `~/.omnis`) holds the ledger, the executor checkpoints and the task table.
- * OMNIS_ROOTS (path-delimited), OMNIS_ORG_DOMAINS (comma-separated) and OMNIS_TIER2_MODE (`notify`|`ask`)
- * set the policy context. SIGUSR2 is the kill switch: it aborts every unfinished task.
+ * OMNIS_DATA_DIR (default `dataDir()`, ADR-0010) holds the ledger, the executor checkpoints and the task table.
+ * OMNIS_ROOTS (a JSON array of absolute paths), OMNIS_ORG_DOMAINS (comma-separated) and OMNIS_TIER2_MODE (`notify`|`ask`)
+ * set the policy context. SIGUSR2 (and the authenticated `daemon.halt` call) is the kill switch: it aborts every unfinished task.
  */
 import { mkdirSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { dataDir as platformDataDir, helperBinary, ipcAddress, runtimeDir } from '@omnis/shared/platform'
 import { createModelGateway, createResponsesTransport, loadGatewayConfig } from '../gateway/index.js'
-import { defaultSocketPath } from '../ipc/index.js'
 import { openCheckpointStore } from '../executor/index.js'
 import { openLedger } from '../ledger/index.js'
 import { loadManifest } from '../launcher/manifest.js'
@@ -28,16 +28,17 @@ import { createMemoryVectorStore, createToolRetriever } from '../retriever/index
 import { createHelperKeychainBackend } from '../credentials/index.js'
 import { createApiKeySource } from './api-key.js'
 import { startDaemon } from './daemon.js'
+import { parseRoots } from './roots.js'
 
 async function main(): Promise<void> {
   const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../..')
   const manifestPath = path.resolve(process.env.OMNIS_TOOL_SERVERS ?? path.join(repo, 'config/tool-servers.json'))
   const configPath = process.env.OMNIS_GATEWAY_CONFIG
   const endpoint = process.env.OMNIS_MODEL_ENDPOINT
-  const helper = process.env.OMNIS_MACOS_HELPER
+  const helper = helperBinary()
   const override = process.env.OMNIS_MODEL_API_KEY
   if (!configPath || !endpoint || (!helper && !override)) {
-    throw new Error('OMNIS_GATEWAY_CONFIG, OMNIS_MODEL_ENDPOINT and OMNIS_MACOS_HELPER (or OMNIS_MODEL_API_KEY) must be set')
+    throw new Error('OMNIS_GATEWAY_CONFIG, OMNIS_MODEL_ENDPOINT and OMNIS_NATIVE_HELPER (or OMNIS_MODEL_API_KEY) must be set')
   }
   const apiKey = createApiKeySource({
     backend: createHelperKeychainBackend({ binary: helper ?? '' }),
@@ -47,19 +48,19 @@ async function main(): Promise<void> {
     config: loadGatewayConfig(JSON.parse(await readFile(configPath, 'utf8'))),
     transport: createResponsesTransport({ endpoint, apiKey: () => apiKey.resolve() }),
   })
-  const dataDir = path.resolve(process.env.OMNIS_DATA_DIR ?? path.join(homedir(), '.omnis'))
+  const dataDir = path.resolve(platformDataDir())
   mkdirSync(dataDir, { recursive: true, mode: 0o700 })
   const ledger = openLedger(path.join(dataDir, 'ledger.sqlite'))
   const checkpoints = openCheckpointStore(path.join(dataDir, 'checkpoints.sqlite'))
   mkdirSync(path.join(dataDir, 'recipes'), { recursive: true, mode: 0o700 })
   const tasks = openTaskStore(path.join(dataDir, 'tasks.sqlite'))
   const policy = {
-    roots: (process.env.OMNIS_ROOTS ?? '').split(path.delimiter).filter(Boolean),
+    roots: parseRoots(process.env.OMNIS_ROOTS),
     orgDomains: (process.env.OMNIS_ORG_DOMAINS ?? '').split(',').filter(Boolean),
     tier2Mode: process.env.OMNIS_TIER2_MODE === 'ask' ? 'ask' : 'notify',
   }
   const daemon = await startDaemon({
-    socketPath: process.env.OMNIS_SOCKET ?? defaultSocketPath(),
+    socketPath: process.env.OMNIS_SOCKET ?? ipcAddress('omnisd', undefined, runtimeDir()),
     dataDir,
     diagnostics: { appVersion: process.env.OMNIS_APP_VERSION ?? '0.0.0' },
     // Without the helper there is nowhere to store a key; the method is simply not served.
@@ -79,10 +80,16 @@ async function main(): Promise<void> {
         process.exit(0)
       })
   }
-  process.on('SIGUSR2', () => {
-    void daemon.killSwitch()
-  })
-  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.once(signal, shutdown)
+  // Windows has no SIGUSR2 or SIGHUP: the shell uses the authenticated `daemon.halt` call there.
+  if (process.platform !== 'win32') {
+    process.on('SIGUSR2', () => {
+      void daemon.killSwitch()
+    })
+  }
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) {
+    if (signal === 'SIGHUP' && process.platform === 'win32') continue
+    process.once(signal, shutdown)
+  }
 }
 
 main().catch((error: unknown) => {

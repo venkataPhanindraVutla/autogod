@@ -1,5 +1,6 @@
 export { callMethod, rpcCall, RpcError, subscribe, subscribeTasks } from './client.js'
-export { startOmnisd, defaultSocketPath } from './server.js'
+export type { ClientOptions } from './client.js'
+export { startOmnisd, defaultSocketPath, IPC_HALT_METHOD, IPC_HELLO_METHOD, tokensMatch } from './server.js'
 export type { IpcEvent, Omnisd, OmnisdOptions } from './server.js'
 export { RPC_APP_ERROR, RpcFailure } from './errors.js'
 export type { RpcErrorCode } from './errors.js'

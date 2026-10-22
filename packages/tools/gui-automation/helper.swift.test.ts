@@ -24,7 +24,9 @@ const fixture = {
   ],
 }
 
+// ADR-0010 §10: this suite compiles the Swift helper or drives the macOS-only dev shell, so it runs on macOS only.
 beforeAll(async () => {
+  if (process.platform !== 'darwin') return
   work = mkdtempSync(path.join(tmpdir(), 'omnis-gui-swift-'))
   writeFileSync(path.join(work, 'fixture.json'), JSON.stringify(fixture))
   binary = await buildRealHelper()
@@ -89,7 +91,7 @@ function ask(method: string, params: Record<string, string>, dryRun = false, env
   }
 }
 
-describe('T-230 GUI.swift fixture dispatch', () => {
+describe.skipIf(process.platform !== 'darwin')('T-230 GUI.swift fixture dispatch', () => {
   it('finds elements by role and title from the fixture', () => {
     const result = ask('gui.ax.find', { app: 'com.example.app', role: 'AXButton', title: 'sav' })
     expect(result.ok).toBe(true)
