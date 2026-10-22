@@ -61,7 +61,26 @@ describe('T-003 harness daemon IPC', () => {
 
   it('start fails when a daemon is already listening', async () => {
     const daemon = await boot()
-    await expect(startOmnisd({ socketPath: daemon.socketPath })).rejects.toThrow(/already listening/)
+    await expect(startOmnisd({ socketPath: daemon.socketPath })).rejects.toThrow(/another omnisd is already listening/)
+  })
+
+  it('start replaces a stale socket file that nothing listens on', async () => {
+    const stale = socketPath()
+    fs.writeFileSync(stale, '')
+    const daemon = await startOmnisd({ socketPath: stale })
+    running.push(daemon)
+    expect(await rpcCall(daemon.socketPath, 'ping')).toBeDefined()
+  })
+
+  it('stop leaves a socket that a newer daemon now owns', async () => {
+    const first = await startOmnisd({ socketPath: socketPath() })
+    // A newer daemon takes the path while the first is still running.
+    fs.rmSync(first.socketPath)
+    const second = await startOmnisd({ socketPath: first.socketPath })
+    running.push(second)
+    await first.stop()
+    expect(fs.existsSync(second.socketPath)).toBe(true)
+    expect(await rpcCall(second.socketPath, 'ping')).toBeDefined()
   })
 
   it('rejects an unknown method and a malformed line', async () => {

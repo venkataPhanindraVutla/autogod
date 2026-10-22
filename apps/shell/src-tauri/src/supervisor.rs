@@ -365,11 +365,21 @@ pub(crate) fn sleep_unless(stop: &AtomicBool, total: Duration) {
     }
 }
 
+/// The daemon follows the shell out: it polls this pid and shuts down gracefully when it is gone, so a shell
+/// that dies without stopping its supervisor (Ctrl+C on `tauri dev`) leaves no orphaned daemon.
+pub(crate) fn daemon_spec(base: &CommandSpec, parent_pid: u32) -> CommandSpec {
+    let mut spec = base.clone();
+    spec.env.retain(|(key, _)| key != "OMNIS_PARENT_PID");
+    spec.env
+        .push(("OMNIS_PARENT_PID".into(), parent_pid.to_string()));
+    spec
+}
+
 fn run(config: SupervisorConfig, shared: Arc<Shared>) {
     let mut failures: u32 = 0;
     while !shared.stop.load(Ordering::SeqCst) {
         let started = Instant::now();
-        match spawn_group_leader(&config.daemon) {
+        match spawn_group_leader(&daemon_spec(&config.daemon, std::process::id())) {
             Ok(mut daemon) => {
                 shared
                     .daemon_pid
@@ -481,6 +491,28 @@ mod tests {
             ipc_address: dir.join("omnisd.sock").display().to_string(),
             ipc_token: IpcToken::from_string("t".repeat(64)),
         }
+    }
+
+    #[test]
+    fn the_daemon_is_told_the_shell_pid() {
+        let base = CommandSpec {
+            program: PathBuf::from("omnisd"),
+            args: vec![],
+            cwd: None,
+            env: vec![
+                ("OMNIS_PARENT_PID".into(), "stale".into()),
+                ("OMNIS_SOCKET".into(), "/s".into()),
+            ],
+        };
+        let spec = daemon_spec(&base, 4242);
+        let pids: Vec<_> = spec
+            .env
+            .iter()
+            .filter(|(k, _)| k == "OMNIS_PARENT_PID")
+            .collect();
+        assert_eq!(pids.len(), 1);
+        assert_eq!(pids[0].1, "4242");
+        assert!(spec.env.iter().any(|(k, _)| k == "OMNIS_SOCKET"));
     }
 
     #[test]

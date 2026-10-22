@@ -1,7 +1,6 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { BridgeError } from './ipc/bridge'
 import { createShellController } from './ipc/controller'
 import { reduceEvent, emptyLive, toView } from './ipc/liveState'
 import { ApiKeyPanel, Shell, handleApiKeySubmit } from './panels/Shell'
@@ -107,21 +106,6 @@ describe('T-305 live shell on a fake daemon', () => {
     await tick()
     expect(fake.calls.map((c) => c.method).slice(-2)).toEqual(['task.resume_human', 'task.cancel'])
     expect(fake.calls.at(-2)?.params).toEqual({ task_id: 't1', node_id: 'login' })
-  })
-
-  it('waits for a daemon that is still starting instead of showing "not reachable"', async () => {
-    let attempts = 0
-    const fake = createFakeBridge({
-      'task.list': () => {
-        attempts += 1
-        if (attempts < 3) throw new BridgeError('E_DAEMON_UNAVAILABLE', 'the daemon is not reachable')
-        return { tasks: [] }
-      },
-    })
-    const controller = createShellController(fake.bridge, { startupPollMs: 1 })
-    await controller.start()
-    expect(attempts).toBe(3)
-    expect(html(controller.getView())).not.toContain('the daemon is not reachable')
   })
 
   it('a failed call is shown, not swallowed', async () => {

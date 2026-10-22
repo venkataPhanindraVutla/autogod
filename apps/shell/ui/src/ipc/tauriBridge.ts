@@ -28,14 +28,40 @@ function failure(error: unknown): BridgeError {
   return new BridgeError('E_BRIDGE', typeof error === 'string' ? error : 'the host did not answer')
 }
 
+const STARTUP_WAIT_MS = 30_000
+const STARTUP_POLL_MS = 500
+
+/**
+ * The daemon takes 10-20 s to listen (indexing runs first), and the host answers E_DAEMON_UNAVAILABLE
+ * until then. That code only comes from a failed connect, so the request never reached the daemon and
+ * asking again cannot run anything twice. No other code is retried.
+ */
+export async function retryWhileStarting<T>(
+  attempt: () => Promise<T>,
+  options: { waitMs?: number; pollMs?: number } = {},
+): Promise<T> {
+  const deadline = Date.now() + (options.waitMs ?? STARTUP_WAIT_MS)
+  for (;;) {
+    try {
+      return await attempt()
+    } catch (error) {
+      const starting = error instanceof BridgeError && error.code === 'E_DAEMON_UNAVAILABLE'
+      if (!starting || Date.now() >= deadline) throw error
+      await new Promise((resolve) => setTimeout(resolve, options.pollMs ?? STARTUP_POLL_MS))
+    }
+  }
+}
+
 export function createTauriBridge(): IpcBridge {
   return {
     async call(method, params) {
-      try {
-        return (await invoke('ipc_call', { method, params })) as never
-      } catch (error) {
-        throw failure(error)
-      }
+      return retryWhileStarting(async () => {
+        try {
+          return (await invoke('ipc_call', { method, params })) as never
+        } catch (error) {
+          throw failure(error)
+        }
+      })
     },
     onTaskEvent(handler) {
       return listen<unknown>(EVENT_CHANNEL, (message) => {
