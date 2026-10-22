@@ -1,20 +1,63 @@
 import net from 'node:net'
+import { parseTaskEvent, type TaskEvent } from './events.js'
+import { IPC_METHODS, type IpcMethodName, type IpcParams, type IpcResult } from './methods.js'
 import type { IpcEvent } from './server.js'
 
 interface RpcResponse {
   jsonrpc: '2.0'
   id: number | string | null
   result?: unknown
-  error?: { code: number; message: string }
+  error?: { code: number; message: string; data?: unknown }
+}
+
+/** A JSON-RPC error from the daemon. `data.code` carries the contract error code (E_DENIED, ...) when there is one. */
+export class RpcError extends Error {
+  readonly rpcCode: number
+  readonly data: unknown
+
+  constructor(error: { code: number; message: string; data?: unknown }) {
+    super(error.message)
+    this.name = 'RpcError'
+    this.rpcCode = error.code
+    this.data = error.data
+  }
+
+  get code(): string | undefined {
+    const data = this.data
+    if (typeof data === 'object' && data !== null && 'code' in data && typeof data.code === 'string') return data.code
+    return undefined
+  }
 }
 
 export async function rpcCall(socketPath: string, method: string, params?: unknown): Promise<unknown> {
   const id = 1
   const response = await roundTrip(socketPath, { jsonrpc: '2.0', id, method, params })
   if (response.error) {
-    throw new Error(response.error.message)
+    throw new RpcError(response.error)
   }
   return response.result
+}
+
+/** Typed task API call: params are checked before they leave, the result after it arrives. */
+export async function callMethod<M extends IpcMethodName>(
+  socketPath: string,
+  method: M,
+  params: IpcParams<M>,
+): Promise<IpcResult<M>> {
+  const spec = IPC_METHODS[method]
+  const sent = spec.params.parse(params)
+  return spec.result.parse(await rpcCall(socketPath, method, sent)) as IpcResult<M>
+}
+
+/** Subscribe and receive only well-formed task events. */
+export function subscribeTasks(
+  socketPath: string,
+  onEvent: (event: TaskEvent) => void,
+): Promise<{ close: () => void }> {
+  return subscribe(socketPath, (event) => {
+    const parsed = parseTaskEvent(event)
+    if (parsed) onEvent(parsed)
+  })
 }
 
 export function subscribe(

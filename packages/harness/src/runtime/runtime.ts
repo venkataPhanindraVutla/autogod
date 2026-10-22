@@ -1,0 +1,713 @@
+/**
+ * Task runtime (T-020). One request, whatever its source, goes through the
+ * same pipeline: router → (recipe hook) → single-step plan or manager handoff
+ * and specialist plans → whole-graph policy pass → executor with the taint
+ * gate → ledger → report. This file owns the task state machine; policy,
+ * taint and execution stay in their own modules and are never bypassed.
+ *
+ * Persona is not a parameter of anything here. Approvals come only through
+ * `confirm`, which is the one place the voice rules (no tier 3, exact
+ * read-back, echoed taint ids) are enforced.
+ */
+import { ToolResultSchema, type Capability, type Rung, type Tier, type ToolResult } from '@omnis/capability-spec'
+import { createId, createLogger, redact, type Logger } from '@omnis/shared'
+import { BudgetExceededError, GatewayError, type ModelGateway } from '../gateway/index.js'
+import { createManager, createSpecialist, SPECIALIST_IDS, AgentError, type Manager, type Specialist, type SpecialistId } from '../agents/index.js'
+import { ExecutorError, parseGraph, runGraph, type Approval, type CheckpointStore, type PendingConfirmation, type RunResult, type StoredNode, type TaskGraph, type ToolCall, type ToolInvoker } from '../executor/index.js'
+import { RpcFailure, TaskEventSchema, TERMINAL_TASK_STATES, CAPS, type TaskAck, type TaskConfirmParams, type TaskEvent, type TaskState, type TaskStatusResult, type TaskSubmitParams, type TaskSummary, type PendingConfirmationView } from '../ipc/index.js'
+import type { Ledger } from '../ledger/index.js'
+import { PlannerError, RouterError, planGraph } from '../planner/index.js'
+import { evaluateGraph, PolicyContextSchema, PolicyError, type GraphPass, type NodeDecision, type PolicyContext } from '../policy/index.js'
+import { RetrieverError, type ToolRetriever } from '../retriever/index.js'
+import { denied, unknownTask, wrongState } from './errors.js'
+import { buildReadback, joinReadbacks } from './readback.js'
+import type { TaskRecord, TaskStore } from './store.js'
+import { cap, excerpt, summarizeResult } from './summary.js'
+
+const MAX_CLARIFICATIONS = 3
+
+export interface RecipeRequest {
+  text: string
+  source: TaskSubmitParams['source']
+  context: Record<string, string | number | boolean>
+}
+
+/**
+ * T-303 plugs in here. Return a task graph to skip the planner (it still goes
+ * through the policy pass and the executor like any other graph), or null.
+ */
+export interface RecipeHook {
+  beforePlan(request: RecipeRequest): Promise<unknown | null> | unknown | null
+}
+
+export const noRecipes: RecipeHook = { beforePlan: () => null }
+
+export interface TaskRuntimeOptions {
+  gateway: ModelGateway
+  /** Should already hide capabilities of down tool servers (`withAvailability`). */
+  retriever: ToolRetriever
+  /** Should already refuse calls to down servers (`createLauncherInvoker`). */
+  invoker: ToolInvoker
+  ledger: Ledger
+  checkpoints: CheckpointStore
+  tasks: TaskStore
+  emit?: (event: TaskEvent) => void
+  /** Roots, org domains and the tier-2 mode. Read at each pass so a settings change applies to the next task. */
+  policy?: () => unknown
+  /** Defaults to a no-op. */
+  recipes?: RecipeHook
+  /** Defaults: a manager over the six specialists built from `gateway` and `retriever`. */
+  agents?: { manager: Manager; specialists: readonly Specialist[] }
+  now?: () => Date
+  log?: Logger
+  backoffMs?: number
+  /** How long `cancel` waits for a running node to stop before it finalizes anyway. */
+  cancelGraceMs?: number
+}
+
+export interface TaskRuntime {
+  submit(params: TaskSubmitParams): { task_id: string }
+  answer(params: { task_id: string; text: string }): TaskAck
+  confirm(params: TaskConfirmParams & { task_id: string }): TaskAck
+  reject(params: { task_id: string }): Promise<TaskAck>
+  resumeHuman(params: { task_id: string; node_id: string }): TaskAck
+  cancel(params: { task_id: string }): Promise<TaskAck>
+  status(params: { task_id: string }): TaskStatusResult
+  list(params: { limit: number }): { tasks: TaskSummary[] }
+  /** Picks unfinished tasks up after a restart. Waiting tasks stay waiting. */
+  recover(): void
+  /** Abort every unfinished task (the watchdog's kill switch reaching the daemon). */
+  killSwitch(): Promise<number>
+  /** Resolves when no task is planning or running. For tests and orderly shutdown. */
+  idle(): Promise<void>
+  /** Stops running work without recording an abort, so the next start resumes it. */
+  stop(): Promise<void>
+}
+
+interface Live {
+  abort: AbortController
+  reason: 'cancelled' | 'kill_switch' | null
+  work: Promise<void> | null
+}
+
+interface NodeView {
+  decision: NodeDecision
+  tier: Tier
+  confirmation: 'auto' | 'notify' | 'confirm'
+}
+
+const KNOWN_ERRORS = [PlannerError, RouterError, AgentError, GatewayError, BudgetExceededError, RetrieverError, ExecutorError, PolicyError]
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+function capTargets(targets: readonly string[]): string[] {
+  return targets.slice(0, CAPS.targets).map((target) => excerpt(target, CAPS.target))
+}
+
+function isTerminal(state: TaskState): boolean {
+  return TERMINAL_TASK_STATES.includes(state)
+}
+
+export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
+  const { gateway, retriever, invoker, ledger, checkpoints, tasks } = options
+  const log = options.log ?? createLogger()
+  const now = options.now ?? (() => new Date())
+  const recipes = options.recipes ?? noRecipes
+  const cancelGraceMs = options.cancelGraceMs ?? 2000
+  const lives = new Map<string, Live>()
+  const contexts = new Map<string, RecipeRequest['context']>()
+  let stopping = false
+
+  const specialists: Specialist[] = options.agents
+    ? [...options.agents.specialists]
+    : SPECIALIST_IDS.map((id) => createSpecialist({ id, retriever, gateway, log }))
+  const specialistById = new Map<SpecialistId, Specialist>(specialists.map((item) => [item.id, item]))
+  const manager = options.agents?.manager ?? createManager({ gateway, specialists, log })
+
+  // --- events ---------------------------------------------------------------
+
+  function emit<T extends TaskEvent['type']>(type: T, payload: Omit<Extract<TaskEvent, { type: T }>['payload'], 'at' | 'task_id'>, taskId: string): void {
+    const frame = { type, payload: { ...payload, task_id: taskId, at: now().toISOString() } }
+    // Redact, then validate: the strict, capped schema is the last gate before a subscriber sees anything.
+    const parsed = TaskEventSchema.safeParse(redact(frame))
+    if (!parsed.success) {
+      log.error('runtime.event.invalid', { type, taskId })
+      return
+    }
+    try {
+      options.emit?.(parsed.data)
+    } catch {
+      log.error('runtime.event.subscriber_failed', { type, taskId })
+    }
+  }
+
+  // --- helpers --------------------------------------------------------------
+
+  function mustGet(taskId: string): TaskRecord {
+    const found = tasks.get(taskId)
+    if (!found) throw unknownTask()
+    return found
+  }
+
+  function patch(taskId: string, changes: Parameters<TaskStore['update']>[1]): TaskRecord {
+    return tasks.update(taskId, changes, now().toISOString())
+  }
+
+  function policyFor(rec: TaskRecord): PolicyContext {
+    const base = PolicyContextSchema.parse(options.policy?.() ?? {})
+    // A schedule or an event has no user at the keyboard: tier 2 asks instead of notifying.
+    return rec.source === 'schedule' || rec.source === 'event' ? { ...base, tier2Mode: 'ask' } : base
+  }
+
+  function viewsOf(graph: TaskGraph, pass: GraphPass, context: PolicyContext): Map<string, NodeView> {
+    const out = new Map<string, NodeView>()
+    for (const decision of pass.decisions) {
+      const node = graph.nodes.find((item) => item.id === decision.nodeId)
+      // Same rule as the executor: a planner hint may raise the tier, never lower it.
+      const tier: Tier = node?.risk_tier !== undefined && node.risk_tier > decision.tier ? node.risk_tier : decision.tier
+      const confirmation = tier >= 3 ? 'confirm' : tier === 2 ? (context.tier2Mode === 'ask' ? 'confirm' : 'notify') : 'auto'
+      out.set(decision.nodeId, { decision, tier, confirmation })
+    }
+    return out
+  }
+
+  function passFor(graph: TaskGraph, context: PolicyContext): GraphPass {
+    return evaluateGraph(graph.nodes.map((node) => ({ id: node.id, capability: node.capability, args: node.args })), context)
+  }
+
+  function intentOf(rec: TaskRecord): string {
+    if (rec.clarifications.length === 0) return rec.text
+    const extra = rec.clarifications.map((item) => `Clarification (${item.question}): ${item.answer}`)
+    return [rec.text, ...extra].join('\n')
+  }
+
+  function begin(taskId: string, step: (live: Live) => Promise<void>): void {
+    const live: Live = { abort: new AbortController(), reason: null, work: null }
+    lives.set(taskId, live)
+    live.work = (async () => {
+      try {
+        await step(live)
+      } catch (error) {
+        if (live.abort.signal.aborted || stopping) return
+        failTask(taskId, error)
+      } finally {
+        if (lives.get(taskId) === live) live.work = null
+      }
+    })()
+  }
+
+  function failTask(taskId: string, error: unknown): void {
+    const rec = tasks.get(taskId)
+    if (!rec || isTerminal(rec.state)) return
+    const known = KNOWN_ERRORS.some((type) => error instanceof type)
+    // Known components throw fixed sentences. Anything else may carry content, so it is not repeated.
+    const reason = known && error instanceof Error ? excerpt(error.message, CAPS.detail) : 'the task failed unexpectedly'
+    const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : null
+    patch(taskId, { state: 'failed', reason, pending: [] })
+    log.error('runtime.task.failed', { taskId, code })
+    emit('task.failed', { reason, error_code: code, node_id: null }, taskId)
+  }
+
+  function ack(taskId: string): TaskAck {
+    return { task_id: taskId, state: mustGet(taskId).state }
+  }
+
+  // --- planning ---------------------------------------------------------------
+
+  function mergeGraphs(parts: ReadonlyArray<{ id: SpecialistId; graph: TaskGraph }>): TaskGraph {
+    const [only] = parts
+    if (parts.length === 1 && only) return only.graph
+    const nodes: TaskGraph['nodes'] = []
+    let previousSinks: string[] = []
+    for (const part of parts) {
+      const prefix = (id: string): string => `${part.id}.${id}`
+      const referenced = new Set(part.graph.nodes.flatMap((node) => node.depends_on))
+      for (const node of part.graph.nodes) {
+        // Handoffs run in the order the manager chose; this part starts after the previous one finishes.
+        const roots = node.depends_on.length === 0 ? previousSinks : []
+        nodes.push({ ...node, id: prefix(node.id), depends_on: [...node.depends_on.map(prefix), ...roots] })
+      }
+      previousSinks = part.graph.nodes.filter((node) => !referenced.has(node.id)).map((node) => prefix(node.id))
+    }
+    return parseGraph({ nodes })
+  }
+
+  async function planDirect(intent: string, signal: AbortSignal): Promise<TaskGraph> {
+    const turn = await retriever.retrieve(intent, { signal })
+    const capabilities: Capability[] = []
+    const descriptions: Record<string, string> = {}
+    for (const tool of turn.tools) {
+      if (tool.kind !== 'capability') continue
+      capabilities.push(tool.capability)
+      descriptions[tool.id] = tool.description
+    }
+    return planGraph({ intent, capabilities, descriptions, signal }, gateway)
+  }
+
+  async function planTask(taskId: string, live: Live): Promise<void> {
+    const rec = mustGet(taskId)
+    const signal = live.abort.signal
+    const intent = intentOf(rec)
+    let graph: TaskGraph | null = null
+    let path: 'recipe' | 'direct' | 'specialists' = 'direct'
+
+    const recipe = await recipes.beforePlan({ text: rec.text, source: rec.source, context: contexts.get(taskId) ?? {} })
+    if (recipe !== null && recipe !== undefined) {
+      graph = parseGraph(recipe)
+      path = 'recipe'
+    } else {
+      const routed = await manager.route({ intent }, signal)
+      if (signal.aborted) return
+      const route = routed.route
+      if (route.disposition === 'ambiguous') {
+        if (rec.clarifications.length >= MAX_CLARIFICATIONS) {
+          patch(taskId, { state: 'refused', reason: 'the request is still ambiguous after repeated questions' })
+          emit('task.refused', { reason: 'the request is still ambiguous after repeated questions' }, taskId)
+          return
+        }
+        const question = excerpt(route.question, CAPS.question)
+        patch(taskId, { state: 'needs_input', question })
+        emit('task.needs_input', { question }, taskId)
+        return
+      }
+      if (route.disposition === 'unsafe') {
+        patch(taskId, { state: 'refused', reason: 'the request was classified as unsafe' })
+        emit('task.refused', { reason: 'the request was classified as unsafe' }, taskId)
+        return
+      }
+      if (route.disposition === 'single_step') {
+        graph = await planDirect(intent, signal)
+      } else {
+        const parts: Array<{ id: SpecialistId; graph: TaskGraph }> = []
+        for (const handoff of routed.trace.handoffs) {
+          const specialist = specialistById.get(handoff.to)
+          if (!specialist) throw new AgentError('E_UNSUPPORTED', 'specialist is not registered')
+          const planned = await specialist.plan(intent, { signal, context: policyFor(rec) })
+          parts.push({ id: handoff.to, graph: planned.graph })
+        }
+        graph = mergeGraphs(parts)
+        path = 'specialists'
+      }
+    }
+    if (signal.aborted) return
+    // Whole graph, before any node runs. A graph the policy cannot read fails the task here.
+    const context = policyFor(rec)
+    const pass = passFor(graph, context)
+    const views = viewsOf(graph, pass, context)
+    patch(taskId, { graph, planPath: path, state: 'running', question: null })
+    emit(
+      'task.plan',
+      {
+        path,
+        nodes: graph.nodes.map((node) => {
+          const view = views.get(node.id)
+          if (!view) throw new PolicyError('policy pass dropped a node')
+          return {
+            node_id: node.id,
+            capability_id: node.capability.id,
+            tier: view.tier,
+            base_tier: view.decision.baseTier,
+            depends_on: node.depends_on,
+            escalations: view.decision.escalations.map(String),
+            targets: capTargets(view.decision.targets),
+            confirmation: view.confirmation,
+            voice_can_approve: view.tier < 3 && view.confirmation === 'confirm',
+            readback: buildReadback({ capabilityId: node.capability.id, args: node.args }),
+          }
+        }),
+        notifications: pass.notifications.map((item) => ({ node_id: item.nodeId, tier: item.tier, targets: capTargets(item.targets) })),
+        confirmations: pass.confirmations.map((item) => item.nodeId),
+      },
+      taskId,
+    )
+    await execute(taskId, live)
+  }
+
+  // --- execution --------------------------------------------------------------
+
+  function approverFor(tier: Tier, method: Approval['method'] | undefined): 'user' | 'auto' | 'voice' {
+    if (tier >= 3) {
+      // The ledger schema would accept `voice` here; the runtime does not.
+      if (method !== 'click' && method !== 'key') throw new RpcFailure('E_DENIED', 'tier 3 approval requires a click or a key press')
+      return 'user'
+    }
+    if (method === 'voice') return 'voice'
+    if (method === 'click' || method === 'key') return 'user'
+    return 'auto'
+  }
+
+  interface Action {
+    args: Record<string, unknown>
+    result: ToolResult | null
+    rung: Rung
+  }
+
+  async function execute(taskId: string, live: Live): Promise<void> {
+    const rec = mustGet(taskId)
+    const graph = rec.graph
+    if (!graph) throw new ExecutorError('task has no plan')
+    const context = policyFor(rec)
+    const views = viewsOf(graph, passFor(graph, context), context)
+    const methods = new Map(rec.approvals.map((item) => [item.nodeId, item.method]))
+    const started = new Set<string>()
+    const actions = new Map<string, Action>()
+    if (rec.state !== 'running') patch(taskId, { state: 'running', pending: [] })
+
+    const observedInvoker: ToolInvoker = {
+      async invoke(call: ToolCall) {
+        const node = graph.nodes.find((item) => item.id === call.nodeId)
+        if (!call.dryRun && !started.has(call.nodeId) && node) {
+          started.add(call.nodeId)
+          emit('task.node_started', { node_id: node.id, capability_id: node.capability.id, tier: views.get(node.id)?.tier ?? node.capability.tier }, taskId)
+        }
+        const raw = await invoker.invoke(call)
+        if (!call.dryRun) {
+          const parsed = ToolResultSchema.safeParse(raw)
+          actions.set(call.nodeId, { args: call.args, result: parsed.success ? parsed.data : null, rung: call.rung })
+        }
+        return raw
+      },
+    }
+
+    // The executor checkpoints a node exactly when it is settled, so that is where the ledger row
+    // and the node_finished event are written: a crash after the checkpoint cannot lose either.
+    const observedStore: CheckpointStore = {
+      load: (id) => checkpoints.load(id),
+      putNode(id, node: StoredNode) {
+        checkpoints.putNode(id, node)
+        if (node.status === 'waiting_human') return
+        settle(graph, node, actions.get(node.nodeId), methods.get(node.nodeId), taskId)
+      },
+      setStatus: (id, status) => checkpoints.setStatus(id, status),
+      loadTaint: (id) => checkpoints.loadTaint(id),
+      putTaint: (id, snapshot) => checkpoints.putTaint(id, snapshot),
+      loadWaits: (id) => checkpoints.loadWaits(id),
+      putWait: (id, wait) => checkpoints.putWait(id, wait),
+      clearWait: (id, nodeId) => checkpoints.clearWait(id, nodeId),
+      close: () => {},
+    }
+
+    const result = await runGraph({
+      taskId,
+      graph,
+      store: observedStore,
+      invoke: observedInvoker,
+      policy: context,
+      approvals: rec.approvals,
+      signal: live.abort.signal,
+      humanSignals: rec.resumed.map((nodeId) => ({ nodeId, action: 'resume' as const })),
+      backoffMs: options.backoffMs ?? 0,
+      log,
+    })
+    if (stopping) return
+    settleRun(taskId, graph, views, result, live)
+  }
+
+  function settle(graph: TaskGraph, node: StoredNode, action: Action | undefined, method: Approval['method'] | undefined, taskId: string): void {
+    const planned = graph.nodes.find((item) => item.id === node.nodeId)
+    if (!planned) return
+    const rung: Rung | undefined = node.rung ?? action?.rung ?? planned.capability.rungs[0]
+    if (!rung) return
+    const approver = approverFor(node.tier, method)
+    ledger.append({
+      timestamp: now().toISOString(),
+      node: node.nodeId,
+      tool: planned.capability.id,
+      args: action?.args ?? planned.args,
+      result: action?.result ?? { failed: node.errorCode },
+      rung,
+      tier: node.tier,
+      approver,
+    })
+    emit(
+      'task.node_finished',
+      {
+        node_id: node.nodeId,
+        capability_id: planned.capability.id,
+        status: node.status === 'succeeded' ? 'succeeded' : 'failed',
+        tier: node.tier,
+        rung,
+        undo_handle: node.undoHandle === null ? null : cap(node.undoHandle, 500),
+        summary: action?.result ? summarizeResult(action.result) : null,
+      },
+      taskId,
+    )
+  }
+
+  function pendingViews(graph: TaskGraph, views: Map<string, NodeView>, holds: readonly PendingConfirmation[]): PendingConfirmationView[] {
+    return holds.map((hold) => {
+      const node = graph.nodes.find((item) => item.id === hold.nodeId)
+      const decision = views.get(hold.nodeId)?.decision
+      return {
+        node_id: hold.nodeId,
+        capability_id: node?.capability.id ?? '',
+        tier: hold.tier,
+        targets: capTargets(hold.targets.length > 0 ? hold.targets : (decision?.targets ?? [])),
+        readback: node ? buildReadback({ capabilityId: node.capability.id, args: node.args }) : '',
+        voice_can_approve: hold.voiceCanApprove && hold.tier < 3,
+        taint_sources: (hold.sources ?? []).map((source) => ({ id: source.id, source: source.source, label: excerpt(source.label, CAPS.label) })),
+      }
+    })
+  }
+
+  function settleRun(taskId: string, graph: TaskGraph, views: Map<string, NodeView>, result: RunResult, live: Live): void {
+    const cur = tasks.get(taskId)
+    if (!cur || isTerminal(cur.state)) return
+    const waitingIds = new Set((result.waiting ?? []).map((item) => item.nodeId))
+    const resumed = cur.resumed.filter((id) => waitingIds.has(id))
+    const nodes = result.outcomes.map((outcome) => ({ node_id: outcome.nodeId, status: outcome.status, undo_handle: outcome.undoHandle === null ? null : cap(outcome.undoHandle, 500) }))
+
+    if (result.status === 'succeeded') {
+      patch(taskId, { state: 'succeeded', pending: [], resumed: [], reason: null })
+      emit('task.finished', { nodes }, taskId)
+    } else if (result.status === 'failed') {
+      const failed = result.outcomes.find((outcome) => outcome.status === 'failed')
+      const reason = 'a node failed and the plan could not continue'
+      patch(taskId, { state: 'failed', pending: [], resumed: [], reason })
+      emit('task.failed', { reason, error_code: failed?.errorCode ?? null, node_id: failed?.nodeId ?? null }, taskId)
+    } else if (result.status === 'aborted') {
+      finalizeAborted(taskId, live.reason ?? 'cancelled')
+    } else if (result.status === 'needs_confirmation') {
+      const pending = pendingViews(graph, views, result.confirmations)
+      patch(taskId, { state: 'needs_confirmation', pending, resumed })
+      for (const hold of result.confirmations) recordHold(graph, hold)
+      for (const item of pending) {
+        emit('task.needs_confirmation', { ...item, preview: { targets: item.targets, escalations: (views.get(item.node_id)?.decision.escalations ?? []).map(String) } }, taskId)
+      }
+    } else {
+      patch(taskId, { state: 'waiting_human', pending: [], resumed })
+      for (const wait of result.waiting ?? []) {
+        emit('task.needs_human', { node_id: wait.nodeId, reason: wait.reason, detail: excerpt(wait.detail, CAPS.detail) }, taskId)
+      }
+    }
+  }
+
+  /** A hold for tainted input ran nothing; the ledger still records it, with the source and label and never the text. */
+  function recordHold(graph: TaskGraph, hold: PendingConfirmation): void {
+    if (!hold.sources || hold.sources.length === 0) return
+    const node = graph.nodes.find((item) => item.id === hold.nodeId)
+    const rung = node?.capability.rungs[0]
+    if (!node || !rung) return
+    ledger.append({
+      timestamp: now().toISOString(),
+      node: node.id,
+      tool: node.capability.id,
+      args: { ...node.args, held: { reason: 'tainted_argument', sources: hold.sources.map((item) => ({ source: item.source, label: item.label })) } },
+      result: { held: 'needs_confirmation' },
+      rung,
+      tier: hold.tier,
+      approver: 'auto',
+    })
+  }
+
+  function finalizeAborted(taskId: string, reason: 'cancelled' | 'rejected' | 'kill_switch'): void {
+    const rec = tasks.get(taskId)
+    if (!rec || isTerminal(rec.state)) return
+    if (rec.graph) {
+      const saved = checkpoints.load(taskId)
+      if (saved.status !== 'succeeded' && saved.status !== 'failed') checkpoints.setStatus(taskId, 'aborted')
+      for (const wait of checkpoints.loadWaits(taskId)) checkpoints.clearWait(taskId, wait.nodeId)
+    }
+    patch(taskId, { state: 'aborted', pending: [], resumed: [], reason })
+    emit('task.aborted', { reason }, taskId)
+  }
+
+  async function abortTask(taskId: string, reason: 'cancelled' | 'rejected' | 'kill_switch'): Promise<void> {
+    const rec = tasks.get(taskId)
+    if (!rec || isTerminal(rec.state)) return
+    const live = lives.get(taskId)
+    if (live) {
+      if (reason !== 'rejected') live.reason = reason
+      live.abort.abort()
+      if (live.work) await Promise.race([live.work, sleep(cancelGraceMs)])
+    }
+    // Idle tasks (waiting for the user) have no work to stop; a stuck node is finalized after the grace period.
+    finalizeAborted(taskId, reason)
+  }
+
+  // --- confirmation -------------------------------------------------------------
+
+  function refuseVoice(rec: TaskRecord, item: PendingConfirmationView, why: string): never {
+    log.error('runtime.confirm.voice_denied', { taskId: rec.taskId, nodeId: item.node_id, tier: item.tier, why })
+    const node = rec.graph?.nodes.find((candidate) => candidate.id === item.node_id)
+    const rung = node?.capability.rungs[0]
+    if (node && rung) {
+      // The attempt is part of the audit trail: what was asked, by which channel, and that it was refused.
+      ledger.append({
+        timestamp: now().toISOString(),
+        node: node.id,
+        tool: node.capability.id,
+        args: node.args,
+        result: { denied: why },
+        rung,
+        tier: item.tier as Tier,
+        approver: 'voice',
+      })
+    }
+    throw denied(why === 'tier3' ? 'voice cannot approve a tier 3 action' : 'the read-back does not match what was asked')
+  }
+
+  function confirm(params: TaskConfirmParams): TaskAck {
+    const rec = mustGet(params.task_id)
+    if (rec.state !== 'needs_confirmation') throw wrongState()
+    const byId = new Map(rec.pending.map((item) => [item.node_id, item]))
+    const chosen: PendingConfirmationView[] = []
+    for (const id of params.node_ids) {
+      const item = byId.get(id)
+      if (!item) throw new RpcFailure('E_UNSUPPORTED', 'a node is not awaiting confirmation')
+      chosen.push(item)
+    }
+    if (params.method === 'voice') {
+      for (const item of chosen) {
+        if (item.tier >= 3 || !item.voice_can_approve) refuseVoice(rec, item, 'tier3')
+      }
+    }
+    const echoed = new Set(params.taint_ids ?? [])
+    for (const item of chosen) {
+      if (item.taint_sources.some((source) => !echoed.has(source.id))) {
+        throw denied('the approval must echo every taint id from the confirmation')
+      }
+    }
+    if (params.method === 'voice') {
+      const expected = joinReadbacks(chosen.map((item) => ({ nodeId: item.node_id, readback: item.readback })))
+      const first = chosen[0]
+      if (params.readback !== expected && first) refuseVoice(rec, first, 'readback')
+    }
+
+    const approvals = new Map(rec.approvals.map((item) => [item.nodeId, item]))
+    for (const item of chosen) {
+      const taintIds = [...new Set([...(approvals.get(item.node_id)?.taintIds ?? []), ...item.taint_sources.map((source) => source.id)])]
+      approvals.set(item.node_id, { nodeId: item.node_id, method: params.method, ...(taintIds.length > 0 ? { taintIds } : {}) })
+    }
+    const approved = new Set(params.node_ids)
+    const remaining = rec.pending.filter((item) => !approved.has(item.node_id))
+    if (remaining.length > 0) {
+      // The executor reports every open confirmation at once, so run only when all are covered.
+      patch(rec.taskId, { approvals: [...approvals.values()], pending: remaining })
+      return ack(rec.taskId)
+    }
+    patch(rec.taskId, { approvals: [...approvals.values()], pending: [], state: 'running' })
+    begin(rec.taskId, (live) => execute(rec.taskId, live))
+    return ack(rec.taskId)
+  }
+
+  // --- public surface -----------------------------------------------------------
+
+  return {
+    submit(params) {
+      const taskId = createId('task')
+      const created = tasks.create({ taskId, source: params.source, text: params.text, now: now().toISOString() })
+      if (params.context) contexts.set(taskId, { ...params.context })
+      emit('task.created', { source: created.source, text_excerpt: excerpt(params.text) }, taskId)
+      begin(taskId, (live) => planTask(taskId, live))
+      return { task_id: taskId }
+    },
+
+    answer(params) {
+      const rec = mustGet(params.task_id)
+      if (rec.state !== 'needs_input' || rec.question === null) throw wrongState()
+      patch(rec.taskId, {
+        state: 'planning',
+        question: null,
+        clarifications: [...rec.clarifications, { question: rec.question, answer: params.text }],
+      })
+      begin(rec.taskId, (live) => planTask(rec.taskId, live))
+      return ack(rec.taskId)
+    },
+
+    confirm,
+
+    async reject(params) {
+      const rec = mustGet(params.task_id)
+      if (rec.state !== 'needs_confirmation') throw wrongState()
+      await abortTask(rec.taskId, 'rejected')
+      return ack(rec.taskId)
+    },
+
+    resumeHuman(params) {
+      const rec = mustGet(params.task_id)
+      if (rec.state !== 'waiting_human') throw wrongState()
+      if (!checkpoints.loadWaits(rec.taskId).some((wait) => wait.nodeId === params.node_id)) throw wrongState()
+      patch(rec.taskId, { state: 'running', resumed: [...new Set([...rec.resumed, params.node_id])] })
+      begin(rec.taskId, (live) => execute(rec.taskId, live))
+      return ack(rec.taskId)
+    },
+
+    async cancel(params) {
+      mustGet(params.task_id)
+      await abortTask(params.task_id, 'cancelled')
+      return ack(params.task_id)
+    },
+
+    status(params) {
+      const rec = mustGet(params.task_id)
+      const saved = rec.graph ? checkpoints.load(rec.taskId).nodes : []
+      const byNode = new Map(saved.map((node) => [node.nodeId, node]))
+      const context = policyFor(rec)
+      const views = rec.graph ? viewsOf(rec.graph, passFor(rec.graph, context), context) : new Map<string, NodeView>()
+      return {
+        ...summaryOf(rec),
+        question: rec.question,
+        reason: rec.reason,
+        confirmations: rec.pending,
+        waiting: rec.state === 'waiting_human' ? checkpoints.loadWaits(rec.taskId).map((wait) => ({ node_id: wait.nodeId, reason: wait.reason, detail: excerpt(wait.detail, CAPS.detail) })) : [],
+        nodes: (rec.graph?.nodes ?? []).slice(0, CAPS.nodes).map((node) => {
+          const row = byNode.get(node.id)
+          return {
+            node_id: node.id,
+            capability_id: node.capability.id,
+            status: row?.status ?? 'not_run',
+            tier: row?.tier ?? views.get(node.id)?.tier ?? node.capability.tier,
+            undo_handle: row?.undoHandle === null || row?.undoHandle === undefined ? null : cap(row.undoHandle, 500),
+          }
+        }),
+      }
+    },
+
+    list(params) {
+      return { tasks: tasks.list(params.limit).map(summaryOf) }
+    },
+
+    recover() {
+      for (const rec of tasks.unfinished()) {
+        if (lives.get(rec.taskId)?.work) continue
+        if (rec.state === 'planning') begin(rec.taskId, (live) => planTask(rec.taskId, live))
+        else if (rec.state === 'running' && rec.graph) begin(rec.taskId, (live) => execute(rec.taskId, live))
+        else if (rec.state === 'running') begin(rec.taskId, (live) => planTask(rec.taskId, live))
+      }
+    },
+
+    async killSwitch() {
+      const open = tasks.unfinished()
+      await Promise.all(open.map((rec) => abortTask(rec.taskId, 'kill_switch')))
+      return open.length
+    },
+
+    async idle() {
+      for (;;) {
+        const running = [...lives.values()].flatMap((live) => (live.work ? [live.work] : []))
+        if (running.length === 0) return
+        await Promise.all(running)
+      }
+    },
+
+    async stop() {
+      stopping = true
+      for (const live of lives.values()) live.abort.abort()
+      await Promise.race([Promise.all([...lives.values()].flatMap((live) => (live.work ? [live.work] : []))), sleep(cancelGraceMs)])
+    },
+  }
+}
+
+function summaryOf(rec: TaskRecord): TaskSummary {
+  return {
+    task_id: rec.taskId,
+    state: rec.state,
+    source: rec.source,
+    text_excerpt: excerpt(rec.text),
+    created_at: rec.createdAt,
+    updated_at: rec.updatedAt,
+  }
+}
