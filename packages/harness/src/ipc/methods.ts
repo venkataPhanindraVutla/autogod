@@ -18,6 +18,7 @@ import type { TaskState } from './task-base.js'
 
 export { TASK_STATES, TaskIdSchema, TaskStateSchema }
 export type { TaskState }
+import { SETTINGS_METHODS } from './settings.js'
 import { TRIGGER_METHODS } from './triggers.js'
 
 export const TASK_SOURCES = ['text', 'voice', 'schedule', 'event'] as const
@@ -182,6 +183,7 @@ export const IPC_METHODS = {
   'task.list': { params: TaskListParamsSchema, result: TaskListResultSchema },
   'voice.session': { params: VoiceSessionParamsSchema, result: VoiceSessionResultSchema },
   'voice.tool_call': { params: VoiceToolCallParamsSchema, result: VoiceToolCallResultSchema },
+  ...SETTINGS_METHODS,
   ...TRIGGER_METHODS,
 } as const
 

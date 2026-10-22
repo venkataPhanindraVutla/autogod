@@ -334,6 +334,17 @@ function registerResult(node: TaskNode, result: ToolResult, args: OnceArgs): voi
   if (stored) args.store.putTaint(args.taskId, stored)
 }
 
+/** Sources of untrusted text in a tier >= 2 node's arguments, or null. */
+function taintSourcesOf(node: TaskNode, tier: Tier, args: OnceArgs): ConfirmationSource[] | null {
+  if (tier < 2) return null
+  const decision = args.taint.assess({
+    node: { id: node.id, capability: node.capability, args: node.args },
+    context: args.context,
+  })
+  if (!decision.tainted) return null
+  return decision.sources.map((item) => ({ id: item.id, source: sourceName(item.source), label: item.label }))
+}
+
 /**
  * The taint gate. Runs before every tool call, including a dry-run read, so
  * nothing executes on a tainted tier >= 2 argument until the approval names
@@ -346,15 +357,11 @@ function taintHold(
   approvedIds: Set<string> | undefined,
   args: OnceArgs,
 ): ConfirmationSource[] | null {
-  if (tier < 2) return null
-  const decision = args.taint.assess({
-    node: { id: node.id, capability: node.capability, args: node.args },
-    context: args.context,
-  })
-  if (!decision.tainted) return null
-  const named = decision.sources.every((item) => approvedIds?.has(item.id) === true)
+  const sources = taintSourcesOf(node, tier, args)
+  if (!sources) return null
+  const named = sources.every((item) => approvedIds?.has(item.id) === true)
   if (named && approvalCovers(tier, method)) return null
-  return decision.sources.map((item) => ({ id: item.id, source: sourceName(item.source), label: item.label }))
+  return sources
 }
 
 function approvalsOf(input: readonly unknown[] | undefined): Map<string, ApprovalMethod> {
@@ -563,11 +570,15 @@ async function runOnce(args: OnceArgs): Promise<OnceStep> {
       throw new ExecutorError('tier 3 approval requires a click or a key press')
     }
     if (method === undefined) {
+      // One prompt: a tainted argument is named on the same confirmation, so the approval can echo
+      // the sources and release both checks. Taint seen only later still holds in runNode.
+      const sources = taintSourcesOf(plan.node, plan.tier, args)
       confirmations.push({
         nodeId: plan.node.id,
         tier: plan.tier,
         targets: plan.targets,
         voiceCanApprove: plan.tier < 3,
+        ...(sources ? { sources } : {}),
       })
     }
   }
@@ -833,7 +844,8 @@ async function runNode(
     const confirmation = confirmationFor(tier, tier2Mode)
     const method = approvals.get(node.id)
     if (confirmation === 'confirm' && !approvalCovers(tier, method)) {
-      return { kind: 'needs_confirmation', tier }
+      const sources = taintSourcesOf(node, tier, args)
+      return { kind: 'needs_confirmation', tier, ...(sources ? { sources } : {}) }
     }
     const held = taintHold(node, tier, method, approvalTaint.get(node.id), args)
     if (held) return { kind: 'needs_confirmation', tier, sources: held }

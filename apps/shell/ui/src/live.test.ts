@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { createShellController } from './ipc/controller'
 import { reduceEvent, emptyLive, toView } from './ipc/liveState'
-import { Shell } from './panels/Shell'
+import { Shell, handleApiKeySubmit } from './panels/Shell'
 import { created, finished, needsConfirmation, needsHuman, nodeFinished, nodeStarted, plan } from './testing/events'
 import { createFakeBridge } from './testing/fakeBridge'
 
@@ -76,6 +76,21 @@ describe('T-305 live shell on a fake daemon', () => {
     controller.actions.submit('Downloads')
     await tick()
     expect(fake.calls.at(-1)).toEqual({ method: 'task.answer', params: { task_id: 't1', text: 'Downloads' } })
+  })
+
+  it('T-023a: the API key field calls settings.set_api_key with method click and is not rendered without the action', async () => {
+    const fake = createFakeBridge({ 'task.list': () => ({ tasks: [] }), 'settings.set_api_key': () => ({ stored: true }) })
+    const controller = createShellController(fake.bridge)
+    await controller.start()
+    const page = renderToStaticMarkup(createElement(Shell, { view: controller.getView(), theme: 'light', actions: controller.actions }))
+    expect(page).toContain('data-panel="api-key"')
+    expect(page).toContain('type="password"')
+    expect(html(controller.getView())).not.toContain('data-panel="api-key"')
+    expect(handleApiKeySubmit('   ', controller.actions)).toBe(false)
+    expect(handleApiKeySubmit(' sk-test ', controller.actions)).toBe(true)
+    await tick()
+    expect(fake.calls.at(-1)).toEqual({ method: 'settings.set_api_key', params: { key: 'sk-test', method: 'click' } })
+    expect(controller.getView().notice).toBeNull()
   })
 
   it('takeover actions call task.resume_human and task.cancel', async () => {

@@ -15,6 +15,7 @@ pub const ALLOWED_METHODS: &[&str] = &[
     "task.list",
     "voice.session",
     "voice.tool_call",
+    "settings.set_api_key",
     "trigger.create",
     "trigger.enable",
     "trigger.disable",

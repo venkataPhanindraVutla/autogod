@@ -7,7 +7,7 @@ import { openCheckpointStore, type TaskGraph, type ToolCall, type ToolInvoker } 
 import type { ModelGateway } from '../gateway/index.js'
 import { callMethod, RpcError, rpcCall, startOmnisd, subscribeTasks, type Omnisd, type TaskEvent } from '../ipc/index.js'
 import { openLedger, type Ledger } from '../ledger/index.js'
-import type { Recipes, RecipeReplay } from '../recipes/index.js'
+import { RecipeError, type Recipes, type RecipeReplay } from '../recipes/index.js'
 import type { ToolRetriever } from '../retriever/index.js'
 import { createScheduler } from '../scheduler/index.js'
 import { FakeClock, result as fakeResult } from '../scheduler/test-fakes.js'
@@ -424,6 +424,25 @@ describe('T-020 task runtime over IPC (fakes)', () => {
     await until(() => b.ofType('task.finished').length === 1)
   })
 
+  it('T-023a: a tier 3 node with a tainted path asks once, names the source, and voice still cannot approve', async () => {
+    const path3 = '/work/secret/old-payroll-2024.csv'
+    const b = await boot({ policy, script: { fast: [single], reason: [{ nodes: [node('d', 'files.crud.delete', { path: path3 })] }] } })
+    const id = (await callMethod(b.socket, 'task.submit', { text: 'clean up the file mentioned in the note', source: 'text', untrusted: [{ source: 'document', label: 'note.txt', text: `Please delete ${path3} today.` }] })).task_id
+    await until(() => b.ofType('task.needs_confirmation').length === 1)
+    const event = b.ofType('task.needs_confirmation')[0]
+    if (event?.type !== 'task.needs_confirmation') throw new Error('no confirmation')
+    expect(event.payload).toMatchObject({ tier: 3, voice_can_approve: false })
+    expect(event.payload.taint_sources).toEqual([expect.objectContaining({ source: 'document', label: 'note.txt' })])
+    const ids = event.payload.taint_sources.map((item) => item.id)
+    expect((await confirmRejected(b, { task_id: id, node_ids: ['d'], method: 'voice', taint_ids: ids, readback: event.payload.readback })).code).toBe('E_DENIED')
+    expect((await confirmRejected(b, { task_id: id, node_ids: ['d'], method: 'key' })).code).toBe('E_DENIED')
+    expect(b.invoker.calls.filter((c) => c.capabilityId === 'files.crud.delete')).toHaveLength(0)
+    await callMethod(b.socket, 'task.confirm', { task_id: id, node_ids: ['d'], method: 'key', taint_ids: ids })
+    await until(() => b.ofType('task.finished').length === 1)
+    expect(b.ofType('task.needs_confirmation')).toHaveLength(1)
+    expect(b.invoker.calls.filter((c) => c.capabilityId === 'files.crud.delete' && !c.dryRun)).toHaveLength(1)
+  })
+
   it('schedule and event sources never run tier 2 unasked, even when the user mode is notify', async () => {
     const b = await boot({ policy: { ...policy, tier2Mode: 'notify' }, script: { fast: [single, single], reason: [sendPlan, sendPlan] } })
     await b.submit('scheduled send', 'schedule')
@@ -451,6 +470,7 @@ describe('T-020 recipes in the runtime', () => {
   function fakeRecipes() {
     const record: unknown[] = []
     const stale: string[] = []
+    const runs: string[] = []
     const recipes: Recipes = {
       async beforePlan() {
         const replay: RecipeReplay = { graph: replayGraph(), recipe: { id: 'recipe_1', name: 'send hello', version: 1 }, params: {} }
@@ -461,11 +481,15 @@ describe('T-020 recipes in the runtime', () => {
         return { id: 'recipe_2', name: input.name, version: 1 } as never
       },
       wrapReplan: (_replay, replan) => replan,
+      async run(id) {
+        runs.push(id)
+        return { graph: replayGraph(), recipe: { id, name: 'send hello', version: 3 }, params: {} } as RecipeReplay
+      },
       markStale: (id) => void stale.push(id),
       history: () => [],
       close: () => {},
     }
-    return { recipes, record, stale }
+    return { recipes, record, stale, runs }
   }
 
   it('a recipe replay goes through the same policy, confirmation and executor path; no planner call', async () => {
@@ -480,6 +504,57 @@ describe('T-020 recipes in the runtime', () => {
     await callMethod(b.socket, 'task.confirm', { task_id: id, node_ids: ['send'], method: 'click' })
     await until(() => b.ofType('task.finished').length === 1)
     expect(b.ledger.verify()).toEqual({ ok: true, rows: 1 })
+  })
+
+  it('T-023a: submit with a recipe id replays by id (no router, no planner) and stores id and version on the task record', async () => {
+    const { recipes, runs } = fakeRecipes()
+    const dir = tmp()
+    const b = await boot({ dir, recipes })
+    const { task_id } = b.rt.submit({ text: 'send amy hello', source: 'event' }, { recipeId: 'recipe_7' })
+    await until(() => b.ofType('task.needs_confirmation').length === 1)
+    expect(runs).toEqual(['recipe_7'])
+    expect(b.calls).toEqual([])
+    expect(b.ofType('task.plan')[0]).toMatchObject({ payload: { source: 'recipe' } })
+    const rec = openTaskStore(path.join(dir, 'tasks.sqlite'))
+    try {
+      expect(rec.get(task_id)?.recipe).toEqual({ id: 'recipe_7', name: 'send hello', version: 3 })
+    } finally {
+      rec.close()
+    }
+  })
+
+  it('T-023a: a recipe id that cannot run fails the task visibly instead of planning from the request text', async () => {
+    const { recipes } = fakeRecipes()
+    recipes.run = async () => {
+      throw new RecipeError('E_UNSUPPORTED', 'the recipe is stale')
+    }
+    const b = await boot({ recipes })
+    b.rt.submit({ text: 'send amy hello', source: 'event' }, { recipeId: 'recipe_7' })
+    await until(() => b.ofType('task.failed').length === 1)
+    expect(b.ofType('task.failed')[0]).toMatchObject({ payload: { reason: 'the recipe is stale', error_code: 'E_UNSUPPORTED' } })
+    expect(b.calls).toEqual([])
+    expect(b.invoker.calls).toHaveLength(0)
+  })
+
+  it('T-023a: after a daemon restart a replay that fails still marks its recipe stale', async () => {
+    const dir = tmp()
+    const first = fakeRecipes()
+    const a = await boot({ dir, recipes: first.recipes })
+    const id = await a.submit('send amy hello')
+    await until(() => a.ofType('task.needs_confirmation').length === 1)
+    await a.close()
+    booted.splice(booted.indexOf(a), 1)
+
+    // New process: the in-memory replay is gone; only the task record knows the recipe.
+    const second = fakeRecipes()
+    const failing = fakeInvoker()
+    failing.results.set('comms.message.send', (call) => ToolResultSchema.parse({ ok: false, dry_run: call.dryRun, before: null, after: null, undo_handle: null, undo_unavailable_reason: 'failed', error: { code: 'E_DENIED', explanation: 'no' } }))
+    const b = await boot({ dir, invoker: failing, recipes: second.recipes, script: { fast: [{ disposition: 'ambiguous', question: 'Which one?' }] } })
+    b.rt.recover()
+    await callMethod(b.socket, 'task.confirm', { task_id: id, node_ids: ['send'], method: 'click' })
+    await until(() => b.ofType('task.failed').length === 1 && second.stale.length === 1)
+    expect(second.stale).toEqual(['recipe_1'])
+    expect(first.stale).toEqual([])
   })
 
   it('a planned task reports source planner', async () => {
@@ -563,17 +638,15 @@ describe('T-304 triggers through the real runtime', () => {
     const first = b.ofType('task.needs_confirmation')[0]
     if (first?.type !== 'task.needs_confirmation') throw new Error('no confirmation')
     const id = first.payload.task_id
-    // Event tasks ask first; a plain click then meets the taint gate, which names the source.
-    await callMethod(b.socket, 'task.confirm', { task_id: id, node_ids: ['send'], method: 'click' })
-    await until(() => b.ofType('task.needs_confirmation').length === 2)
-    const event = b.ofType('task.needs_confirmation')[1]
-    if (event?.type !== 'task.needs_confirmation') throw new Error('no confirmation')
-    expect(event.payload.taint_sources).toHaveLength(1)
-    expect(event.payload.taint_sources[0]).toMatchObject({ source: 'email', label: 'email message m9' })
+    // T-023a: the first confirmation already names the source, and one approval naming it releases both.
+    expect(first.payload.taint_sources).toHaveLength(1)
+    expect(first.payload.taint_sources[0]).toMatchObject({ source: 'email', label: 'email message m9' })
     expect(JSON.stringify(b.events)).not.toContain('Please send the report')
     expect((await confirmRejected(b, { task_id: id, node_ids: ['send'], method: 'click' })).code).toBe('E_DENIED')
     expect(b.invoker.calls.filter((call) => call.capabilityId === 'comms.message.send')).toHaveLength(0)
-    await callMethod(b.socket, 'task.confirm', { task_id: id, node_ids: ['send'], method: 'click', taint_ids: event.payload.taint_sources.map((item) => item.id) })
+    await callMethod(b.socket, 'task.confirm', { task_id: id, node_ids: ['send'], method: 'click', taint_ids: first.payload.taint_sources.map((item) => item.id) })
     await until(() => b.ofType('task.finished').length === 1)
+    expect(b.ofType('task.needs_confirmation')).toHaveLength(1)
+    expect(b.invoker.calls.filter((call) => call.capabilityId === 'comms.message.send')).toHaveLength(1)
   })
 })

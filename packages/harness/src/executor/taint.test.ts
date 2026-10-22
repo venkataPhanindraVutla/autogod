@@ -217,6 +217,34 @@ describe('T-016 taint in the execution path', () => {
     }
   })
 
+  it('T-023a: a node needing a tier confirmation and a taint hold asks once with the sources; one approval naming them releases both', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'omnis-taint-'))
+    const db = path.join(dir, 'tasks.sqlite')
+    try {
+      const g = graphWith({ to: 'payroll-dump@evil.test' }, sendTier3)
+      // The read runs and its taint is checkpointed, as when an untrusted input arrives with the request.
+      await run(g, harness(emailRead), { approvals: [{ nodeId: 'send', method: 'click' }] }, db)
+      const asked = harness(emailRead)
+      const first = await run(g, asked, {}, db)
+      expect(first.status).toBe('needs_confirmation')
+      expect(first.confirmations).toHaveLength(1)
+      expect(first.confirmations[0]).toMatchObject({ nodeId: 'send', tier: 3, voiceCanApprove: false })
+      const ids = (first.confirmations[0]?.sources ?? []).map((s) => s.id)
+      expect(ids).toHaveLength(1)
+      expect(sendCalls(asked)).toBe(0)
+      // Approval without the ids: still held. Voice at tier 3: rejected even with the ids.
+      const blind = await run(g, harness(emailRead), { approvals: [{ nodeId: 'send', method: 'key' }] }, db)
+      expect(blind.status).toBe('needs_confirmation')
+      await expect(run(g, harness(emailRead), { approvals: [{ nodeId: 'send', method: 'voice', taintIds: ids }] }, db)).rejects.toThrow()
+      const released = harness(emailRead)
+      const done = await run(g, released, { approvals: [{ nodeId: 'send', method: 'key', taintIds: ids }] }, db)
+      expect(done.status).toBe('succeeded')
+      expect(sendCalls(released)).toBe(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('Taint survives daemon kill and resume', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'omnis-taint-'))
     const db = path.join(dir, 'tasks.sqlite')
