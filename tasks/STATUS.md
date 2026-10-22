@@ -64,12 +64,13 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-232 | [Phase-2 evals and injection set](phase-2-web-comms-docs/T-232-phase-2-evals-and-injection-set.md) | Phase 2 — Web, comms, docs, GUI fallback | T-015 | Done |
 | T-020 | [Task runtime and IPC task API](phase-3-voice-recipes/T-020-task-runtime-and-ipc-api.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-007, T-008, T-016, T-017, T-202, T-231 | Done |
 | T-022 | [Publish trigger](phase-3-voice-recipes/T-022-publish-trigger.md) | Phase 3 — Voice, personas, media, recipes | ADR-0008, T-200, T-306 | Done |
+| T-023 | [Phase 3 cleanup](phase-3-voice-recipes/T-023-phase-3-cleanup.md) | Phase 3 — Voice, personas, media, recipes | B12 | Ready |
 | T-300 | [Media tools](phase-3-voice-recipes/T-300-media-tools.md) | Phase 3 — Voice, personas, media, recipes | T-100 | Done |
 | T-301 | [Voice front-of-house](phase-3-voice-recipes/T-301-voice-front-of-house.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-014 | Done |
 | T-302 | [Voice personas](phase-3-voice-recipes/T-302-voice-personas.md) | Phase 3 — Voice, personas, media, recipes | T-301 | Done |
 | T-303 | [Recipes](phase-3-voice-recipes/T-303-recipes.md) | Phase 3 — Voice, personas, media, recipes | T-007 | Done |
 | T-304 | [Event bus and proactive triggers](phase-3-voice-recipes/T-304-event-bus-and-proactive-triggers.md) | Phase 3 — Voice, personas, media, recipes | T-303 | Done |
-| T-305 | [Tauri shell host and live UI](phase-3-voice-recipes/T-305-shell-wired-to-real-ipc.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-014 | In progress (B12 wave B) |
+| T-305 | [Tauri shell host and live UI](phase-3-voice-recipes/T-305-shell-wired-to-real-ipc.md) | Phase 3 — Voice, personas, media, recipes | T-003, T-014 | Done |
 | T-306 | [Composite evals and voice rules](phase-3-voice-recipes/T-306-composite-evals-and-voice-rules.md) | Phase 3 — Voice, personas, media, recipes | T-015 | Done |
 | T-400 | [Windows helper scaffold and system capabilities](phase-4-windows-linux/T-400-windows-helper-scaffold-and-system-capabilities.md) | Phase 4 — Windows and Linux | T-002 | Blocked |
 | T-401 | [Windows files and dev parity](phase-4-windows-linux/T-401-windows-files-and-dev-parity.md) | Phase 4 — Windows and Linux | T-400 | Blocked |
@@ -87,3 +88,5 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 **Gate 1: PASSED** on 2026-10-21 — evidence in `reports/gate-1.md`.
 
 **Gate 2: PASSED** on 2026-10-22 — evidence in `reports/gate-2.md`.
+
+**Gate 3: automated criteria met** on 2026-10-22 — live voice sign-off pending (manual, needs the OpenAI key); evidence and steps in `reports/gate-3.md`.
