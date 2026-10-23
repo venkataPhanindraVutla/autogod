@@ -568,7 +568,14 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
       : undefined
     const plannerReplan: ReplanHook = async (request) => {
       if (request.completedNodeIds.length > 0) return null
-      const fresh = await routeAndPlan(mustGet(taskId), live.abort.signal, false)
+      let fresh: Planned
+      try {
+        fresh = await routeAndPlan(mustGet(taskId), live.abort.signal, false)
+      } catch (error) {
+        // Nothing to re-plan into: the replay's own failure stands, with its own reason.
+        if (error instanceof PlannerError && error.code === 'E_NO_STEPS') return null
+        throw error
+      }
       if (fresh.kind !== 'graph') return null
       passFor(fresh.graph, context)
       graph = fresh.graph

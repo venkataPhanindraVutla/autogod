@@ -590,6 +590,18 @@ describe('T-020 recipes in the runtime', () => {
     expect(first.stale).toEqual([])
   })
 
+  it('a failed replay whose re-plan finds no steps keeps its own failure (review 2026-10-23)', async () => {
+    const { recipes } = fakeRecipes()
+    const failing = fakeInvoker()
+    failing.results.set('comms.message.send', (call) => ToolResultSchema.parse({ ok: false, dry_run: call.dryRun, before: null, after: null, undo_handle: null, undo_unavailable_reason: 'failed', error: { code: 'E_DENIED', explanation: 'no' } }))
+    const b = await boot({ invoker: failing, recipes, script: { fast: [single], reason: [{ nodes: [] }] } })
+    const id = await b.submit('send amy hello')
+    await until(() => b.ofType('task.needs_confirmation').length === 1)
+    await callMethod(b.socket, 'task.confirm', { task_id: id, node_ids: ['send'], method: 'click' })
+    await until(() => b.ofType('task.failed').length === 1)
+    expect(b.ofType('task.failed')[0]).toMatchObject({ payload: { reason: 'a node failed and the plan could not continue', node_id: 'send' } })
+  })
+
   it('a planned task reports source planner', async () => {
     const b = await boot({ script: { fast: [single], reason: [sendPlan] } })
     await b.submit('send')
