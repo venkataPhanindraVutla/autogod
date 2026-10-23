@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ErrorCode, Logger, ToolContext, ToolDefinition, ToolResultBody } from './deps.js'
-import { defineTool } from './deps.js'
+import { defineTool, grantRootedArgs, withGrantRoots } from './deps.js'
 import { RefactorArgsSchema, jsonSchema, refactorCapability, type RefactorArgs } from './capabilities.js'
 import { loadJournal, markConsumed, newHandle, saveJournal, type Journal, type JournalFile } from './journal.js'
 import { recall, remember, requireLiveKey } from './idempotency.js'
@@ -280,7 +280,8 @@ export function createRefactor(engine: RenameEngine = createAstGrepEngine(), log
     dry_run: refactorCapability.dry_run,
     idempotency_key: refactorCapability.idempotency_key ?? 'dev.code.refactor',
     tier_escalation: refactorCapability.tier_escalation,
-    args: {
+    // T-025: the published schema has no roots; the run adds the harness grant's.
+    args: grantRootedArgs({
       parse(input: unknown): RefactorArgs {
         return RefactorArgsSchema.parse(input)
       },
@@ -300,9 +301,9 @@ export function createRefactor(engine: RenameEngine = createAstGrepEngine(), log
           ['root', 'roots', 'file', 'line', 'character', 'new_name', 'language'],
         )
       },
-    },
+    }),
     async run(args, ctx) {
-      return executeRefactor(args as RefactorArgs, ctx, engine, logger)
+      return executeRefactor(RefactorArgsSchema.parse(withGrantRoots(args, ctx.grant)), ctx, engine, logger)
     },
   })
 }

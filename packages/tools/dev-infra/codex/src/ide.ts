@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises'
 import type { Logger, ToolContext, ToolDefinition, ToolResultBody } from './deps.js'
-import { defineTool } from './deps.js'
+import { defineTool, grantRootedArgs, withGrantRoots } from './deps.js'
 import { IdeOpenArgsSchema, ideOpenCapability, jsonSchema, type IdeOpenArgs } from './capabilities.js'
 import { recall, remember, requireLiveKey } from './idempotency.js'
 import { note } from './log.js'
@@ -112,7 +112,8 @@ export function createIdeOpen(launcher: IdeLauncher = disconnectedIde(), logger?
     dry_run: ideOpenCapability.dry_run,
     idempotency_key: ideOpenCapability.idempotency_key ?? 'dev.ide.open',
     tier_escalation: ideOpenCapability.tier_escalation,
-    args: {
+    // T-025: the published schema has no roots; the run adds the harness grant's.
+    args: grantRootedArgs({
       parse(input: unknown): IdeOpenArgs {
         return IdeOpenArgsSchema.parse(input)
       },
@@ -127,9 +128,9 @@ export function createIdeOpen(launcher: IdeLauncher = disconnectedIde(), logger?
           ['editor', 'project', 'roots'],
         )
       },
-    },
+    }),
     async run(args, ctx) {
-      return executeIdeOpen(args as IdeOpenArgs, ctx, launcher, logger)
+      return executeIdeOpen(IdeOpenArgsSchema.parse(withGrantRoots(args, ctx.grant)), ctx, launcher, logger)
     },
   })
 }

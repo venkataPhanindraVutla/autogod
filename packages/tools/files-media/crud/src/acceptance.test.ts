@@ -1,3 +1,4 @@
+import { grantingRoots } from '@omnis/shared/testing/grant'
 import { chmod, mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -5,14 +6,19 @@ import { ToolResultSchema } from '@omnis/capability-spec'
 import type { ToolContext } from '@omnis/shared'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  filesCrud,
+  filesCrud as raw_filesCrud,
   filesCrudCapability,
-  filesPermissions,
+  filesPermissions as raw_filesPermissions,
   filesPermissionsCapability,
-  filesRenameBatch,
+  filesRenameBatch as raw_filesRenameBatch,
   filesRenameBatchCapability,
   tapLogs,
 } from './index.js'
+
+// T-025: these tests name roots beside the arguments; the helper turns them into the grant, as the executor does.
+const filesCrud = grantingRoots(raw_filesCrud)
+const filesPermissions = grantingRoots(raw_filesPermissions)
+const filesRenameBatch = grantingRoots(raw_filesRenameBatch)
 
 const clean: string[] = []
 

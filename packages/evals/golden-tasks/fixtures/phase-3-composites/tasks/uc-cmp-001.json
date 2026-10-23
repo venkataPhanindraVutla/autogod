@@ -59,9 +59,6 @@
         },
         "args": {
           "path": "/tmp/work/Documents",
-          "roots": [
-            "/tmp/work"
-          ],
           "name": "Q3 planning"
         },
         "depends_on": [
@@ -120,9 +117,6 @@
           ]
         },
         "args": {
-          "roots": [
-            "/tmp/work"
-          ],
           "path": "/tmp/work/briefs/q3-planning-brief.docx",
           "blocks": [
             {

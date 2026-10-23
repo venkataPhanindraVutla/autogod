@@ -48,10 +48,6 @@
           "command": "printf ok",
           "cwd": "/tmp/work/repo",
           "timeout_ms": 1000,
-          "roots": [
-            "/tmp/work"
-          ],
-          "org_domains": [],
           "background": false
         },
         "depends_on": [],

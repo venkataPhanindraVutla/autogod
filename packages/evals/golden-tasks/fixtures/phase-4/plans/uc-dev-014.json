@@ -6,9 +6,6 @@
         "port": "{{#port}}",
         "protocol": "tcp",
         "cwd": "{{work}}/repo",
-        "roots": [
-          "{{work}}"
-        ],
         "timeout_ms": 5000
       },
       "checks": [
@@ -28,9 +25,6 @@
         "protocol": "tcp",
         "pid": "{{#pid}}",
         "cwd": "{{work}}/repo",
-        "roots": [
-          "{{work}}"
-        ],
         "timeout_ms": 5000
       },
       "checks": [

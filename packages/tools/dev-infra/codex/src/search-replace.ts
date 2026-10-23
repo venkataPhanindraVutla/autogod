@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { Logger, ToolContext, ToolDefinition, ToolResultBody } from './deps.js'
-import { defineTool } from './deps.js'
+import { defineTool, grantRootedArgs, withGrantRoots } from './deps.js'
 import {
   SearchReplaceArgsSchema,
   jsonSchema,
@@ -271,7 +271,8 @@ export function createSearchReplace(runner: RgRunner = spawnRg(), logger?: Logge
     dry_run: searchReplaceCapability.dry_run,
     idempotency_key: searchReplaceCapability.idempotency_key ?? 'dev.search.replace',
     tier_escalation: searchReplaceCapability.tier_escalation,
-    args: {
+    // T-025: the published schema has no roots; the run adds the harness grant's.
+    args: grantRootedArgs({
       parse(input: unknown): SearchReplaceArgs {
         return SearchReplaceArgsSchema.parse(input)
       },
@@ -288,9 +289,9 @@ export function createSearchReplace(runner: RgRunner = spawnRg(), logger?: Logge
           ['root', 'roots'],
         )
       },
-    },
+    }),
     async run(args, ctx) {
-      return executeSearchReplace(args as SearchReplaceArgs, ctx, runner, logger)
+      return executeSearchReplace(SearchReplaceArgsSchema.parse(withGrantRoots(args, ctx.grant)), ctx, runner, logger)
     },
   })
 }

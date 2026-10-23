@@ -30,9 +30,6 @@
               "op": "rotate",
               "degrees": 90
             }
-          ],
-          "roots": [
-            "/tmp/work"
           ]
         },
         "depends_on": [],

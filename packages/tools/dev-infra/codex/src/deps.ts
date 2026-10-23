@@ -9,5 +9,5 @@ export {
   defineCapability,
 } from '../../../../capability-spec/src/index.js'
 export type { ErrorCode, Tier, ToolResult } from '../../../../capability-spec/src/index.js'
-export { createId, createLogger, defineTool, redact } from '../../../../shared/src/index.js'
+export { createId, createLogger, defineTool, grantRootedArgs, redact, withGrantRoots } from '../../../../shared/src/index.js'
 export type { Logger, ToolContext, ToolDefinition, ToolResultBody } from '../../../../shared/src/index.js'

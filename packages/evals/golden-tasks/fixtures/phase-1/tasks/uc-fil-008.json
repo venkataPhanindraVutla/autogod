@@ -26,10 +26,7 @@
         },
         "args": {
           "path": "/tmp/work/clip.mov",
-          "output": "/tmp/work/clip.mp4",
-          "roots": [
-            "/tmp/work"
-          ]
+          "output": "/tmp/work/clip.mp4"
         },
         "depends_on": [],
         "risk_tier": 1,

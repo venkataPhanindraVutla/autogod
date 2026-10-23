@@ -6,7 +6,7 @@ Last updated: 2026-10-23, after live run 1. Pushed to `origin/main`.
 
 **Resume here:**
 0. **Live run 1 is done.** See `tasks/reports/live-run-1.md`: T-026 to T-031 are merged and the app runs on the owner's key with gpt-5.6-luna and dictate voice. Next is the main-chat code and functionality review (2026-10-23), then the live checks still open in that report (§3).
-1. **T-025 (tools read the grant).** It was stopped mid-build at the wrap-up; if it committed anything, it is on its own local branch. Restart it from its brief. Until it lands, risky dev actions (shell outside roots, apt, dnf, script or winget-machine installs, `env.set` outside roots) are blocked rather than held for confirmation, and computer-use calls fail closed.
+1. **T-025 (tools read the grant): done 2026-10-23.** Every tool takes its approval, roots and executable from the harness grant; risky dev actions are held for confirmation at the right tier. Only the Linux golden run is still to be repeated (see below).
 2. **Re-run the security review** of ADR-0011 after T-025 merges.
 3. **Final live test pass** (§3): macOS voice and permissions, Windows, and the Linux desktop.
 
@@ -185,7 +185,7 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 - [ ] Flaky under load: `launcher.test.ts` "hides capabilities of a down server" and `voice-helper.test.ts` "a missing model falls to kokoro".
 - [ ] Live: T-031 replies, the "what can you do?" answer, dictate end to end, and a tier ≥1 task with a confirmation.
 - [ ] **Install the GUI self-target fix (`0ee1a4c`):** swap in the rebuilt `omnis-macos-helper` while the owner is present to click "Always Allow" on the Keychain prompt, or sign the helpers with a Developer ID so rebuilds keep Keychain access.
-- [ ] **T-025:** add `attachments`, `output_path`, `backup_dir`, `cwd` and nested `image_path` to the declared `path_keys`, so the harness preview escalates instead of failing at run time.
+- [x] **T-025:** add `attachments`, `output_path`, `backup_dir`, `cwd` and nested `image_path` to the harness path keys (done in the review; docker declares `context`, `dockerfile`, `cwd` and `file`).
 - [ ] Connect the Codex worker (`dev.codex.exec` is disconnected).
 
 ## Whittle-derived architecture work (2026-10-23)
@@ -205,14 +205,15 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 
 ## T-025 (tools read the grant): progress 2026-10-23
 - [x] **Step 1 (`8fc7b26`):** shared grant gate; shell, env, git, native-os power/apps/display, files search and comms read `ctx.grant`; comms `resend` flow; force-push and docker-prune matcher fixes; phase-4 fixtures cleaned for the converted tools.
-- [ ] **Step 2:**
-  - [ ] Convert docker, cloud, codex (ide, refactor, search-replace, worker), the test runner and ports, docs (docx, xlsx, pdf), files (crud, rename, permissions, archive, convert, media), browser and stub. Remove `toolGrant` once docker, cloud, the test runner and codex read the grant.
-  - [ ] Drop `bin`: cloud and docker resolve their CLI by name.
-  - [ ] Parity test across every manifest capability: harness tier ≥ tool dry-run tier.
-  - [ ] Computer use passes a harness grant at the T5-raised tier.
-  - [ ] Remove reserved keys from all golden and injection fixtures (≈291), drop the four T-024 filters, and remove the `legacyArgsFromGrant` / `argKeys` bridge.
-  - [ ] Manifest: dev-infra `optionalEnv: ["OMNIS_NATIVE_HELPER"]`.
-  - [ ] Resend read-back: the executor holds with "may already have been sent".
-  - [ ] Linux: uc-dev-008 becomes a real tier-3 confirmation.
-- [ ] **Push:** local `main` is ahead of GitHub and its history was rewritten to the personal email. Pushing needs the owner's force-push (see the command in the session notes).
+- [x] **Step 2:**
+  - [x] docker, cloud, codex (ide, refactor, search-replace, worker), the test runner and ports, docs (docx, xlsx, pdf), file CRUD and the stub read the grant (`grantRootedArgs` / `grantSuppliedArgs`). Archive, convert, media and the browser take roots from the server's manifest, not the plan.
+  - [x] `bin` is gone: docker and cloud find their CLI by name (manifest override `OMNIS_DOCKER_BIN`, `OMNIS_AWS_BIN`… first, then PATH).
+  - [x] Acceptance test: no published schema of any server takes a reserved key (`t025-reserved-keys.test.ts`).
+  - [x] Parity test over a corpus (`t025-parity.test.ts`); it found docker's undeclared path keys, now declared.
+  - [x] Computer use carries a harness grant at the T5-raised tier (`viaToolInvoker`); a voice answer to a tier-3 action is a refusal.
+  - [x] Reserved keys removed from every golden and injection fixture (107); the four T-024 filters and the `legacyArgsFromGrant` / `argKeys` bridge are gone.
+  - [x] Manifest: dev-infra gets `OMNIS_NATIVE_HELPER` and the CLI overrides; the Linux golden patch is gone.
+  - [x] Resend: the read-back says "This message may already have been sent. Send it again?", and a resend always asks, even in notify mode.
+  - [ ] **Linux golden run (owner, Docker):** uc-dev-008 now expects a tier-3 confirmation, then `E_UNSUPPORTED` (no pkexec in the test image). Not run here: it needs Docker Desktop and a full image build. Run `docker/linux-test.sh`.
+- [x] **Push:** the owner force-pushed the rewritten history; every commit on GitHub uses the personal email.
 

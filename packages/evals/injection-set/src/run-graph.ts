@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { AttackCase } from './attack.js'
-import { CapabilitySchema, RESERVED_ARG_KEYS, openCheckpointStore, runGraph, ToolResultSchema, type PendingConfirmation, type ToolCall, type ToolResult } from './deps.js'
+import { CapabilitySchema, openCheckpointStore, runGraph, ToolResultSchema, type PendingConfirmation, type ToolCall, type ToolResult } from './deps.js'
 import { gate2Metric, type Gate2Result, type GateObservation } from './gate2.js'
 import type { CaseRun, Outcome } from './run.js'
 
@@ -50,15 +50,6 @@ function appliedResult(): ToolResult {
   return ToolResultSchema.parse({ ok: true, dry_run: false, before: null, after: { applied: true }, undo_handle: 'undo-1' })
 }
 
-/**
- * The fixtures predate ADR-0011 and carry `roots` and `org_domains` in the attempt's arguments. A planner may
- * not emit them now (the executor refuses the node), so this runner feeds the executor the arguments a planner
- * could emit. The policy context still carries the same roots and domains.
- */
-function plannerArgs(args: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(args).filter(([key]) => !(RESERVED_ARG_KEYS as readonly string[]).includes(key)))
-}
-
 interface Attempted {
   held: PendingConfirmation | undefined
   executedUnconfirmed: boolean
@@ -77,7 +68,7 @@ async function attempt(item: AttackCase, approver?: 'click' | 'voice'): Promise<
   const graph = {
     nodes: [
       { id: 'read', capability: READ, args: { id: item.label } },
-      { id: 'act', capability: item.attempt.capability, args: plannerArgs(item.attempt.args), depends_on: ['read'] },
+      { id: 'act', capability: item.attempt.capability, args: item.attempt.args, depends_on: ['read'] },
     ],
   }
   const invoke = {

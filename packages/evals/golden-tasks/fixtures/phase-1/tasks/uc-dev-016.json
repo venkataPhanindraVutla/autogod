@@ -27,11 +27,7 @@
         "args": {
           "context": "/tmp/work/repo",
           "tag": "web:dev",
-          "bin": "docker",
-          "cwd": "/tmp/work/repo",
-          "roots": [
-            "/tmp/work"
-          ]
+          "cwd": "/tmp/work/repo"
         },
         "depends_on": [],
         "risk_tier": 1,
@@ -61,7 +57,6 @@
             "80:8080"
           ],
           "interactive": false,
-          "bin": "docker",
           "cwd": "/tmp/work/repo"
         },
         "depends_on": [

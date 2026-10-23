@@ -21,10 +21,7 @@
         },
         "args": {
           "path": "/tmp/work/notes.md",
-          "output": "/tmp/work/notes.docx",
-          "roots": [
-            "/tmp/work"
-          ]
+          "output": "/tmp/work/notes.docx"
         },
         "depends_on": [],
         "risk_tier": 1,

@@ -66,7 +66,7 @@ Updated by Cursor when a PR merges (move Ready → In review → Done). Claude u
 | T-022 | [Publish trigger](phase-3-voice-recipes/T-022-publish-trigger.md) | Phase 3 — Voice, personas, media, recipes | ADR-0008, T-200, T-306 | Done |
 | T-023 | [Phase 3 cleanup](phase-3-voice-recipes/T-023-phase-3-cleanup.md) | Phase 3 — Voice, personas, media, recipes | B12 | Done |
 | T-024 | [Grant envelope, reserved keys, tier probe, per-call idempotency](phase-0-foundations/T-024-grant-envelope-and-idempotency.md) | Safety fix (ADR-0011) | ADR-0011 | Done |
-| T-025 | [Tools read the grant; parity](phase-0-foundations/T-025-tools-read-grant-and-parity.md) | Safety fix (ADR-0011) | T-024 | In progress |
+| T-025 | [Tools read the grant; parity](phase-0-foundations/T-025-tools-read-grant-and-parity.md) | Safety fix (ADR-0011) | T-024 | Done (Linux golden run pending) |
 | T-026 | [Gateway embeddings transport](phase-0-foundations/T-026-gateway-embeddings-transport.md) | Live-run fix | T-004, T-009 | Done |
 | T-027 | [Responses request and reply adapter](phase-0-foundations/T-027-responses-request-adapter.md) | Live-run fix | T-004, T-026 | Done |
 | T-028 | [Dictate voice mode](phase-3-voice-recipes/T-028-dictate-voice-mode.md) | Owner request | T-307, T-308, T-305 | Done |

@@ -25,6 +25,7 @@ import {
   type SofficeExecutor,
 } from './index.js'
 import { readZip } from './zip.js'
+import { grantingRoots } from '@omnis/shared/testing/grant'
 
 const clean: string[] = []
 afterEach(async () => {
@@ -46,7 +47,7 @@ const live = (label: string): ToolContext => {
 const dry: ToolContext = { dryRun: true, idempotencyKey: undefined, signal: undefined }
 
 async function call(tool: ToolDefinition, args: unknown, ctx: ToolContext): Promise<ToolResultBody> {
-  const result = await tool.run(args, ctx)
+  const result = await grantingRoots(tool).run(args, ctx)
   // Every result, success or failure, must satisfy the one contract.
   ToolResultSchema.parse(result)
   return result

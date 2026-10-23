@@ -14,7 +14,7 @@ import {
   type ToolResult,
 } from '@omnis/capability-spec'
 import { describe, expect, it } from 'vitest'
-import { buildGrant, idempotencyKeyFor, legacyArgsFromGrant, openCheckpointStore, probeGraph, runGraph, type ToolCall, type ToolInvoker } from './index.js'
+import { buildGrant, idempotencyKeyFor, openCheckpointStore, probeGraph, runGraph, type ToolCall, type ToolInvoker } from './index.js'
 import { parseGraph } from './graph.js'
 
 const roots = ['/tmp/work']
@@ -56,7 +56,7 @@ function scratch<T>(use: (store: ReturnType<typeof openCheckpointStore>, dbPath:
   })
 }
 
-function recorder(answer: (call: ToolCall) => ToolResult = applied, argKeys?: ReadonlySet<string>): ToolInvoker & { calls: ToolCall[]; live: () => ToolCall[] } {
+function recorder(answer: (call: ToolCall) => ToolResult = applied): ToolInvoker & { calls: ToolCall[]; live: () => ToolCall[] } {
   const calls: ToolCall[] = []
   return {
     calls,
@@ -65,7 +65,6 @@ function recorder(answer: (call: ToolCall) => ToolResult = applied, argKeys?: Re
       calls.push(call)
       return answer(call)
     },
-    ...(argKeys ? { argKeys: () => argKeys } : {}),
   }
 }
 
@@ -175,55 +174,6 @@ describe('T-024 the grant is the node decision', () => {
   })
 })
 
-describe('T-024 the legacy bridge (legacyArgsFromGrant)', () => {
-  const accepted = new Set(['path', 'policy', 'roots', 'org_domains', 'confirmed', 'resend_confirmed', 'bin'])
-
-  it('writes policy, roots and org_domains from the grant, and confirmed only for a tier-3 click or key', () => {
-    const base = { triggers: ['path_outside_root'] as EscalationTrigger[], roots, orgDomains: ['example.com'], taskId: 't', nodeId: 'n' }
-    const tier2 = legacyArgsFromGrant({ path: 'a' }, buildGrant({ ...base, tier: 2, method: 'voice' }), accepted, 1)
-    expect(tier2).toEqual({ path: 'a', policy: { allowed_tier: 2, triggers: ['path_outside_root'] }, roots, org_domains: ['example.com'] })
-    for (const method of ['click', 'key'] as const) {
-      expect(legacyArgsFromGrant({ path: 'a' }, buildGrant({ ...base, tier: 3, method }), accepted, 1)).toMatchObject({ confirmed: true, policy: { allowed_tier: 3 } })
-    }
-    const auto = legacyArgsFromGrant({ path: 'a' }, buildGrant({ ...base, triggers: [], tier: 1, method: 'auto' }), accepted, 1)
-    expect(auto).not.toHaveProperty('confirmed')
-    // Nothing beyond the tool's own tier and no trigger approved: the tool's default ceiling is already that, and a
-    // tier-1 ceiling would refuse a tool that wraps the tier-2 shell.
-    expect(auto).not.toHaveProperty('policy')
-    const sameAsBase = legacyArgsFromGrant({ path: 'a' }, buildGrant({ ...base, triggers: [], tier: 2, method: 'notify' }), accepted, 2)
-    expect(sameAsBase).not.toHaveProperty('policy')
-  })
-
-  it('never writes resend_confirmed or bin, and writes only keys the tool declares', () => {
-    const grant = buildGrant({ tier: 3, triggers: [], method: 'click', roots, orgDomains: [], taskId: 't', nodeId: 'n' })
-    const out = legacyArgsFromGrant({ path: 'a' }, grant, accepted, 1)
-    expect(out).not.toHaveProperty('resend_confirmed')
-    expect(out).not.toHaveProperty('bin')
-    expect(legacyArgsFromGrant({ path: 'a' }, grant, new Set(['path']), 1)).toEqual({ path: 'a' })
-    expect(legacyArgsFromGrant({ path: 'a' }, grant, undefined, 1)).toEqual({ path: 'a' })
-  })
-
-  it('reaches the tool through the executor, replacing nothing the planner could have set (it cannot set any)', async () => {
-    await scratch(async (store) => {
-      const invoke = recorder(applied, accepted)
-      await runGraph({
-        taskId: 't',
-        graph: graphOf({ id: 'n', capability: capability('test.fixture.delete', 1, [{ trigger: 'path_outside_root', raise_to: 3 }]), args: { path: '/etc/hosts' } }),
-        store,
-        invoke,
-        policy: { roots, orgDomains: ['example.com'] },
-        approvals: [{ nodeId: 'n', method: 'click' }],
-      })
-      expect(invoke.live()[0]?.args).toEqual({
-        path: '/etc/hosts',
-        policy: { allowed_tier: 3, triggers: ['path_outside_root'] },
-        roots,
-        org_domains: ['example.com'],
-        confirmed: true,
-      })
-    })
-  })
-})
 
 describe('T-024 per-call idempotency keys', () => {
   const key = (input: Partial<Parameters<typeof idempotencyKeyFor>[0]> = {}): string =>

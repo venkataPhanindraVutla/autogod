@@ -1,3 +1,4 @@
+import { grantingRoots } from '@omnis/shared/testing/grant'
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -6,7 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 // The OS ignores the chmod, so the read-back sees the old mode.
 vi.mock('./fs-ops.js', async (importOriginal) => ({ ...(await importOriginal<typeof import('./fs-ops.js')>()), chmod: async () => undefined }))
 
-const { filesPermissions } = await import('./index.js')
+const mod_7228 = await import('./index.js')
+// T-025: these tests name roots beside the arguments; the helper turns them into the grant, as the executor does.
+const filesPermissions = grantingRoots(mod_7228.filesPermissions)
 
 const clean: string[] = []
 afterEach(async () => {

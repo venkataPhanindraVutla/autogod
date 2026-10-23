@@ -1,5 +1,5 @@
 import { readFile, lstat } from 'node:fs/promises'
-import { defineCapability, defineTool, z, createLogger, type Logger, type ToolContext, type ToolDefinition, type ToolResult } from './deps.js'
+import { defineCapability, defineTool, grantRootedArgs, withGrantRoots, z, createLogger, type Logger, type ToolContext, type ToolDefinition, type ToolResult } from './deps.js'
 import { storeCached, takeCached } from './cache.js'
 import { resolveCwd, resolveReport } from './confine.js'
 import { callShell, shellExecutor, shellOutput, type ShellExecutor } from './executor.js'
@@ -108,7 +108,8 @@ export async function runTests(
   execute: ShellExecutor,
   logger?: Logger,
 ): Promise<ToolResult> {
-  const args = TestRunArgsSchema.parse(input)
+  // T-025: the roots are the harness grant's; the call itself never names them.
+  const args = TestRunArgsSchema.parse(withGrantRoots(input, ctx.grant))
   const log = logger ?? createLogger()
   const cached = takeCached(cache, ctx.dryRun, ctx.idempotencyKey, args)
   if (cached.kind === 'hit') return cached.result
@@ -209,7 +210,7 @@ export function createTestRun(execute: ShellExecutor = shellExecutor, logger?: L
     dry_run: testRunCapability.dry_run,
     idempotency_key: testRunCapability.idempotency_key ?? 'dev.test.run',
     tier_escalation: testRunCapability.tier_escalation,
-    args: toolArgs,
+    args: grantRootedArgs(toolArgs),
     async run(args, ctx) {
       return runTests(args, ctx, execute, logger)
     },

@@ -13,10 +13,12 @@ import {
   DockerStopArgsSchema,
 } from './schema.js'
 
-const PATH_OUTSIDE: readonly TierEscalation[] = [{ trigger: 'path_outside_root', raise_to: 3 }]
+/** The arguments these tools check against the roots, declared so the plan preview raises what the tool raises (ADR-0011). */
+const PATH_KEYS = ['context', 'dockerfile', 'cwd', 'file']
+const PATH_OUTSIDE: readonly TierEscalation[] = [{ trigger: 'path_outside_root', raise_to: 3, when: { path_keys: PATH_KEYS } }]
 const PRUNE_OR_PATH: readonly TierEscalation[] = [
   { trigger: 'docker_prune', raise_to: 3 },
-  { trigger: 'path_outside_root', raise_to: 3 },
+  { trigger: 'path_outside_root', raise_to: 3, when: { path_keys: PATH_KEYS } },
 ]
 const PRUNE: readonly TierEscalation[] = [{ trigger: 'docker_prune', raise_to: 3 }]
 

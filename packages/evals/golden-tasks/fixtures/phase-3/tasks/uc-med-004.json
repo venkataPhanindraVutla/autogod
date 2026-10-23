@@ -32,9 +32,6 @@
               "op": "filter",
               "filter": "grayscale"
             }
-          ],
-          "roots": [
-            "/tmp/work"
           ]
         },
         "depends_on": [],

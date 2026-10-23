@@ -1,3 +1,4 @@
+import { rootsAsGrant } from '../../../../shared/src/testing/grant.js'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import net from 'node:net'
@@ -6,7 +7,15 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createId } from '../../../../shared/src/index.js'
 import { LINUX_LIVE } from '../../shell/src/testing/helper-binary.js'
-import { createPortHost, killPort, lookupPort } from './index.js'
+import {
+  createPortHost,
+  killPort as raw_killPort,
+  lookupPort as raw_lookupPort,
+} from './index.js'
+
+// T-025: these tests name roots beside the arguments; the helper turns them into the grant, as the executor does.
+const killPort = rootsAsGrant(raw_killPort)
+const lookupPort = rootsAsGrant(raw_lookupPort)
 
 /**
  * T-411 live suite: dev.port.lookup and dev.port.kill against a real listener, read through the

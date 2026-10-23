@@ -26,10 +26,7 @@
         },
         "args": {
           "action": "create",
-          "path": "/tmp/work/notes.txt",
-          "roots": [
-            "/tmp/work"
-          ]
+          "path": "/tmp/work/notes.txt"
         },
         "depends_on": [],
         "risk_tier": 1,

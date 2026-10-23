@@ -79,3 +79,13 @@ export function gateByGrant(
   const shortfall = grantShortfall(grant, computed)
   return shortfall ? deniedForGrant(shortfall, false, before) : null
 }
+
+/**
+ * The grant as an approval ceiling for a tool that compares its own computed tier to `{ allowed_tier, triggers }`
+ * (docker, cloud). Only a click or a key press covers tier 3, so voice and the modes stop at tier 2. No grant, no approval.
+ */
+export function grantApproval(grant: Grant | undefined): { allowed_tier: Tier; triggers: TriggerId[] } | undefined {
+  if (!grant) return undefined
+  const clicked = grant.method === 'click' || grant.method === 'key'
+  return { allowed_tier: grant.tier >= 3 && !clicked ? 2 : grant.tier, triggers: [...grant.triggers] }
+}

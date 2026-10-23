@@ -3,9 +3,6 @@
   "nodes": {
     "rename": {
       "args": {
-        "roots": [
-          "{{work}}"
-        ],
         "path": "{{work}}/shots",
         "rule": {
           "prefix": "2026-"

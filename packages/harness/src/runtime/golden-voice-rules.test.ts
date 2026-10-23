@@ -6,7 +6,7 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { CapabilitySchema, RESERVED_ARG_KEYS, ToolResultSchema, type Capability, type ToolResult } from '@omnis/capability-spec'
+import { CapabilitySchema, ToolResultSchema, type Capability, type ToolResult } from '@omnis/capability-spec'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { openCheckpointStore, type ToolCall, type ToolInvoker } from '../executor/index.js'
 import type { ModelGateway } from '../gateway/index.js'
@@ -27,14 +27,6 @@ interface GoldenNode {
   args: Record<string, unknown>
 }
 
-/**
- * The fixtures predate ADR-0011 and some carry `roots`, `org_domains` or `policy` in a node's arguments. A planner
- * may not emit those keys any more (the plan is invalid), so the nodes are planned as a planner could emit them.
- */
-function plannerArgs(args: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(args).filter(([key]) => !(RESERVED_ARG_KEYS as readonly string[]).includes(key)))
-}
-
 function goldenNodes(): GoldenNode[] {
   const out: GoldenNode[] = []
   for (const phase of PHASES) {
@@ -45,7 +37,7 @@ function goldenNodes(): GoldenNode[] {
         graph: { nodes: Array<{ id: string; capability: unknown; args: Record<string, unknown> }> }
       }
       for (const node of task.graph.nodes) {
-        out.push({ task: task.id, id: node.id, capability: CapabilitySchema.parse(node.capability), args: plannerArgs(node.args) })
+        out.push({ task: task.id, id: node.id, capability: CapabilitySchema.parse(node.capability), args: node.args })
       }
     }
   }

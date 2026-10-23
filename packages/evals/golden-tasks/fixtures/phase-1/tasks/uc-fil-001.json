@@ -26,9 +26,6 @@
         },
         "args": {
           "path": "/tmp/work/Documents",
-          "roots": [
-            "/tmp/work"
-          ],
           "name": "report.pdf"
         },
         "depends_on": [],

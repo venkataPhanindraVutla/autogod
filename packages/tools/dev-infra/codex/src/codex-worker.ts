@@ -1,7 +1,7 @@
 import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { ErrorCode, Logger, ToolContext, ToolDefinition, ToolResultBody } from './deps.js'
-import { defineTool } from './deps.js'
+import { defineTool, grantRootedArgs, withGrantRoots } from './deps.js'
 import { CodexExecArgsSchema, codexExecCapability, jsonSchema, type CodexExecArgs } from './capabilities.js'
 import { loadJournal, markConsumed, newHandle, saveJournal, type Journal, type JournalFile } from './journal.js'
 import { recall, remember, requireLiveKey } from './idempotency.js'
@@ -244,7 +244,8 @@ export function createCodexExec(worker: CodexWorker = disconnectedCodex(), logge
     dry_run: codexExecCapability.dry_run,
     idempotency_key: codexExecCapability.idempotency_key ?? 'dev.codex.exec',
     tier_escalation: codexExecCapability.tier_escalation,
-    args: {
+    // T-025: the published schema has no roots; the run adds the harness grant's.
+    args: grantRootedArgs({
       parse(input: unknown): CodexExecArgs {
         return CodexExecArgsSchema.parse(input)
       },
@@ -260,9 +261,9 @@ export function createCodexExec(worker: CodexWorker = disconnectedCodex(), logge
           ['worktree', 'roots'],
         )
       },
-    },
+    }),
     async run(args, ctx) {
-      return executeCodex(args as CodexExecArgs, ctx, worker, logger)
+      return executeCodex(CodexExecArgsSchema.parse(withGrantRoots(args, ctx.grant)), ctx, worker, logger)
     },
   })
 }

@@ -28,10 +28,7 @@
         "args": {
           "action": "start",
           "dest": "/tmp/work/clip.mov",
-          "duration_seconds": 30,
-          "roots": [
-            "/tmp/work"
-          ]
+          "duration_seconds": 30
         },
         "depends_on": [],
         "risk_tier": 2,

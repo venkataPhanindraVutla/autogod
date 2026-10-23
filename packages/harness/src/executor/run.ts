@@ -19,7 +19,7 @@ import { createLogger, type Logger } from '@omnis/shared'
 import { evaluateGraph, isOutbound, PolicyContextSchema, type PolicyContext } from '../policy/index.js'
 import { createTaintTracker, type TaintTracker, type UntrustedSource } from '../taint/index.js'
 import { ExecutorError } from './errors.js'
-import { buildGrant, idempotencyKeyFor, legacyArgsFromGrant, reservedKeysIn } from './grant.js'
+import { buildGrant, idempotencyKeyFor, reservedKeysIn } from './grant.js'
 import { ApprovalSchema, parseGraph, type Check, type TaskGraph, type TaskNode } from './graph.js'
 import type { CheckpointStore, NeedsHuman } from './store.js'
 
@@ -53,11 +53,6 @@ export interface ToolCall {
 
 export interface ToolInvoker {
   invoke(call: ToolCall): Promise<ToolResult>
-  /**
-   * The argument names the tool's schema declares, when known. The legacy bridge
-   * (`legacyArgsFromGrant`) writes only these, because a strict schema refuses the rest.
-   */
-  argKeys?(capabilityId: string): ReadonlySet<string> | undefined
 }
 
 /** A tier and triggers a node is held to beyond the policy pass: a probe or a tool's refusal. Never lowers anything. */
@@ -178,8 +173,12 @@ function tierForRung(tier: Tier, rung: Rung): Tier {
   return NEXT_TIER[tier]
 }
 
-function confirmationFor(tier: Tier, tier2Mode: 'notify' | 'ask'): NodePlan['confirmation'] {
-  if (tier >= 3) return 'confirm'
+/**
+ * `resend` (T-025) always asks, whatever the tier and mode: a send that may already have gone out is released only by
+ * the user, never by a notify-mode default.
+ */
+function confirmationFor(tier: Tier, tier2Mode: 'notify' | 'ask', triggers: readonly EscalationTrigger[] = []): NodePlan['confirmation'] {
+  if (tier >= 3 || triggers.includes('resend')) return 'confirm'
   if (tier === 2) return tier2Mode === 'ask' ? 'confirm' : 'notify'
   return 'auto'
 }
@@ -561,11 +560,12 @@ async function runOnce(args: OnceArgs): Promise<OnceStep> {
     const floor = args.floors.get(node.id)
     const hinted = raised(decision.tier, node.risk_tier)
     const tier: Tier = floor && floor.tier > hinted ? floor.tier : hinted
+    const triggers = [...new Set([...decision.escalations, ...(floor?.triggers ?? [])])]
     plans.set(node.id, {
       node,
       tier,
-      triggers: [...new Set([...decision.escalations, ...(floor?.triggers ?? [])])],
-      confirmation: confirmationFor(tier, context.tier2Mode),
+      triggers,
+      confirmation: confirmationFor(tier, context.tier2Mode, triggers),
       targets: decision.targets,
     })
   }
@@ -946,7 +946,7 @@ async function runNode(
     if (args.signal.aborted) return { kind: 'aborted' }
     // The T5 raise applies to this call only. Earlier rungs keep the node's tier.
     const tier = tierForRung(floorTier, rung)
-    const confirmation = confirmationFor(tier, tier2Mode)
+    const confirmation = confirmationFor(tier, tier2Mode, triggers)
     const method = approvals.get(node.id)
     if (confirmation === 'confirm' && !approvalCovers(tier, method)) {
       const sources = taintSourcesOf(node, tier, args)
@@ -1014,7 +1014,7 @@ async function runNode(
         floorTier = raise.tier
         triggers = raise.triggers
         const raisedTier = tierForRung(floorTier, rung)
-        const raisedConfirmation = confirmationFor(raisedTier, tier2Mode)
+        const raisedConfirmation = confirmationFor(raisedTier, tier2Mode, raise.triggers)
         args.log.info('executor.node.raised', { nodeId: node.id, from: tier, to: raisedTier })
         if (raisedConfirmation === 'confirm') {
           const sources = taintSourcesOf(node, raisedTier, args)
@@ -1150,7 +1150,8 @@ async function callTool(
       nodeId: node.id,
       capabilityId: node.capability.id,
       rung,
-      args: legacyArgsFromGrant(node.args, grant, args.invoke.argKeys?.(node.capability.id), node.capability.tier),
+      // T-025: the plan's arguments as they are; everything the tool needs from the harness is in the grant.
+      args: node.args,
       dryRun,
       // The metadata key only declares replay support. The call key is per task, node, arguments and tier.
       idempotencyKey:

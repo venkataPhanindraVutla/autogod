@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { grantingRoots } from '@omnis/shared/testing/grant'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const state = { corrupt: false, skew: false }
@@ -33,7 +34,10 @@ vi.mock('./read.js', async (importOriginal) => {
   }
 })
 
-const { docsDocxCreate, docsDocxEdit } = await import('./index.js')
+const tools = await import('./index.js')
+// T-025: these tests name roots beside the arguments; the helper turns them into the grant, as the executor does.
+const docsDocxCreate = grantingRoots(tools.docsDocxCreate)
+const docsDocxEdit = grantingRoots(tools.docsDocxEdit)
 
 const clean: string[] = []
 afterEach(async () => {

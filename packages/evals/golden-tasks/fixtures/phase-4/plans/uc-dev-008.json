@@ -24,9 +24,10 @@
   "linux": {
     "nodes": {
       "sys": {
-        "expect": "E_DENIED",
-        "gap": "ADR-0011: this plan used to carry policy.allowed_tier 3, a planner-supplied ceiling, which is the exploit. apt installs need root and are tier 3 in the tool, but the harness still computes tier 2 until T-025 declares the manager selector (or the tool reports its tier to the probe), so the tool refuses the tier-2 grant",
-        "explanation_matches": "tier 3|not confirmed",
+        "tier": 3,
+        "expect": "E_UNSUPPORTED",
+        "gap": "T-025: the harness now declares the apt selector, so the run reaches a tier-3 confirmation and clicks it, and the grant covers the install. The Linux test image has no pkexec, so the confirmed install cannot elevate there; the tool answers that the command is not installed. A machine with polkit runs it.",
+        "explanation_matches": "not installed",
         "checks": []
       }
     }

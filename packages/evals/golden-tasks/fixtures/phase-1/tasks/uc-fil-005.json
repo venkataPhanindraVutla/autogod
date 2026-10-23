@@ -28,10 +28,7 @@
           "action": "create",
           "format": "zip",
           "path": "/tmp/work",
-          "output": "/tmp/work/out.zip",
-          "roots": [
-            "/tmp/work"
-          ]
+          "output": "/tmp/work/out.zip"
         },
         "depends_on": [],
         "risk_tier": 1,

@@ -63,6 +63,15 @@ export function publish(result: ToolResultBody): ToolResult {
     ...result,
     before: redact(result.before),
     after: redact(result.after),
-    error: result.error && explanation ? { code: result.error.code, explanation } : undefined,
+    // The approval fields are kept (ADR-0011): the executor reads them to ask for the right tier. They carry no text.
+    error:
+      result.error && explanation
+        ? {
+            code: result.error.code,
+            explanation,
+            ...(result.error.required_tier !== undefined ? { required_tier: result.error.required_tier } : {}),
+            ...(result.error.required_triggers !== undefined ? { required_triggers: [...result.error.required_triggers] } : {}),
+          }
+        : undefined,
   })
 }

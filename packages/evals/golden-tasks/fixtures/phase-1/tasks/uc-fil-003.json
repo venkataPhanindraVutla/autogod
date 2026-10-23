@@ -26,9 +26,6 @@
         },
         "args": {
           "path": "/tmp/work/shots",
-          "roots": [
-            "/tmp/work"
-          ],
           "rule": "prefix",
           "prefix": "2026-"
         },

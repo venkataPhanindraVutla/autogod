@@ -19,10 +19,7 @@
           ]
         },
         "args": {
-          "file": "/tmp/work/repo/docker-compose.yml",
-          "roots": [
-            "/tmp/work"
-          ]
+          "file": "/tmp/work/repo/docker-compose.yml"
         },
         "depends_on": [],
         "risk_tier": 0,
@@ -58,11 +55,7 @@
             "db",
             "redis"
           ],
-          "bin": "docker",
-          "cwd": "/tmp/work/repo",
-          "roots": [
-            "/tmp/work"
-          ]
+          "cwd": "/tmp/work/repo"
         },
         "depends_on": [
           "plan"

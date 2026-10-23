@@ -1,6 +1,7 @@
 import type { DefinedCapability } from '@omnis/capability-spec'
 import type { ToolResultBody } from '@omnis/shared'
-import { defineTool, type ToolDefinition } from '@omnis/shared'
+import { defineTool, grantApproval, grantSuppliedArgs, type ToolDefinition } from '@omnis/shared'
+import { which } from '@omnis/shared/platform'
 import { z } from 'zod'
 import {
   composeDownCapability,
@@ -28,11 +29,21 @@ import {
 } from './execute.js'
 import type { ToolCall } from './runner.js'
 
+/**
+ * T-025 (ADR-0011): the executable, the roots and the approval never come from the plan. The CLI is found by its fixed
+ * name (a manifest override first, then PATH), the roots are the grant's, and the approval is the grant's tier and
+ * triggers, where only a click or a key press covers tier 3.
+ */
+function dockerBin(): string {
+  return process.env.OMNIS_DOCKER_BIN ?? which('docker') ?? 'docker'
+}
+
 function bind(
   capability: DefinedCapability<z.ZodType>,
   description: string,
   run: (input: unknown, call: ToolCall) => Promise<ToolResultBody>,
 ): ToolDefinition {
+  const accepts = new Set(Object.keys((z.toJSONSchema(capability.args, { io: 'input' }) as { properties?: Record<string, unknown> }).properties ?? {}))
   return defineTool({
     id: capability.id,
     description,
@@ -41,16 +52,27 @@ function bind(
     dry_run: capability.dry_run,
     idempotency_key: capability.idempotency_key ?? capability.id,
     tier_escalation: capability.tier_escalation,
-    args: {
-      parse(input: unknown) {
-        return capability.args.parse(input)
+    args: grantSuppliedArgs(
+      {
+        parse(input: unknown) {
+          return capability.args.parse(input)
+        },
+        toJSONSchema() {
+          return z.toJSONSchema(capability.args, { io: 'input' }) as Record<string, unknown>
+        },
       },
-      toJSONSchema() {
-        return z.toJSONSchema(capability.args) as Record<string, unknown>
-      },
-    },
+      ['bin', 'roots', 'policy'],
+    ),
     async run(args, ctx) {
-      return run(args, { dryRun: ctx.dryRun, idempotencyKey: ctx.idempotencyKey, signal: ctx.signal })
+      const policy = grantApproval(ctx.grant)
+      // Only the supplied keys this tool's own schema has: a strict schema refuses the others.
+      const supplied = {
+        ...(args as Record<string, unknown>),
+        ...(accepts.has('bin') ? { bin: dockerBin() } : {}),
+        ...(accepts.has('roots') ? { roots: [...(ctx.grant?.roots ?? [])] } : {}),
+        ...(accepts.has('policy') && policy ? { policy } : {}),
+      }
+      return run(supplied, { dryRun: ctx.dryRun, idempotencyKey: ctx.idempotencyKey, signal: ctx.signal })
     },
   })
 }

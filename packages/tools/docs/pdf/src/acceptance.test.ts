@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { CapabilitySchema } from '@omnis/capability-spec'
 import { PageRangesSchema, STAMP_NOTICE, TEXT_NOTICE, createPdfTools, tapLogs } from './index.js'
 import type { ExecResult, PdfExecutor } from './index.js'
+import { grantingRoots } from '@omnis/shared/testing/grant'
 
 const clean: string[] = []
 afterEach(async () => {
@@ -73,7 +74,7 @@ function setup(executor: PdfExecutor = noTools) {
   const tool = (id: string) => {
     const found = engine.tools.find((t) => t.id === id)
     if (!found) throw new Error(`no tool ${id}`)
-    return found
+    return grantingRoots(found)
   }
   return { engine, tool }
 }

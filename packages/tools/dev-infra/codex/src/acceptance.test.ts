@@ -10,21 +10,31 @@ import {
   astGrepArgs,
   codexExecCapability,
   createAstGrepEngine,
-  createCodexExec,
-  createIdeOpen,
-  createRefactor,
-  createSearchReplace,
-  devRefactor,
-  ideOpen,
+  createCodexExec as raw_createCodexExec,
+  createIdeOpen as raw_createIdeOpen,
+  createRefactor as raw_createRefactor,
+  createSearchReplace as raw_createSearchReplace,
+  devRefactor as raw_devRefactor,
+  ideOpen as raw_ideOpen,
   ideOpenCapability,
   refactorCapability,
   rgArgs,
-  searchReplace,
+  searchReplace as raw_searchReplace,
   searchReplaceCapability,
   type CodexWorker,
   type IdeLauncher,
   type RenameEngine,
 } from './index.js'
+import { grantingRoots } from '../../../../shared/src/testing/grant.js'
+
+// T-025: these tests name roots beside the arguments; the helper turns them into the grant, as the executor does.
+const createCodexExec = (...a: Parameters<typeof raw_createCodexExec>) => grantingRoots(raw_createCodexExec(...a))
+const createIdeOpen = (...a: Parameters<typeof raw_createIdeOpen>) => grantingRoots(raw_createIdeOpen(...a))
+const createRefactor = (...a: Parameters<typeof raw_createRefactor>) => grantingRoots(raw_createRefactor(...a))
+const createSearchReplace = (...a: Parameters<typeof raw_createSearchReplace>) => grantingRoots(raw_createSearchReplace(...a))
+const devRefactor = grantingRoots(raw_devRefactor)
+const ideOpen = grantingRoots(raw_ideOpen)
+const searchReplace = grantingRoots(raw_searchReplace)
 import { lspRename } from './lsp.js'
 import { symbolAt } from './refactor-apply.js'
 import type { RgRunner } from './ripgrep.js'

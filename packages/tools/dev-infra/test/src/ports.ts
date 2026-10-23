@@ -2,7 +2,9 @@ import {
   createLogger,
   defineCapability,
   defineTool,
+  grantRootedArgs,
   redact,
+  withGrantRoots,
   z,
   type Logger,
   type ToolContext,
@@ -351,7 +353,8 @@ async function killOnWindows(
 }
 
 export async function lookupPort(input: unknown, ctx: ToolContext, host: PortHost, logger?: Logger): Promise<ToolResult> {
-  const args = PortLookupArgsSchema.parse(input)
+  // T-025: the roots are the harness grant's; the call itself never names them.
+  const args = PortLookupArgsSchema.parse(withGrantRoots(input, ctx.grant))
   const log = logger ?? createLogger()
   const cached = takeCached(lookupCache, ctx.dryRun, ctx.idempotencyKey, args)
   if (cached.kind === 'hit') return cached.result
@@ -390,7 +393,7 @@ export async function lookupPort(input: unknown, ctx: ToolContext, host: PortHos
 }
 
 export async function killPort(input: unknown, ctx: ToolContext, host: PortHost, logger?: Logger): Promise<ToolResult> {
-  const args = PortKillArgsSchema.parse(input)
+  const args = PortKillArgsSchema.parse(withGrantRoots(input, ctx.grant))
   const log = logger ?? createLogger()
   const cached = takeCached(killCache, ctx.dryRun, ctx.idempotencyKey, args)
   if (cached.kind === 'hit') return cached.result
@@ -486,7 +489,7 @@ export function createPortLookup(host: PortHost = createPortHost(), logger?: Log
     dry_run: portLookupCapability.dry_run,
     idempotency_key: portLookupCapability.idempotency_key ?? 'dev.port.lookup',
     tier_escalation: portLookupCapability.tier_escalation,
-    args: lookupToolArgs(),
+    args: grantRootedArgs(lookupToolArgs()),
     async run(args, ctx) {
       return lookupPort(args, ctx, host, logger)
     },
@@ -502,7 +505,7 @@ export function createPortKill(host: PortHost = createPortHost(), logger?: Logge
     dry_run: portKillCapability.dry_run,
     idempotency_key: portKillCapability.idempotency_key ?? 'dev.port.kill',
     tier_escalation: portKillCapability.tier_escalation,
-    args: killToolArgs(),
+    args: grantRootedArgs(killToolArgs()),
     async run(args, ctx) {
       return killPort(args, ctx, host, logger)
     },

@@ -4,9 +4,6 @@
     "replace": {
       "args": {
         "root": "{{work}}/repo",
-        "roots": [
-          "{{work}}"
-        ],
         "pattern": "OldName",
         "replacement": "NewName",
         "journal_dir": "{{work}}/journal"

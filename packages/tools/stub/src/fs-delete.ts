@@ -1,4 +1,4 @@
-import { createLogger } from '@omnis/shared'
+import { createLogger, grantRootedArgs } from '@omnis/shared'
 import { defineStubTool, logOutcome, toolFailure, toolResult, type StubDeps } from './define.js'
 import { nodeFs } from './fs-io.js'
 import { aborted, isAbsoluteFilePath, pathArgs } from './path-args.js'
@@ -16,9 +16,11 @@ export function createFsDeleteTool(deps?: StubDeps) {
     rungs: ['T0'],
     dry_run: true,
     idempotency_key: 'stub.fs.delete:declared',
-    args: pathArgs('stub.fs.delete'),
+    args: grantRootedArgs(pathArgs('stub.fs.delete')),
     async run(args, ctx) {
-      const { path: filePath, roots } = args as { path: string; roots: string[] }
+      const { path: filePath } = args as { path: string }
+      // T-025: the roots are the harness grant's; no grant, no roots, so every path is outside.
+      const roots = ctx.grant?.roots ?? []
       // Live and dry calls both return a preview. This handler never unlinks.
       if (aborted(ctx.signal)) {
         logOutcome(logger, 'stub.fs.delete', false, 'E_UNSUPPORTED')

@@ -29,7 +29,7 @@ function bind<T>(
       return refused
     }
     return withIdempotency(id, parsed.data, call, async () => {
-      const result = publish(await run(parsed.data, call))
+      const result = publish(reportDryRunTier(await run(parsed.data, call)))
       const tier = tierFrom(result, fallbackTier)
       logOutcome(id, { dry_run: result.dry_run, ok: result.ok, code: result.error?.code, tier })
       return result
@@ -47,6 +47,21 @@ function tierFrom(result: ToolResultBody, fallback: number): number {
 
 function confirmation(assessed: Assessed): string {
   return assessed.explanation ?? 'tier 3 requires confirmation before the CLI runs'
+}
+
+/** ADR-0011: the refusal names the tier and triggers an approval must cover, so the executor asks for exactly that. */
+function refusedAt(assessed: Assessed, before: unknown): ToolResultBody {
+  const refused = failed(false, 'E_DENIED', confirmation(assessed), before)
+  return { ...refused, error: { ...refused.error!, required_tier: assessed.tier, required_triggers: [...assessed.escalations] } }
+}
+
+/** ADR-0011: a preview tells the tier probe what the call computes (its `after.tier` and `after.escalations`). */
+function reportDryRunTier(result: ToolResultBody): ToolResultBody {
+  if (!result.dry_run || !result.ok || !result.after || typeof result.after !== 'object') return result
+  const { tier, escalations } = result.after as { tier?: unknown; escalations?: unknown }
+  if (tier !== 0 && tier !== 1 && tier !== 2 && tier !== 3) return result
+  const triggers = Array.isArray(escalations) ? (escalations.filter((item) => typeof item === 'string') as EscalationTrigger[]) : []
+  return { ...result, required_tier: tier, required_triggers: [...new Set(triggers)].sort() }
 }
 
 function cloudEnv(configDir: string, profile: string): Record<string, string> {
@@ -160,7 +175,7 @@ async function runRead(args: CloudReadArgs, call: ToolCall): Promise<ToolResultB
     argv,
   }
   if (call.dryRun) return preview(before, after)
-  if (!assessed.confirmed) return failed(false, 'E_DENIED', confirmation(assessed), before)
+  if (!assessed.confirmed) return refusedAt(assessed, before)
   const ran = await liveCli(call, args, argv, before)
   if (!ran.ok) return ran.result
   const body = parseBody(ran.stdout)
@@ -184,7 +199,7 @@ async function runMutate(args: CloudMutateArgs, call: ToolCall): Promise<ToolRes
   }
   const after = { tier: assessed.tier, escalations: assessed.escalations, ...before, argv }
   if (call.dryRun) return preview(before, after)
-  if (!assessed.confirmed) return failed(false, 'E_DENIED', confirmation(assessed), before)
+  if (!assessed.confirmed) return refusedAt(assessed, before)
   const ran = await liveCli(call, args, argv, before)
   if (!ran.ok) return ran.result
   const body = parseBody(ran.stdout)

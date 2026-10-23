@@ -1,4 +1,4 @@
-import { createLogger, type Logger } from '@omnis/shared'
+import { createLogger, grantRootedArgs, type Logger } from '@omnis/shared'
 import { defineStubTool, logOutcome, toolFailure, toolResult, type StubDeps } from './define.js'
 import { nodeFs } from './fs-io.js'
 import { aborted, errnoCode, isAbsoluteFilePath, pathArgs, readOptions } from './path-args.js'
@@ -22,9 +22,11 @@ export function createFsReadTool(deps?: StubDeps) {
     rungs: ['T0'],
     dry_run: false,
     idempotency_key: 'stub.fs.read:declared',
-    args: pathArgs('stub.fs.read'),
+    args: grantRootedArgs(pathArgs('stub.fs.read')),
     async run(args, ctx) {
-      const { path: filePath, roots } = args as { path: string; roots: string[] }
+      const { path: filePath } = args as { path: string }
+      // T-025: the roots are the harness grant's; no grant, no roots, so every path is outside.
+      const roots = ctx.grant?.roots ?? []
       if (aborted(ctx.signal)) {
         logOutcome(logger, 'stub.fs.read', false, 'E_UNSUPPORTED')
         return toolFailure(ctx.dryRun, 'E_UNSUPPORTED', 'stub.fs.read was aborted before the read finished', UNDO)

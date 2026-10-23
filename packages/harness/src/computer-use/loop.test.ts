@@ -1,7 +1,7 @@
 import type { Capability, ToolResult } from '@omnis/capability-spec'
 import { describe, expect, it } from 'vitest'
 import type { ModelGateway } from '../gateway/index.js'
-import { raiseForT5, runComputerUse, type CapabilityInvocation, type GateRequest } from './loop.js'
+import { raiseForT5, runComputerUse, viaToolInvoker, type CapabilityInvocation, type GateRequest } from './loop.js'
 
 const capabilities: Capability[] = [
   { id: 'gui.vision.screenshot', tier: 0, rungs: ['T5'], dry_run: false, tier_escalation: [] },
@@ -225,3 +225,36 @@ describe('T-230 computer-use loop (harness)', () => {
     })
   })
 })
+
+describe('T-025 computer use carries a harness grant', () => {
+  it('every call has a grant at the T5-raised tier, with the task, node and roots, built here and never by the model', async () => {
+    const world = fakeWorld()
+    const result = await runComputerUse({
+      goal: 'press ok', taskId: 't1', nodeId: 'n7', roots: ['/work'], gateway: fakeGateway([click(), done]).gateway, invoker: world.invoker, capabilities, gate: allow,
+    })
+    expect(result.status).toBe('done')
+    const shot = world.calls.find((call) => call.capabilityId === 'gui.vision.screenshot')
+    expect(shot?.grant).toMatchObject({ tier: 1, method: 'auto', task_id: 't1', node_id: 'n7', roots: ['/work'] })
+    const clicked = world.calls.find((call) => call.capabilityId === 'gui.vision.click')
+    // A tier-2 click raised to 3 for T5: the gate's plain yes to a confirm-level request is a click.
+    expect(clicked?.grant).toMatchObject({ tier: 3, method: 'click', triggers: [] })
+  })
+
+  it('a voice answer to a tier 3 action is a refusal, and nothing runs', async () => {
+    const world = fakeWorld()
+    const result = await runComputerUse({
+      goal: 'g', taskId: 't', gateway: fakeGateway([click(), done]).gateway, invoker: world.invoker, capabilities, gate: async () => 'voice',
+    })
+    expect(result).toMatchObject({ status: 'stopped', reason: 'denied' })
+    expect(world.calls.some((call) => call.capabilityId === 'gui.vision.click')).toBe(false)
+  })
+
+  it('viaToolInvoker hands the call and its grant to the harness invoker', async () => {
+    const seen: unknown[] = []
+    const invoker = viaToolInvoker({ async invoke(call) { seen.push(call); return { ok: true, dry_run: false, before: null, after: null, undo_handle: null, undo_unavailable_reason: 'x' } } }, 'node-9')
+    const grant = { tier: 1 as const, triggers: [], method: 'auto' as const, roots: [], org_domains: [], task_id: 't', node_id: 'node-9' }
+    await invoker.invoke({ capabilityId: 'gui.vision.screenshot', rung: 'T5', args: {}, dryRun: false, idempotencyKey: 'k', grant, signal: new AbortController().signal })
+    expect(seen[0]).toMatchObject({ nodeId: 'node-9', capabilityId: 'gui.vision.screenshot', rung: 'T5', grant })
+  })
+})
+

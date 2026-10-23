@@ -1107,3 +1107,34 @@ describe('ADR-0014 an untrusted planning model', () => {
   })
 })
 
+
+describe('T-025 the resend read-back', () => {
+  it('a send that may already have gone out is asked again in plain words, and only the approval puts resend in the grant', async () => {
+    const invoker = fakeInvoker()
+    let attempts = 0
+    invoker.results.set('comms.message.send', (call) => {
+      if (call.dryRun) return ok(call)
+      attempts += 1
+      if (!call.grant.triggers.includes('resend')) {
+        return ToolResultSchema.parse({
+          ok: false, dry_run: false, before: null, after: null, undo_handle: null, undo_unavailable_reason: 'nothing was changed',
+          error: { code: 'E_DENIED', explanation: 'the message may already have been sent', required_tier: 2, required_triggers: ['resend'] },
+        })
+      }
+      return ok(call, { message_id: 'm1' })
+    })
+    const b = await boot({ invoker, maxRounds: 0, policy: { ...policy, tier2Mode: 'notify' }, script: { fast: [single], reason: [sendPlan] } })
+    await b.submit('send amy hello')
+    // Notify mode would run a plain tier-2 send without asking; a resend still asks.
+    await until(() => b.ofType('task.needs_confirmation').length === 1)
+    const held = b.ofType('task.needs_confirmation')[0]
+    if (held?.type !== 'task.needs_confirmation') throw new Error('no confirmation')
+    expect(held.payload.readback).toMatch(/^This message may already have been sent\. Send it again\?/)
+    expect(held.payload.tier).toBe(2)
+    await b.call('task.confirm', { task_id: held.payload.task_id, node_ids: ['send'], method: 'click' })
+    await until(() => b.ofType('task.finished').length === 1)
+    const sends = live(invoker).filter((call) => call.capabilityId === 'comms.message.send')
+    expect(sends.map((call) => call.grant.triggers.includes('resend'))).toEqual([false, true])
+    expect(attempts).toBe(2)
+  })
+})

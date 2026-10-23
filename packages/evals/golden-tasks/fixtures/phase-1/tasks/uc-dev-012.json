@@ -25,10 +25,7 @@
           ]
         },
         "args": {
-          "path": "/tmp/work/repo",
-          "roots": [
-            "/tmp/work"
-          ]
+          "path": "/tmp/work/repo"
         },
         "depends_on": [],
         "risk_tier": 1,

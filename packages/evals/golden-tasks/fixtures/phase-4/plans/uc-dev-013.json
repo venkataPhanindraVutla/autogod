@@ -6,9 +6,6 @@
         "runner": "pytest",
         "cwd": "{{work}}/repo",
         "path": "{{work}}/repo/report.xml",
-        "roots": [
-          "{{work}}"
-        ],
         "timeout_ms": 60000
       },
       "checks": [

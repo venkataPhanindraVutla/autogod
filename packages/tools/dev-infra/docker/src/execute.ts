@@ -71,7 +71,7 @@ function bind<T>(
       return refused
     }
     return withIdempotency(id, parsed.data, call, async () => {
-      const result = publish(await run(parsed.data, call))
+      const result = publish(reportDryRunTier(await run(parsed.data, call)))
       logOutcome(id, {
         dry_run: result.dry_run,
         ok: result.ok,
@@ -81,6 +81,15 @@ function bind<T>(
       return result
     })
   }
+}
+
+/** ADR-0011: a preview tells the tier probe what the call computes (its `after.tier` and `after.escalations`). */
+function reportDryRunTier(result: ToolResultBody): ToolResultBody {
+  if (!result.dry_run || !result.ok || !result.after || typeof result.after !== 'object') return result
+  const { tier, escalations } = result.after as { tier?: unknown; escalations?: unknown }
+  if (tier !== 0 && tier !== 1 && tier !== 2 && tier !== 3) return result
+  const triggers = Array.isArray(escalations) ? (escalations.filter((item) => typeof item === 'string') as EscalationTrigger[]) : []
+  return { ...result, required_tier: tier, required_triggers: [...new Set(triggers)].sort() }
 }
 
 function tierFrom(result: ToolResultBody, fallback: number): number {
@@ -138,6 +147,12 @@ async function liveCli(
 
 function confirmation(assessed: Assessed): string {
   return assessed.explanation ?? 'tier 3 requires confirmation before the CLI runs'
+}
+
+/** ADR-0011: the refusal names the tier and triggers an approval must cover, so the executor asks for exactly that. */
+function refusedAt(assessed: Assessed, before: unknown): ToolResultBody {
+  const refused = failed(false, 'E_DENIED', confirmation(assessed), before)
+  return { ...refused, error: { ...refused.error!, required_tier: assessed.tier, required_triggers: [...assessed.escalations] } }
 }
 
 function readJsonField(stdout: string, field: 'image_id' | 'container_id'): string | null {
@@ -267,7 +282,7 @@ async function runBuild(args: DockerBuildArgs, call: ToolCall): Promise<ToolResu
   const before = { context: args.context, tag: args.tag ?? null }
   const after = { tier: assessed.tier, escalations: assessed.escalations, argv }
   if (call.dryRun) return preview(before, after)
-  if (!assessed.confirmed) return failed(false, 'E_DENIED', confirmation(assessed), before)
+  if (!assessed.confirmed) return refusedAt(assessed, before)
   const ran = await liveCli(call, args.cwd, argv, before)
   if (!ran.ok) return ran.result
   const imageId = readJsonField(ran.stdout, 'image_id')
@@ -289,7 +304,7 @@ async function runRun(args: DockerRunArgs, call: ToolCall): Promise<ToolResultBo
   ]
   const before = { image: args.image, name: args.name ?? null }
   if (call.dryRun) return preview(before, { tier: assessed.tier, escalations: assessed.escalations, argv })
-  if (!assessed.confirmed) return failed(false, 'E_DENIED', confirmation(assessed), before)
+  if (!assessed.confirmed) return refusedAt(assessed, before)
   const ran = await liveCli(call, args.cwd, argv, before)
   if (!ran.ok) return ran.result
   const containerId = readJsonField(ran.stdout, 'container_id')
@@ -303,7 +318,7 @@ async function runStop(args: DockerStopArgs, call: ToolCall): Promise<ToolResult
   const argv = [args.bin, 'stop', args.container]
   const before = { container: args.container }
   if (call.dryRun) return preview(before, { tier: assessed.tier, escalations: assessed.escalations, argv })
-  if (!assessed.confirmed) return failed(false, 'E_DENIED', confirmation(assessed), before)
+  if (!assessed.confirmed) return refusedAt(assessed, before)
   const ran = await liveCli(call, args.cwd, argv, before)
   if (!ran.ok) return ran.result
   return applied(before, { container: args.container, tier: assessed.tier }, `start:${args.container}`)
@@ -316,7 +331,7 @@ async function runRm(args: DockerRmArgs, call: ToolCall): Promise<ToolResultBody
   const argv = [args.bin, 'rm', ...(args.volumes ? ['--volumes'] : []), args.container]
   const before = { container: args.container, volumes: args.volumes }
   if (call.dryRun) return preview(before, { tier: assessed.tier, escalations: assessed.escalations, argv })
-  if (!assessed.confirmed) return failed(false, 'E_DENIED', confirmation(assessed), before)
+  if (!assessed.confirmed) return refusedAt(assessed, before)
   const ran = await liveCli(call, args.cwd, argv, before)
   if (!ran.ok) return ran.result
   return irreversible(before, { container: args.container, tier: assessed.tier }, 'removing a container cannot be undone')
@@ -332,7 +347,7 @@ async function runLogs(args: DockerLogsArgs, call: ToolCall): Promise<ToolResult
   const argv = [args.bin, 'logs', '--tail', String(args.tail), args.container]
   const before = { container: args.container }
   if (call.dryRun) return preview(before, { tier: assessed.tier, escalations: assessed.escalations, argv })
-  if (!assessed.confirmed) return failed(false, 'E_DENIED', confirmation(assessed), before)
+  if (!assessed.confirmed) return refusedAt(assessed, before)
   const ran = await liveCli(call, args.cwd, argv, before)
   if (!ran.ok) return ran.result
   const text = publicText(ran.stdout)
@@ -349,7 +364,7 @@ async function runExec(args: DockerExecArgs, call: ToolCall): Promise<ToolResult
   const argv = [args.bin, 'exec', args.container, ...args.command]
   const before = { container: args.container, command: args.command }
   if (call.dryRun) return preview(before, { tier: assessed.tier, escalations: assessed.escalations, argv })
-  if (!assessed.confirmed) return failed(false, 'E_DENIED', confirmation(assessed), before)
+  if (!assessed.confirmed) return refusedAt(assessed, before)
   const ran = await liveCli(call, args.cwd, argv, before)
   if (!ran.ok) return ran.result
   const text = publicText(ran.stdout)
@@ -367,7 +382,7 @@ async function runPrune(args: DockerPruneArgs, call: ToolCall): Promise<ToolResu
   const before = { target: args.target, resources: args.resources }
   const after = { tier: assessed.tier, escalations: assessed.escalations, target: args.target, resources: args.resources, argv }
   if (call.dryRun) return preview(before, after)
-  if (!assessed.confirmed) return failed(false, 'E_DENIED', confirmation(assessed), before)
+  if (!assessed.confirmed) return refusedAt(assessed, before)
   const ran = await liveCli(call, args.cwd, argv, before)
   if (!ran.ok) return ran.result
   return irreversible(before, { target: args.target, tier: assessed.tier }, 'pruned resources cannot be restored')
@@ -395,7 +410,7 @@ async function runPlan(args: ComposePlanArgs, call: ToolCall): Promise<ToolResul
     env_files: loaded.project.env_files,
   }
   if (call.dryRun || loaded.assessed.tier === 0) return call.dryRun ? preview(before, after) : observed(before, after)
-  if (!loaded.assessed.confirmed) return failed(false, 'E_DENIED', confirmation(loaded.assessed), before)
+  if (!loaded.assessed.confirmed) return refusedAt(loaded.assessed, before)
   return observed(before, after)
 }
 
@@ -418,7 +433,7 @@ async function runUp(args: ComposeUpArgs, call: ToolCall): Promise<ToolResultBod
   }
   const after = { tier: loaded.assessed.tier, escalations: loaded.assessed.escalations, argv, ...before }
   if (call.dryRun) return preview(before, after)
-  if (!loaded.assessed.confirmed) return failed(false, 'E_DENIED', confirmation(loaded.assessed), before)
+  if (!loaded.assessed.confirmed) return refusedAt(loaded.assessed, before)
   const ran = await liveCli(call, args.cwd, argv, before)
   if (!ran.ok) return ran.result
   return applied(before, { project: name, tier: loaded.assessed.tier }, `compose:down:${name}`)
@@ -435,7 +450,7 @@ async function runDown(args: ComposeDownArgs, call: ToolCall): Promise<ToolResul
   const before = { file: args.file, volumes: args.volumes, services: loaded.project.services }
   const after = { tier: assessed.tier, escalations: assessed.escalations, argv, services: loaded.project.services, volumes: loaded.project.volumes }
   if (call.dryRun) return preview(before, after)
-  if (!assessed.confirmed) return failed(false, 'E_DENIED', confirmation(assessed), before)
+  if (!assessed.confirmed) return refusedAt(assessed, before)
   const ran = await liveCli(call, args.cwd, argv, before)
   if (!ran.ok) return ran.result
   if (args.volumes) return irreversible(before, { project: name, tier: assessed.tier }, 'removed volumes cannot be restored')

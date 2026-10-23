@@ -50,10 +50,6 @@
           "command": "git switch -c feat/csv-export",
           "cwd": "/tmp/work/repo",
           "timeout_ms": 5000,
-          "roots": [
-            "/tmp/work"
-          ],
-          "org_domains": [],
           "background": false
         },
         "depends_on": [],
@@ -84,10 +80,7 @@
         },
         "args": {
           "editor": "code",
-          "project": "/tmp/work/repo",
-          "roots": [
-            "/tmp/work"
-          ]
+          "project": "/tmp/work/repo"
         },
         "depends_on": [
           "branch"
@@ -119,9 +112,6 @@
         },
         "args": {
           "worktree": "/tmp/work/repo",
-          "roots": [
-            "/tmp/work"
-          ],
           "task": "Add CSV export to the report page"
         },
         "depends_on": [
@@ -181,9 +171,6 @@
         },
         "args": {
           "worktree": "/tmp/work/repo",
-          "roots": [
-            "/tmp/work"
-          ],
           "task": "Fix the failing tests from the report"
         },
         "depends_on": [

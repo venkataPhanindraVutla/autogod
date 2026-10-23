@@ -34,10 +34,7 @@
             "y": 0,
             "width": 800,
             "height": 600
-          },
-          "roots": [
-            "/tmp/work"
-          ]
+          }
         },
         "depends_on": [],
         "risk_tier": 1,

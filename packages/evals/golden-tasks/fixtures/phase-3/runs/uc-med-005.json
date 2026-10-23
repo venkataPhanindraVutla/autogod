@@ -19,10 +19,7 @@
           ]
         },
         "args": {
-          "source": "/tmp/work/portrait.jpg",
-          "roots": [
-            "/tmp/work"
-          ]
+          "source": "/tmp/work/portrait.jpg"
         },
         "depends_on": [],
         "risk_tier": 1,

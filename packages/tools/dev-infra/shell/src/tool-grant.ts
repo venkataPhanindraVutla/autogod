@@ -3,11 +3,11 @@ import { shellCapability, type ShellArgs } from './capability.js'
 import { computeCommand } from './decide.js'
 
 /**
- * Interim, until T-025 step 2 has these tools read their own grant: docker, cloud, the test runner and the codex
- * worktree check build a fixed command, apply their own gate, then run it through the shell. This gives the shell
- * the same answer those tools got before the shell read grants:
- * - `base`: only the shell's own tier, so any raise is refused (the old call that named no policy);
- * - `computed`: exactly what this command computes (the old retry that named the command's own triggers).
+ * The shell call of a tool that builds a fixed command itself (docker, cloud, the test runner, the codex worktree
+ * check). That tool has already applied the harness grant in its own gate (T-025); this hands the shell the same
+ * answer for the command it built:
+ * - `base`: only the shell's own tier, so any raise is refused;
+ * - `computed`: exactly what this command computes, because the tool's gate approved its tier and triggers.
  * It exists only inside one tool call; nothing from a plan reaches it. A hard deny gets no grant.
  */
 export function toolGrant(args: ShellArgs, roots: readonly string[], approve: 'base' | 'computed'): Grant | undefined {

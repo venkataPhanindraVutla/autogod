@@ -1,5 +1,5 @@
 import { defineCapability, type DefinedCapability, type TierEscalation } from '@omnis/capability-spec'
-import { defineTool, type ToolContext, type ToolDefinition, type ToolResultBody } from '@omnis/shared'
+import { defineTool, grantRootedArgs, withGrantRoots, type ToolContext, type ToolDefinition, type ToolResultBody } from '@omnis/shared'
 import type { z } from 'zod'
 import { executeCreate, executeEdit, executeUndo } from './execute.js'
 import { withIdempotency } from './idempotency.js'
@@ -17,7 +17,8 @@ function bind(
   return async (input, ctx) => {
     let args: unknown
     try {
-      args = schema.parse(input)
+      // T-025: the roots are the harness grant's, added here; the call itself never names them.
+      args = schema.parse(withGrantRoots(input, ctx.grant))
     } catch {
       logOutcome(id, { dry_run: ctx.dryRun, ok: false, code: 'E_UNSUPPORTED' })
       return failed(ctx.dryRun, 'E_UNSUPPORTED', 'arguments do not match the schema')
@@ -51,7 +52,7 @@ function publish<TArgs extends z.ZodType>(spec: {
     dry_run: true,
     idempotency_key: capability.idempotency_key ?? `${spec.id}:declared`,
     tier_escalation: capability.tier_escalation,
-    args: asArgs(spec.args),
+    args: grantRootedArgs(asArgs(spec.args)),
     run: bind(spec.id, spec.args, spec.execute),
   })
   return { capability, tool }

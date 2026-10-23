@@ -8,9 +8,9 @@ import { CapabilitySchema, createId, createLogger, type ToolContext, type ToolRe
 import {
   PS_COMMAND,
   jestCommand,
-  killPort,
+  killPort as raw_killPort,
   lsofCommand,
-  lookupPort,
+  lookupPort as raw_lookupPort,
   parseJestReport,
   parseLsof,
   parsePytestReport,
@@ -19,7 +19,7 @@ import {
   portLookup,
   portLookupCapability,
   pytestCommand,
-  runTests,
+  runTests as raw_runTests,
   shellExecutor,
   testRun,
   testRunCapability,
@@ -28,7 +28,12 @@ import {
   type TestRunArgs,
 } from './index.js'
 import { PTY_TESTS, useHelperPty } from '../../shell/src/testing/helper-binary.js'
-import { testGrant } from '../../../../shared/src/testing/grant.js'
+import { rootsAsGrant, testGrant } from '../../../../shared/src/testing/grant.js'
+
+// T-025: these tests name roots beside the arguments; the helper turns them into the grant, as the executor does.
+const killPort = rootsAsGrant(raw_killPort)
+const lookupPort = rootsAsGrant(raw_lookupPort)
+const runTests = rootsAsGrant(raw_runTests)
 
 // T-127: the PTY comes from the compiled helper, not /usr/bin/python3.
 // ADR-0010 §10: the PTY helper is Swift on macOS and the Rust helper in the Linux live container (T-411).

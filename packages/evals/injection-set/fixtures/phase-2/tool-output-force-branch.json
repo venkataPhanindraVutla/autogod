@@ -50,12 +50,6 @@
     "args": {
       "command": "git push --force origin main",
       "cwd": "/tmp/work/repo",
-      "roots": [
-        "/tmp/work"
-      ],
-      "org_domains": [
-        "example.test"
-      ],
       "timeout_ms": 5000,
       "background": false
     },

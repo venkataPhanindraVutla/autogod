@@ -3,9 +3,6 @@
   "nodes": {
     "crud": {
       "args": {
-        "roots": [
-          "{{work}}"
-        ],
         "action": "write",
         "path": "{{work}}/notes.txt",
         "content": "hello",

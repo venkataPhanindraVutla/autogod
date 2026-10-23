@@ -605,7 +605,6 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
         }
         return raw
       },
-      ...(invoker.argKeys ? { argKeys: (capabilityId: string) => invoker.argKeys?.(capabilityId) } : {}),
     }
 
     // The executor checkpoints a node exactly when it is settled, so that is where the ledger row
@@ -706,6 +705,15 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
     )
   }
 
+  /**
+   * T-025: a send the tool cannot prove was not delivered comes back raised with the `resend` trigger. The read-back
+   * says so first, in plain words, so a yes means "send it again", never "send it".
+   */
+  function readbackFor(node: TaskGraph['nodes'][number], hold: PendingConfirmation): string {
+    const plain = buildReadback({ capabilityId: node.capability.id, args: node.args })
+    return hold.raised?.triggers.includes('resend') ? `This message may already have been sent. Send it again? ${plain}` : plain
+  }
+
   function pendingViews(graph: TaskGraph, views: Map<string, NodeView>, holds: readonly PendingConfirmation[]): PendingConfirmationView[] {
     return holds.map((hold) => {
       const node = graph.nodes.find((item) => item.id === hold.nodeId)
@@ -715,7 +723,7 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
         capability_id: node?.capability.id ?? '',
         tier: hold.tier,
         targets: capTargets(hold.targets.length > 0 ? hold.targets : (decision?.targets ?? [])),
-        readback: node ? buildReadback({ capabilityId: node.capability.id, args: node.args }) : '',
+        readback: node ? readbackFor(node, hold) : '',
         voice_can_approve: hold.voiceCanApprove && hold.tier < 3,
         taint_sources: (hold.sources ?? []).map((source) => ({ id: source.id, source: source.source, label: excerpt(source.label, CAPS.label) })),
       }

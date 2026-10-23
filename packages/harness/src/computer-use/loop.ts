@@ -1,5 +1,6 @@
-import type { Capability, Tier, ToolResult } from '@omnis/capability-spec'
+import type { Capability, Grant, GrantMethod, Tier, ToolResult } from '@omnis/capability-spec'
 import { z } from 'zod'
+import { buildGrant, type ToolInvoker } from '../executor/index.js'
 import type { ModelGateway } from '../gateway/index.js'
 import { LIMITS } from '../prompts/index.js'
 
@@ -40,6 +41,8 @@ export interface CapabilityInvocation {
   args: Record<string, unknown>
   dryRun: boolean
   idempotencyKey: string
+  /** T-025 (ADR-0011): built here from the T5 decision, at the raised tier, never from the model's output. */
+  grant: Grant
   signal: AbortSignal
 }
 
@@ -97,8 +100,17 @@ export interface ComputerUseOptions {
   invoker: CapabilityInvoker
   /** Capability metadata from capability-spec; base tiers come from here, never the model. */
   capabilities: readonly Capability[]
-  /** Called for every action before it runs. Return false to refuse. */
-  gate: (request: GateRequest) => Promise<boolean>
+  /**
+   * Called for every action before it runs. False refuses. True approves the way the request's confirmation level
+   * implies (`auto`, `notify`, or a click for `confirm`); a gate may instead name how the user approved. A tier 3
+   * action is only ever granted to a click or a key press: a voice answer to one is a refusal.
+   */
+  gate: (request: GateRequest) => Promise<boolean | GrantMethod>
+  /** The harness's granted roots and org domains for the task; the grant carries them to the tool. */
+  roots?: readonly string[]
+  orgDomains?: readonly string[]
+  /** The node this loop runs for, named on every grant. */
+  nodeId?: string
   signal?: AbortSignal
   /** Actions allowed in any 60 s window. Default 20. */
   maxActionsPerMinute?: number
@@ -168,6 +180,8 @@ export async function runComputerUse(options: ComputerUseOptions): Promise<Compu
   let actions = 0
 
   const emit = (event: LoopEvent) => options.record?.(event)
+  const grantFor = (tier: Tier, method: GrantMethod): Grant =>
+    buildGrant({ tier, triggers: [], method, roots: options.roots ?? [], orgDomains: options.orgDomains ?? [], taskId: options.taskId, nodeId: options.nodeId ?? 'computer-use' })
   const stop = (reason: StopReason, detail?: string, summary?: string): ComputerUseResult => {
     emit({ kind: 'stopped', reason })
     return {
@@ -187,6 +201,8 @@ export async function runComputerUse(options: ComputerUseOptions): Promise<Compu
       args: {},
       dryRun: false,
       idempotencyKey: `${options.taskId}:${step}:observe`,
+      // Looking is a read, raised one level for T5 like every screen-driving call; it needs no confirmation below 3.
+      grant: grantFor(raiseForT5(tiers.get(SCREENSHOT) ?? 0), 'auto'),
       signal: kill.signal,
     })
     const after = result.after as { ref?: unknown; path?: unknown; width?: unknown; height?: unknown } | null
@@ -242,15 +258,18 @@ export async function runComputerUse(options: ComputerUseOptions): Promise<Compu
       // An action with no declared capability is refused rather than guessed.
       if (baseTier === undefined) return stop('tool_failed', `${capabilityId} is not a declared capability`)
       const tier = raiseForT5(baseTier)
-      const allowed = await options.gate({
+      const confirmation = confirmationFor(tier)
+      const answer = await options.gate({
         capabilityId,
         baseTier,
         tier,
-        confirmation: confirmationFor(tier),
+        confirmation,
         summary: summarize(action),
         untrustedTarget: true,
       })
-      if (!allowed) return stop('denied')
+      if (answer === false) return stop('denied')
+      const method: GrantMethod = answer === true ? (confirmation === 'confirm' ? 'click' : confirmation) : answer
+      if (tier >= 3 && method !== 'click' && method !== 'key') return stop('denied', 'a tier 3 action needs a click or a key press')
       if (kill.signal.aborted) return stop('killed')
 
       // Sliding window: wait until the oldest stamp leaves it.
@@ -274,6 +293,7 @@ export async function runComputerUse(options: ComputerUseOptions): Promise<Compu
         args,
         dryRun: false,
         idempotencyKey: `${options.taskId}:${steps}`,
+        grant: grantFor(tier, method),
         signal: kill.signal,
       })
       if (yieldedBy(result)) return stop('yielded', result.error?.explanation)
@@ -294,3 +314,22 @@ export async function runComputerUse(options: ComputerUseOptions): Promise<Compu
     external?.removeEventListener('abort', forward)
   }
 }
+
+/** Routes the loop through the harness's ToolInvoker (the launcher's), so a gui.* call carries its grant to the tool. */
+export function viaToolInvoker(invoker: ToolInvoker, nodeId = 'computer-use'): CapabilityInvoker {
+  return {
+    invoke(call) {
+      return invoker.invoke({
+        nodeId,
+        capabilityId: call.capabilityId,
+        rung: call.rung,
+        args: call.args,
+        dryRun: call.dryRun,
+        idempotencyKey: call.idempotencyKey,
+        grant: call.grant,
+        signal: call.signal,
+      })
+    },
+  }
+}
+

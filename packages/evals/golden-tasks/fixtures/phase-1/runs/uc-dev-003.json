@@ -20,9 +20,6 @@
         },
         "args": {
           "path": "/tmp/work/repo",
-          "roots": [
-            "/tmp/work"
-          ],
           "symbol": "loadConfig",
           "next": "readConfig",
           "engine": "lsp"

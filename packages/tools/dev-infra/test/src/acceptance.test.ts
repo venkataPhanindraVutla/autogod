@@ -1,3 +1,4 @@
+import { rootsAsGrant } from '../../../../shared/src/testing/grant.js'
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -7,17 +8,22 @@ import { createLogger } from '../../../../shared/src/index.js'
 import { executeShell, type ShellArgs, type ShellCall } from '../../shell/src/index.js'
 import {
   createPortHost,
-  killPort,
-  lookupPort,
+  killPort as raw_killPort,
+  lookupPort as raw_lookupPort,
   parseJestReport,
   parsePytestReport,
   portKillCapability,
   portLookupCapability,
-  runTests,
+  runTests as raw_runTests,
   shellExecutor,
   testRun,
   testRunCapability,
 } from './index.js'
+
+// T-025: these tests name roots beside the arguments; the helper turns them into the grant, as the executor does.
+const killPort = rootsAsGrant(raw_killPort)
+const lookupPort = rootsAsGrant(raw_lookupPort)
+const runTests = rootsAsGrant(raw_runTests)
 
 const dirs: string[] = []
 const jestFixture = readFileSync(path.join(import.meta.dirname, 'fixtures/jest-failed.json'), 'utf8')

@@ -67,6 +67,7 @@
       ],
       "cwd": "..",
       "enabled": true,
+      "optionalEnv": ["OMNIS_NATIVE_HELPER", "OMNIS_DOCKER_BIN", "OMNIS_AWS_BIN", "OMNIS_GCLOUD_BIN", "OMNIS_AZ_BIN"],
       "platforms": [
         "darwin",
         "linux",

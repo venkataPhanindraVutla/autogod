@@ -17,7 +17,7 @@ export type {
   ToolCall,
   ToolInvoker,
 } from './run.js'
-export { buildGrant, canonicalJson, idempotencyKeyFor, legacyArgsFromGrant, probeGrant, reservedKeysIn } from './grant.js'
+export { buildGrant, canonicalJson, idempotencyKeyFor, probeGrant, reservedKeysIn } from './grant.js'
 export { probeGraph } from './probe.js'
 export type { NodeProbe, ProbeInput } from './probe.js'
 export { openCheckpointStore } from './store.js'

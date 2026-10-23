@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { z } from 'zod'
-import { RESERVED_ARG_KEYS, type ToolResult } from '@omnis/capability-spec'
+import { type ToolResult } from '@omnis/capability-spec'
 import { loadGoldenTasks, loadPlans, resolvePlan, substitute, type GoldenTask, type PlanFile, type ResolvedPlan } from '../../../evals/golden-tasks/src/index.js'
 import { SETUPS, helperFixtures, installStandInClis, pdfWithText, type SetupContext } from '../../../evals/golden-tasks/src/test-support/phase4-setup.js'
 import { openCheckpointStore, type ToolCall, type ToolInvoker } from '../executor/index.js'
@@ -49,15 +49,6 @@ const outcomes: Outcome[] = []
 
 function readTasks(): GoldenTask[] {
   return PHASES.flatMap((phase) => [...loadGoldenTasks(path.join(FIXTURES, phase, 'tasks'))])
-}
-
-/**
- * The plans were written before ADR-0011 and some carry `roots`, `policy` or `confirmed` in a node's arguments. A planner
- * may not emit those keys now (the plan is invalid); the harness writes them from its grant. The scripted model here
- * emits what a planner can. The roots the tools see are the policy roots of this run, the test directory.
- */
-function plannerArgs(args: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.entries(args).filter(([key]) => !(RESERVED_ARG_KEYS as readonly string[]).includes(key)))
 }
 
 /** The ADR-0011 tier probe: a tier-0 dry run sent before the first confirmation. It applies nothing and is not a node's result. */
@@ -137,9 +128,6 @@ describe.skipIf(!enabled)('T-406 phase-4 golden tasks on Linux, through the real
     const servers = manifest.servers.map(({ env: { OMNIS_GUI_LIVE: _live, ...env }, ...server }) => ({
       ...server,
       enabled: true,
-      // Finding for the integrator: the committed manifest does not hand the helper to dev-infra, whose shell needs its PTY on Linux.
-      // Applied here, not in config/, because on macOS it would switch the dev shell from the python bridge to the helper.
-      optionalEnv: server.id === 'dev-infra' ? [...server.optionalEnv, 'OMNIS_NATIVE_HELPER'] : server.optionalEnv,
       env: server.id === 'native-os' ? { ...env, ...fixtureEnv } : env,
       grantedRoots: server.grantedRoots.length > 0 && !server.grantedRoots.includes('data:browser') ? [base] : server.grantedRoots,
     }))
@@ -237,7 +225,7 @@ describe.skipIf(!enabled)('T-406 phase-4 golden tasks on Linux, through the real
       const nodes = task.graph.nodes.map((node) => ({
         id: node.id,
         capability_id: node.capability.id,
-        args: plannerArgs(substitute(plan.nodes.get(node.id)?.args ?? {}, ctx.vars)),
+        args: substitute(plan.nodes.get(node.id)?.args ?? {}, ctx.vars),
         depends_on: node.depends_on,
       }))
       script = [{ nodes }]

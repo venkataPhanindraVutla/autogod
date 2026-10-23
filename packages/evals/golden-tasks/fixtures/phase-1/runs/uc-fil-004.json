@@ -20,9 +20,6 @@
         },
         "args": {
           "path": "/tmp/work/notes.txt",
-          "roots": [
-            "/tmp/work"
-          ],
           "mode": "644"
         },
         "depends_on": [],

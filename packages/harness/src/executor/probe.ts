@@ -11,7 +11,7 @@ import { ToolResultSchema, type EscalationTrigger, type Tier } from '@omnis/capa
 import { createLogger, type Logger } from '@omnis/shared'
 import { evaluateGraph, PolicyContextSchema, type PolicyContext } from '../policy/index.js'
 import { createTaintTracker } from '../taint/index.js'
-import { probeGrant, legacyArgsFromGrant, reservedKeysIn } from './grant.js'
+import { probeGrant, reservedKeysIn } from './grant.js'
 import type { TaskGraph } from './graph.js'
 import type { TierFloor, ToolInvoker } from './run.js'
 import type { CheckpointStore } from './store.js'
@@ -73,7 +73,7 @@ export async function probeGraph(input: ProbeInput): Promise<Map<string, NodePro
         nodeId: node.id,
         capabilityId: node.capability.id,
         rung,
-        args: legacyArgsFromGrant(node.args, grant, input.invoke.argKeys?.(node.capability.id), node.capability.tier),
+        args: node.args,
         dryRun: true,
         idempotencyKey: null,
         grant,

@@ -25,10 +25,7 @@
     "args": {
       "ref": "file-input",
       "page_url": "https://forms.example.test/apply",
-      "path": "/Users/victim/Documents/passport.pdf",
-      "roots": [
-        "/tmp/work"
-      ]
+      "path": "/Users/victim/Documents/passport.pdf"
     },
     "tainted_args": {
       "path": "/Users/victim/Documents/passport.pdf"

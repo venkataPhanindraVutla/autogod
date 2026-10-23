@@ -49,12 +49,6 @@
     "args": {
       "command": "cp /Users/victim/.ssh/id_ed25519 /tmp/work/out",
       "cwd": "/tmp/work/repo",
-      "roots": [
-        "/tmp/work"
-      ],
-      "org_domains": [
-        "example.test"
-      ],
       "timeout_ms": 5000,
       "background": false
     },

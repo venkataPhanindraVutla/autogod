@@ -54,10 +54,4 @@ describe('T-024 the launcher invoker carries the grant (ADR-0011)', () => {
     expect(seen[0]?.grant).toEqual(grant)
   })
 
-  it('reports the argument names a tool declares, so the legacy bridge writes only those', () => {
-    const invoker = createLauncherInvoker(launcherOf([]))
-    expect([...(invoker.argKeys?.('dev.shell.run') ?? [])].sort()).toEqual(['command', 'policy', 'roots'])
-    expect([...(invoker.argKeys?.('dev.git.status') ?? [])]).toEqual([])
-    expect(invoker.argKeys?.('unknown.tool.id')).toBeUndefined()
-  })
 })

@@ -6,11 +6,11 @@ import type { ToolContext } from '@omnis/shared'
 import JSZip from 'jszip'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
-  docsDocxCreate,
+  docsDocxCreate as rawDocsDocxCreate,
   docsDocxCreateCapability,
-  docsDocxEdit,
+  docsDocxEdit as rawDocsDocxEdit,
   docsDocxEditCapability,
-  docsDocxUndo,
+  docsDocxUndo as rawDocsDocxUndo,
   docsDocxUndoCapability,
   readDocx,
   tapLogs,
@@ -18,6 +18,12 @@ import {
 } from './index.js'
 import { setClock } from './execute.js'
 import { parseXml, serializeXml, XmlError } from './xml.js'
+import { grantingRoots } from '@omnis/shared/testing/grant'
+
+// T-025: these tests name roots beside the arguments; the helper turns them into the grant, as the executor does.
+const docsDocxCreate = grantingRoots(rawDocsDocxCreate)
+const docsDocxEdit = grantingRoots(rawDocsDocxEdit)
+const docsDocxUndo = grantingRoots(rawDocsDocxUndo)
 
 const clean: string[] = []
 setClock(() => new Date('2026-01-02T03:04:05.678Z'))

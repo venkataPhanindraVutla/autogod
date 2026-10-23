@@ -71,37 +71,3 @@ export function idempotencyKeyFor(input: { taskId: string; nodeId: string; args:
   return hash.digest('hex')
 }
 
-/**
- * BRIDGE until T-025 lands; T-025 deletes this function.
- *
- * Tools that still read their safety inputs from arguments get them here,
- * written by the harness from the grant, after the planner's reserved keys
- * were rejected. Only keys the tool's schema declares are written: a strict
- * schema would refuse the others. `resend_confirmed` and `bin` are never
- * written, so a plan cannot reach a re-send or choose an executable.
- *
- * `accepted` is the set of property names the tool advertises. Without it the
- * arguments are returned unchanged.
- *
- * `policy` is written only when the grant goes beyond what the tool grants itself
- * by default (a tier above the capability's own, or approved triggers). Absent,
- * the tool's own ceiling is its base tier with no trigger approved, which is never
- * wider than the grant. Writing `allowed_tier: grant.tier` unconditionally would
- * put a tier-1 tool's ceiling below the tier-2 shell it wraps and refuse it.
- */
-export function legacyArgsFromGrant(
-  args: Record<string, unknown>,
-  grant: Grant,
-  accepted: ReadonlySet<string> | undefined,
-  baseTier: Tier,
-): Record<string, unknown> {
-  if (!accepted) return args
-  const out: Record<string, unknown> = { ...args }
-  if (accepted.has('policy') && (grant.tier > baseTier || grant.triggers.length > 0)) out.policy = { allowed_tier: grant.tier, triggers: [...grant.triggers] }
-  if (accepted.has('roots')) out.roots = [...grant.roots]
-  if (accepted.has('org_domains')) out.org_domains = [...grant.org_domains]
-  if (accepted.has('confirmed') && grant.tier === 3 && (grant.method === 'click' || grant.method === 'key')) {
-    out.confirmed = true
-  }
-  return out
-}

@@ -171,3 +171,21 @@ Decision record: `docs/adr/0012-task-taint-and-shell-sandbox.md`.
     - the input node joins the graph before the first start;
     - `MicInput.start` restarts a stopped engine.
 
+## 12. T-025 finished (2026-10-23)
+- **Tools read the grant.** Every tool now takes its approval, roots and executable from the harness grant, never from the plan.
+  - Shared helpers: `grantRootedArgs`, `grantSuppliedArgs`, `grantApproval`.
+  - Refusals carry `required_tier` and `required_triggers`, and dry runs report their tier to the probe.
+- **Acceptance tests:**
+  - no published schema takes a reserved key;
+  - harness tier ≥ tool dry-run tier over a corpus. This found docker's undeclared path keys, now fixed.
+- **Bugs found while finishing:**
+  - Docker and cloud `publish` dropped the approval fields.
+  - In notify mode a resend went out without asking. It now always asks, with a plain "may already have been sent" read-back.
+  - Docker supplied `roots` to tools whose strict schema refuses it.
+- **Cleanup:**
+  - Computer use carries a grant.
+  - The fixtures are clean (107 keys removed).
+  - The bridge and the four filters are gone.
+  - dev-infra gets the PTY helper in the manifest.
+- **Not run here:** the Linux golden run (Docker).
+

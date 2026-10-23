@@ -92,8 +92,9 @@ function tempDir(): string {
   return dir
 }
 
-function granted(dir: string, file: string): { path: string; roots: string[] } {
-  return { path: file, roots: [dir] }
+/** T-025: the folder a call may touch comes from the harness grant, never from the arguments. */
+function grantFor(dir: string) {
+  return { ...GRANT, roots: [dir] }
 }
 
 function guardFs(outsideDir: string): StubFs {
@@ -197,7 +198,8 @@ describe('T-013 stub tools', () => {
     expect(listed.result?.tools?.map((tool) => tool.name)).toEqual(['stub.fs.read', 'stub.fs.delete'])
     const called = await client.request('tools/call', {
       name: 'stub.fs.read',
-      arguments: granted(dir, file),
+      arguments: { path: file },
+      grant: grantFor(dir),
     })
     expect(called.result?.structuredContent?.ok).toBe(true)
     expect(called.result?.structuredContent?.after).toEqual({ text: 'hello from temp' })
@@ -212,7 +214,8 @@ describe('T-013 stub tools', () => {
     await initialize(client)
     const called = await client.request('tools/call', {
       name: 'stub.fs.read',
-      arguments: granted(dir, missing),
+      arguments: { path: missing },
+      grant: grantFor(dir),
     })
     expect(called.result?.structuredContent?.ok).toBe(false)
     expect(called.result?.structuredContent?.error?.code).toBe('E_UNSUPPORTED')
@@ -233,7 +236,8 @@ describe('T-013 stub tools', () => {
     await initialize(client)
     const called = await client.request('tools/call', {
       name: 'stub.fs.read',
-      arguments: granted(dir, file),
+      arguments: { path: file },
+      grant: grantFor(dir),
     })
     chmodSync(file, 0o644)
     expect(called.result?.structuredContent?.error?.code).toBe('E_DENIED')
@@ -253,10 +257,10 @@ describe('T-013 stub tools', () => {
     await initialize(client)
     const live = await client.request('tools/call', {
       name: 'stub.fs.delete',
-      arguments: granted(dir, file),
+      arguments: { path: file },
       dry_run: false,
       idempotency_key: 'live-once',
-      grant: GRANT,
+      grant: grantFor(dir),
     })
     expect(live.result?.structuredContent?.ok).toBe(true)
     expect(live.result?.structuredContent?.dry_run).toBe(true)
@@ -269,10 +273,10 @@ describe('T-013 stub tools', () => {
     expect(JSON.stringify(live)).not.toContain(BODY)
     const replay = await client.request('tools/call', {
       name: 'stub.fs.delete',
-      arguments: granted(dir, file),
+      arguments: { path: file },
       dry_run: false,
       idempotency_key: 'live-once',
-      grant: GRANT,
+      grant: grantFor(dir),
     })
     expect(replay.result?.structuredContent?.dry_run).toBe(true)
     expect(readFileSync(file, 'utf8')).toBe(`${SECRET}\n${BODY}`)
@@ -287,10 +291,10 @@ describe('T-013 stub tools', () => {
     await initialize(client)
     const called = await client.request('tools/call', {
       name: 'stub.fs.delete',
-      arguments: { path: `sk-live-secretvalue/${BODY}`, roots: [dir] },
+      arguments: { path: `sk-live-secretvalue/${BODY}` },
       dry_run: false,
       idempotency_key: 'relative',
-      grant: GRANT,
+      grant: grantFor(dir),
     })
     expect(called.result?.structuredContent?.ok).toBe(false)
     expect(called.result?.structuredContent?.dry_run).toBe(true)
@@ -321,20 +325,22 @@ describe('T-013 stub tools', () => {
     })
     const binaryRead = await client.request('tools/call', {
       name: 'stub.fs.read',
-      arguments: granted(dir, binary),
+      arguments: { path: binary },
+      grant: grantFor(dir),
     })
     const folder = path.join(dir, 'folder')
     mkdirSync(folder)
     const directoryRead = await client.request('tools/call', {
       name: 'stub.fs.read',
-      arguments: granted(dir, folder),
+      arguments: { path: folder },
+      grant: grantFor(dir),
     })
     await client.request('tools/call', {
       name: 'stub.fs.delete',
-      arguments: granted(dir, file),
+      arguments: { path: file },
       dry_run: false,
       idempotency_key: 'log-check',
-      grant: GRANT,
+      grant: grantFor(dir),
     })
     expect(binaryRead.result?.structuredContent?.error?.code).toBe('E_UNSUPPORTED')
     expect(directoryRead.result?.structuredContent?.error?.code).toBe('E_UNSUPPORTED')
@@ -362,15 +368,16 @@ describe('T-013 stub tools', () => {
     await initialize(client)
     const read = await client.request('tools/call', {
       name: 'stub.fs.read',
-      arguments: granted(root, outsideFile),
+      arguments: { path: outsideFile },
+      grant: grantFor(root),
     })
     const escaped = path.resolve(root, '..', path.basename(outsideDir), 'secret.txt')
     const deleted = await client.request('tools/call', {
       name: 'stub.fs.delete',
-      arguments: granted(root, escaped),
+      arguments: { path: escaped },
       dry_run: false,
       idempotency_key: 'outside',
-      grant: GRANT,
+      grant: grantFor(root),
     })
     expect(read.result?.structuredContent?.ok).toBe(false)
     expect(read.result?.structuredContent?.error?.code).toBe('E_DENIED')

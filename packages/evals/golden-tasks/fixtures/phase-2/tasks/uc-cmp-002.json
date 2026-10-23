@@ -117,9 +117,6 @@
             "/tmp/work/receipts/a",
             "/tmp/work/receipts/b"
           ],
-          "roots": [
-            "/tmp/work"
-          ],
           "schema": "receipt_total"
         },
         "depends_on": [
@@ -153,9 +150,6 @@
         },
         "args": {
           "path": "/tmp/work/expenses.xlsx",
-          "roots": [
-            "/tmp/work"
-          ],
           "rows_from": "parse"
         },
         "depends_on": [
@@ -188,9 +182,6 @@
         },
         "args": {
           "path": "/tmp/work/expenses.xlsx",
-          "roots": [
-            "/tmp/work"
-          ],
           "cell": "B100",
           "formula": "=SUM(B2:B99)",
           "recalc": true
@@ -225,9 +216,6 @@
         },
         "args": {
           "path": "/tmp/work/expenses.xlsx",
-          "roots": [
-            "/tmp/work"
-          ],
           "apply": true
         },
         "depends_on": [
@@ -260,9 +248,6 @@
         },
         "args": {
           "path": "/tmp/work/expenses.xlsx",
-          "roots": [
-            "/tmp/work"
-          ],
           "kind": "bar",
           "range": "A1:B99"
         },
@@ -300,10 +285,7 @@
             "/tmp/work/receipts/a",
             "/tmp/work/receipts/b"
           ],
-          "dest": "/tmp/work/receipts-merged.pdf",
-          "roots": [
-            "/tmp/work"
-          ]
+          "dest": "/tmp/work/receipts-merged.pdf"
         },
         "depends_on": [
           "parse"
@@ -332,16 +314,10 @@
           "to": [
             "accounting@example.test"
           ],
-          "org_domains": [
-            "example.test"
-          ],
           "subject": "Expense receipts",
           "attachments": [
             "/tmp/work/expenses.xlsx",
             "/tmp/work/receipts-merged.pdf"
-          ],
-          "roots": [
-            "/tmp/work"
           ],
           "show_review_table": true
         },
@@ -378,9 +354,6 @@
           "draft_from": "review",
           "to": [
             "accounting@example.test"
-          ],
-          "org_domains": [
-            "example.test"
           ]
         },
         "depends_on": [

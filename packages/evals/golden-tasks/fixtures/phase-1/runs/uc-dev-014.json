@@ -17,9 +17,6 @@
           "port": 3000,
           "protocol": "tcp",
           "cwd": "/tmp/work/repo",
-          "roots": [
-            "/tmp/work"
-          ],
           "timeout_ms": 5000
         },
         "depends_on": [],
@@ -57,9 +54,6 @@
           "protocol": "tcp",
           "pid": 4242,
           "cwd": "/tmp/work/repo",
-          "roots": [
-            "/tmp/work"
-          ],
           "timeout_ms": 5000
         },
         "depends_on": [

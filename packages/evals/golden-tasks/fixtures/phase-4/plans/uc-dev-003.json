@@ -4,9 +4,6 @@
     "refactor": {
       "args": {
         "root": "{{work}}/repo",
-        "roots": [
-          "{{work}}"
-        ],
         "file": "src.ts",
         "line": 1,
         "character": 17,

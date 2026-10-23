@@ -1,11 +1,23 @@
+import { rootsAsGrant } from '../../../../shared/src/testing/grant.js'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createId } from '../../../../shared/src/index.js'
 import type { HelperCall } from '../../../../shared/src/platform/index.js'
-import { createPortHost, isOwned, killPort, lookupPort, windowsImageName, type PortHost } from './index.js'
+import {
+  createPortHost,
+  isOwned,
+  killPort as raw_killPort,
+  lookupPort as raw_lookupPort,
+  windowsImageName,
+  type PortHost,
+} from './index.js'
 import { createHelperProcSource, WINDOWS_OTHER_UID, WINDOWS_OWN_UID } from './proc-helper.js'
+
+// T-025: these tests name roots beside the arguments; the helper turns them into the grant, as the executor does.
+const killPort = rootsAsGrant(raw_killPort)
+const lookupPort = rootsAsGrant(raw_lookupPort)
 
 const dirs: string[] = []
 afterEach(() => {
