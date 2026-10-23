@@ -277,6 +277,8 @@ export interface DoneStep {
   /** The planner's own arguments for the step, as JSON. */
   args: string
   after: string
+  /** Set when the middle of a long result was left out; the start and the end are kept. */
+  omitted_chars?: number
   content?: 'shape_only'
 }
 

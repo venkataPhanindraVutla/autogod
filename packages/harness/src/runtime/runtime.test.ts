@@ -1033,6 +1033,24 @@ describe('ADR-0013 the step-by-step loop', () => {
     expect(live(invoker).some((call) => call.capabilityId === 'files.crud.delete')).toBe(false)
   })
 
+  it('a long result keeps its start and its end, says how much is missing, and stays within the cap', async () => {
+    const invoker = fakeInvoker()
+    invoker.results.set('files.crud.read', (call) => ok(call, { log: `START ${'x'.repeat(9000)} ERROR-AT-END` }))
+    const b = await boot({ invoker, script: { fast: [single], reason: [findPlan, { nodes: [], reply: 'It failed at the end.' }] } })
+    await b.submit('why did it fail')
+    await until(() => b.ofType('task.finished').length === 1)
+    const asked = b.seen.filter((item) => item.alias === 'reason')[1]?.input as { done: Array<{ after: string; omitted_chars?: number }> }
+    const step = asked.done[0]!
+    expect(step.after).toHaveLength(4000)
+    expect(step.after.startsWith('{"log":"START')).toBe(true)
+    expect(step.after).toContain('ERROR-AT-END')
+    expect(step.after).toMatch(/characters omitted/)
+    // Left out = the full length minus what was kept; the marker takes part of the 4000.
+    const full = JSON.stringify({ log: `START ${'x'.repeat(9000)} ERROR-AT-END` }).length
+    const marker = step.after.match(/ …\[\d+ characters omitted\]… /)![0].length
+    expect(step.omitted_chars).toBe(full - (4000 - marker))
+  })
+
   it('a note added while the task waits is planned with at the next round, even when nothing was read', async () => {
     const invoker = fakeInvoker()
     invoker.results.set('files.crud.read', (call) => ok(call, { size: 12 }))

@@ -48,3 +48,11 @@
   - At most 5 notes per task.
   - A task waiting on a question takes `task.answer`, not a note.
   - A note cannot change a step that is already waiting for confirmation. Rejecting that step ends the task, so the user asks again.
+
+## Amendment 2 — long results (same date)
+- **What changed:**
+  - A result over the per-step cap keeps its start (60%) and its end (40%), with ` …[N characters omitted]… ` between them, and the step carries `omitted_chars`. A failing command prints its error last.
+  - The total budget is given to the newest steps first, so a later round is not starved by earlier ones.
+  - The catalog is at version 2, with the matching rule: never guess the missing part.
+- **Rejected:** saving full results to files for the model to page through. Results never touch disk (T-031), and no tool reads a stored result back in sections. Revisit together with an opt-in for private content.
+

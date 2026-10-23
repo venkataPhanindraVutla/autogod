@@ -16,15 +16,15 @@ function sources(dir: string, out: string[] = []): string[] {
 describe('ADR-0014 prompt catalog', () => {
   it('pins the content: change a word or a limit and bump the version with it', () => {
     const digest = createHash('sha256').update(JSON.stringify(CATALOG)).digest('hex').slice(0, 16)
-    expect({ version: CATALOG.version, digest }).toEqual({ version: 1, digest: expect.any(String) })
-    expect(digest).toMatchInlineSnapshot(`"92510e30253283da"`)
+    expect(CATALOG.version).toBe(2)
+    expect(digest).toMatchInlineSnapshot(`"efeb60ad093afafa"`)
   })
 
   it('rejects an unknown key, a missing prompt and a wrong version', () => {
     expect(CatalogSchema.safeParse({ ...CATALOG, extra: true }).success).toBe(false)
     const { planner_next: _dropped, ...rest } = CATALOG.prompts
     expect(CatalogSchema.safeParse({ ...CATALOG, prompts: rest }).success).toBe(false)
-    expect(CatalogSchema.safeParse({ ...CATALOG, version: 2 }).success).toBe(false)
+    expect(CatalogSchema.safeParse({ ...CATALOG, version: 1 }).success).toBe(false)
   })
 
   it('every prompt is used by the harness, and the safety sentences are present', () => {

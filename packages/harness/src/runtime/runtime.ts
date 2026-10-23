@@ -157,6 +157,23 @@ function roundsOf(graph: TaskGraph): number {
   return rounds
 }
 
+/**
+ * A long result keeps its start and its end: a failing command prints its error last. The marker says how much was
+ * left out and counts toward `max`, so the cap holds exactly.
+ */
+function clip(text: string, max: number): { text: string; omitted: number } {
+  if (text.length <= max) return { text, omitted: 0 }
+  let marker = ''
+  let room = max
+  for (let i = 0; i < 2; i += 1) {
+    marker = ` …[${text.length - room} characters omitted]… `
+    room = max - marker.length
+  }
+  if (room <= 0) return { text: text.slice(0, max), omitted: text.length - max }
+  const head = Math.ceil(room * 0.6)
+  return { text: `${text.slice(0, head)}${marker}${text.slice(text.length - (room - head))}`, omitted: text.length - room }
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
@@ -719,20 +736,27 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
     const steps: DoneStep[] = []
     let readSucceeded = false
     let budget = REPLY_CAPS.total
-    for (const planned of graph.nodes) {
+    // Newest first, so a later round is never starved by the steps before it; shown in plan order.
+    for (const planned of [...graph.nodes].reverse()) {
       const done = actions.get(planned.id)?.result
       if (!succeeded.has(planned.id) || !done?.ok) continue
       if (planned.capability.tier === 0) readSucceeded = true
       if (done.after === null || done.after === undefined || budget <= 0) continue
       const local = keepsContentLocal(planned.capability, done) || /"untrusted":\s*true/.test(safeJson(done.after) ?? '')
-      let text = safeJson(local ? shapeOf(done.after) : done.after)
-      if (text === undefined) continue
-      text = text.slice(0, Math.min(REPLY_CAPS.result, budget))
+      const full = safeJson(local ? shapeOf(done.after) : done.after)
+      if (full === undefined) continue
+      const { text, omitted } = clip(full, Math.min(REPLY_CAPS.result, budget))
       budget -= text.length
       const args = (safeJson(planned.args) ?? '{}').slice(0, REPLY_CAPS.args)
-      steps.push({ capability_id: planned.capability.id, args, after: text, ...(local ? { content: 'shape_only' as const } : {}) })
+      steps.push({
+        capability_id: planned.capability.id,
+        args,
+        after: text,
+        ...(omitted > 0 ? { omitted_chars: omitted } : {}),
+        ...(local ? { content: 'shape_only' as const } : {}),
+      })
     }
-    return { steps, readSucceeded }
+    return { steps: steps.reverse(), readSucceeded }
   }
 
   /**

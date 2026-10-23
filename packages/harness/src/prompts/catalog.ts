@@ -12,7 +12,7 @@ const PromptSchema = z.strictObject({
 })
 
 const CatalogSchema = z.strictObject({
-  version: z.literal(1),
+  version: z.literal(2),
   prompts: z.strictObject({
     planner_plan: PromptSchema,
     planner_next: PromptSchema,
@@ -52,7 +52,7 @@ const PLAN_RULES = [
 
 export const CATALOG: PromptCatalog = Object.freeze(
   CatalogSchema.parse({
-    version: 1,
+    version: 2,
     prompts: {
       planner_plan: { task: 'emit a task graph', rules: PLAN_RULES },
       planner_next: {
@@ -62,6 +62,7 @@ export const CATALOG: PromptCatalog = Object.freeze(
           'If the request is complete, return no nodes and a reply of one or two short plain sentences that answers the user from the results.',
           'If it needs more steps and the results now supply their arguments, return only those steps, never one that already ran, and an empty reply.',
           'A result marked shape_only lists field names and counts only: never guess its contents and never take an argument from it.',
+          'A result with omitted_chars was cut in the middle: its start and its end are shown; never guess the missing part.',
           'A clarification added while the task ran comes from the user during the task and takes precedence over the original request.',
           ...PLAN_RULES,
         ],

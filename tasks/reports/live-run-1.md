@@ -130,3 +130,16 @@ Decision record: `docs/adr/0012-task-taint-and-shell-sandbox.md`.
   - Two T-024 exploit tests were updated to this stronger behaviour.
 - **Tests:** 2099 passed, 27 skipped, 0 failed. Typecheck and lint are clean.
 
+## 10. Built after the Whittle review (2026-10-23)
+- **Step-by-step loop (ADR-0013).**
+  - "Delete the largest file in work" now runs a lookup, plans the delete from the result, asks for the tier-3 click and answers.
+  - Each added step goes through the same policy, probe, confirmation and taint holds as the first plan.
+- **Steering notes.** "Add to running task" in the command bar. The note is planned with at the next round.
+- **Long results.** The head and tail are kept and the omitted size is marked, so command errors at the end are not lost.
+- **Prompt catalog (ADR-0014).** All harness prompts and limits are in one versioned file with a pinned hash.
+- **Model trust (ADR-0014).** An unknown planning model can't auto-run tier 2 steps or plan tier 3 steps.
+- **Not built:**
+  - encrypted task text, which needs a Keychain item with the owner present;
+  - streaming replies, which are low value now.
+- **Tests:** 2116 passed, 27 skipped, 0 failed. Typecheck and lint are clean.
+

@@ -195,6 +195,11 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 - [x] Specialist scope keeps the `when` selectors (it dropped them).
 - [ ] Sandbox the fixed-command callers too (`dev.test.run`, the docker runner, the codex worktree), and Linux (bubblewrap).
 - [ ] `glob_delete` fires on any `?`, including the shell's `$?`: narrow it to arguments of delete commands.
-- [ ] Next: ADR for the step-by-step agent loop (the model sees each result before the next step). Revisit navigation as an outbound step there.
-- [ ] Then: prompts and limits in versioned config, a steering inbox, large outputs saved to files, model trust tiers, encrypted task text, streaming replies.
+- [x] **ADR-0013 step-by-step loop:** after a run that read something, one call answers or adds the steps the results make possible (at most 4 rounds; private content shape-only).
+- [x] **Steering notes:** `task.steer` and the "Add to running task" toggle.
+- [x] **Long results:** head and tail kept, with the omitted size; the budget goes to the newest steps first.
+- [x] **ADR-0014:** one versioned prompt catalog with a pinned hash; trust levels for planning models (an untrusted planner gets `ask` mode and cannot plan tier 3).
+- [ ] **Encrypt task text at rest** (`tasks.sqlite` request text, clarifications, graph args). Needs a new Keychain item, so it waits for the owner to be present.
+- [ ] Streaming replies: low value while replies are one or two sentences and dictation has no spoken output.
+- [ ] Revisit navigation as an outbound step; an opt-in to show private content to the planner (would let "reply to that email" work).
 
