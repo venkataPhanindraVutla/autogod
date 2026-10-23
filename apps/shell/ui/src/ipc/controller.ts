@@ -58,6 +58,9 @@ export function createShellController(bridge: IpcBridge): ShellController {
     cancel(taskId) {
       run(bridge.call('task.cancel', { task_id: taskId }))
     },
+    steer(taskId, text) {
+      run(bridge.call('task.steer', { task_id: taskId, text }))
+    },
   }
 
   return {

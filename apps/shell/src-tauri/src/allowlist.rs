@@ -6,6 +6,7 @@
 pub const ALLOWED_METHODS: &[&str] = &[
     "task.submit",
     "task.answer",
+    "task.steer",
     "task.confirm",
     "task.reject",
     "task.resume_human",

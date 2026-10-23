@@ -39,4 +39,12 @@
 - **Now possible:** tasks with a lookup step, such as "find X, then act on it". Each added step shows up as a re-announced plan, and each is confirmed by its own tier.
 - **Still not possible:** acting on what a private or untrusted read said, such as replying to the sender of an email, because the model sees only the shape of that content. Lifting this means sending private content to the model; that needs an explicit user setting and a new ADR.
 - **Costs:** a task that reads costs one `reason` call where it used to cost one `fast` call. A task that adds steps costs one more call per round.
-- **Steering:** a steering inbox (messages typed mid-task, applied at the next round) can now be built on this loop.
+
+## Amendment 1 — steering notes (same date)
+- **What the user does.** `task.steer {task_id, text}` adds a note to a task that is planning, running, waiting for a confirmation or waiting on the user. In the shell this is the "Add to running task" toggle in the command bar.
+- **Where it is stored.** The note is saved with the task as a clarification under "added while the task ran", so it survives a restart, and it becomes part of the request the next round plans with.
+- **When it applies.** A pending note gets a follow-up round even when nothing was read.
+- **Limits:**
+  - At most 5 notes per task.
+  - A task waiting on a question takes `task.answer`, not a note.
+  - A note cannot change a step that is already waiting for confirmation: reject it, and the note applies to the re-plan.

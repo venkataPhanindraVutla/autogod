@@ -38,6 +38,16 @@ describe('T-305 host hooks for T-301', () => {
     expect(handleCommandSubmit('  hello  ', actions)).toBe(true)
     expect(sent).toEqual(['hello'])
   })
+
+  it('ADR-0013: with a running task chosen, the command is a note for it, not a new task', () => {
+    const sent: string[] = []
+    const notes: Array<[string, string]> = []
+    const actions = { submit: (t: string) => void sent.push(t), confirm() {}, reject() {}, resumeHuman() {}, cancel() {}, steer: (id: string, t: string) => void notes.push([id, t]) }
+    expect(handleCommandSubmit(' only the pdfs ', actions, 't1')).toBe(true)
+    expect(handleCommandSubmit('new request', actions, null)).toBe(true)
+    expect(notes).toEqual([['t1', 'only the pdfs']])
+    expect(sent).toEqual(['new request'])
+  })
 })
 
 describe('T-305 voice wiring', () => {

@@ -140,27 +140,48 @@ function Tray({ view }: { view: ShellView['tray'] }) {
   )
 }
 
-/** Blank input is ignored. Returns whether a submit was sent, so the form knows to clear itself. */
-export function handleCommandSubmit(text: string, actions?: ShellActions): boolean {
+/**
+ * Blank input is ignored. Returns whether a submit was sent, so the form knows to clear itself. With `steerTaskId`
+ * the text is a note for that running task (ADR-0013), not a new request.
+ */
+export function handleCommandSubmit(text: string, actions?: ShellActions, steerTaskId?: string | null): boolean {
   const trimmed = text.trim()
   if (!trimmed || !actions) return false
-  actions.submit(trimmed)
+  if (steerTaskId && actions.steer) actions.steer(steerTaskId, trimmed)
+  else actions.submit(trimmed)
   return true
 }
 
 function CommandBar({ view, actions, inputRef }: { view: ShellView['command']; actions?: ShellActions; inputRef?: Ref<HTMLInputElement> }) {
+  const [steering, setSteering] = useState(false)
+  const steerTo = steering && view.steerTaskId && actions?.steer ? view.steerTaskId : null
   return (
     <Panel name="command" title="Command">
       {view.question ? <p className="mb-2 text-sm">{view.question}</p> : null}
       <form
+        className="flex gap-2"
         onSubmit={(event) => {
           event.preventDefault()
           const form = event.currentTarget
           const input = form.elements.namedItem('command')
-          if (input instanceof HTMLInputElement && handleCommandSubmit(input.value, actions)) form.reset()
+          if (input instanceof HTMLInputElement && handleCommandSubmit(input.value, actions, steerTo)) {
+            form.reset()
+            setSteering(false)
+          }
         }}
       >
-        <Input ref={inputRef} name="command" aria-label="Command" placeholder={view.question ? 'Answer' : view.placeholder} autoComplete="off" />
+        <Input
+          ref={inputRef}
+          name="command"
+          aria-label="Command"
+          placeholder={view.question ? 'Answer' : steerTo ? 'Add a note to the running task' : view.placeholder}
+          autoComplete="off"
+        />
+        {view.steerTaskId && actions?.steer ? (
+          <Button type="button" variant="outline" size="sm" data-steer aria-pressed={steering} onClick={() => setSteering((on) => !on)}>
+            Add to running task
+          </Button>
+        ) : null}
       </form>
     </Panel>
   )

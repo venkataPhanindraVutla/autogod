@@ -27,6 +27,9 @@ import type { TaskRecord, TaskStore } from './store.js'
 import { cap, excerpt, summarizeResult } from './summary.js'
 
 const MAX_CLARIFICATIONS = 3
+/** ADR-0013: steering notes are stored as clarifications under this question, so they survive a restart. */
+const STEERED = 'added while the task ran'
+const MAX_STEERS = 5
 
 export interface TaskRuntimeOptions {
   gateway: ModelGateway
@@ -59,6 +62,8 @@ export interface TaskRuntime {
   /** `options.recipeId` starts the task from that recipe by id (trigger targets): no router, no planner. Not reachable over IPC. */
   submit(params: TaskSubmitParams, options?: { recipeId?: string }): { task_id: string }
   answer(params: { task_id: string; text: string }): TaskAck
+  /** ADR-0013: a note added while the task runs; the next follow-up round plans with it. */
+  steer(params: { task_id: string; text: string }): TaskAck
   confirm(params: TaskConfirmParams & { task_id: string }): TaskAck
   reject(params: { task_id: string }): Promise<TaskAck>
   resumeHuman(params: { task_id: string; node_id: string }): TaskAck
@@ -178,6 +183,8 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
   // the whole task. Memory only, never stored, and dropped when the task ends; a restart starts it empty.
   const results = new Map<string, Map<string, Action>>()
   const maxRounds = options.maxRounds ?? 4
+  // Tasks with a steering note the follow-up has not planned with yet.
+  const steered = new Set<string>()
   let stopping = false
 
   const specialists: Specialist[] = options.agents
@@ -212,7 +219,10 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
   }
 
   function patch(taskId: string, changes: Parameters<TaskStore['update']>[1]): TaskRecord {
-    if (changes.state && isTerminal(changes.state)) results.delete(taskId)
+    if (changes.state && isTerminal(changes.state)) {
+      results.delete(taskId)
+      steered.delete(taskId)
+    }
     return tasks.update(taskId, changes, now().toISOString())
   }
 
@@ -360,7 +370,7 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
     const route = routed.route
     if (route.disposition === 'ambiguous') {
       if (!ends) return { kind: 'stopped' }
-      if (rec.clarifications.length >= MAX_CLARIFICATIONS) {
+      if (rec.clarifications.filter((item) => item.question !== STEERED).length >= MAX_CLARIFICATIONS) {
         patch(taskId, { state: 'refused', reason: 'the request is still ambiguous after repeated questions' })
         emit('task.refused', { reason: 'the request is still ambiguous after repeated questions' }, taskId)
         return { kind: 'stopped' }
@@ -741,9 +751,14 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
    */
   async function followUp(taskId: string, graph: TaskGraph, result: RunResult, live: Live, actions: ReadonlyMap<string, Action>): Promise<FollowUp> {
     const { steps, readSucceeded } = doneSteps(graph, result, actions)
-    if (!readSucceeded || steps.length === 0) return { kind: 'done', reply: undefined }
+    // A steering note gets its round even when nothing was read: the user asked for more.
+    const steer = steered.has(taskId)
+    if (!steer && (!readSucceeded || steps.length === 0)) return { kind: 'done', reply: undefined }
     const rec = mustGet(taskId)
-    if (rec.recipe || roundsOf(graph) >= maxRounds) return { kind: 'done', reply: await composeReply(taskId, steps, live) }
+    if (rec.recipe || roundsOf(graph) >= maxRounds) {
+      return { kind: 'done', reply: steps.length > 0 ? await composeReply(taskId, steps, live) : undefined }
+    }
+    steered.delete(taskId)
     try {
       const signal = AbortSignal.any([live.abort.signal, AbortSignal.timeout(replyTimeoutMs * 2)])
       const intent = intentOf(rec)
@@ -761,7 +776,7 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
       if (live.abort.signal.aborted) return { kind: 'done', reply: undefined }
       const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string' ? error.code : null
       log.error('runtime.next_step.failed', { taskId, code })
-      return { kind: 'done', reply: await composeReply(taskId, steps, live) }
+      return { kind: 'done', reply: steps.length > 0 ? await composeReply(taskId, steps, live) : undefined }
     }
   }
 
@@ -985,6 +1000,19 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
         clarifications: [...rec.clarifications, { question: rec.question, answer: params.text }],
       })
       begin(rec.taskId, (live) => planTask(rec.taskId, live))
+      return ack(rec.taskId)
+    },
+
+    steer(params) {
+      const rec = mustGet(params.task_id)
+      // A question is answered with task.answer; a finished task takes a new request.
+      if (isTerminal(rec.state) || rec.state === 'needs_input') throw wrongState()
+      if (rec.clarifications.filter((item) => item.question === STEERED).length >= MAX_STEERS) {
+        throw new RpcFailure('E_UNSUPPORTED', 'this task already has the most notes it can take; cancel it and ask again')
+      }
+      patch(rec.taskId, { clarifications: [...rec.clarifications, { question: STEERED, answer: params.text }] })
+      steered.add(rec.taskId)
+      log.info('runtime.steer', { taskId: rec.taskId })
       return ack(rec.taskId)
     },
 

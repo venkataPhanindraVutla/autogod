@@ -82,6 +82,12 @@ export const TaskAnswerParamsSchema = z.strictObject({
   text: z.string().trim().min(1).max(CAPS.text),
 })
 
+/** ADR-0013: a note the user adds while a task runs. The next follow-up round plans with it. */
+export const TaskSteerParamsSchema = z.strictObject({
+  task_id: TaskIdSchema,
+  text: z.string().trim().min(1).max(CAPS.text),
+})
+
 export const APPROVAL_METHODS = ['click', 'key', 'voice'] as const
 export const ApprovalMethodSchema = z.enum(APPROVAL_METHODS)
 
@@ -181,6 +187,7 @@ export const TaskListResultSchema = z.strictObject({ tasks: z.array(TaskSummaryS
 export const IPC_METHODS = {
   'task.submit': { params: TaskSubmitParamsSchema, result: TaskSubmitResultSchema },
   'task.answer': { params: TaskAnswerParamsSchema, result: TaskAckSchema },
+  'task.steer': { params: TaskSteerParamsSchema, result: TaskAckSchema },
   'task.confirm': { params: TaskConfirmParamsSchema, result: TaskAckSchema },
   'task.reject': { params: TaskRejectParamsSchema, result: TaskAckSchema },
   'task.resume_human': { params: TaskResumeHumanParamsSchema, result: TaskAckSchema },

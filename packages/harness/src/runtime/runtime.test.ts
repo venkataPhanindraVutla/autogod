@@ -1032,5 +1032,33 @@ describe('ADR-0013 the step-by-step loop', () => {
     await until(() => b.ofType('task.finished').length === 1)
     expect(live(invoker).some((call) => call.capabilityId === 'files.crud.delete')).toBe(false)
   })
-})
 
+  it('a note added while the task waits is planned with at the next round, even when nothing was read', async () => {
+    const invoker = fakeInvoker()
+    invoker.results.set('files.crud.read', (call) => ok(call, { size: 12 }))
+    const next = { nodes: [node('check', 'files.crud.read', { path: '/work/a.txt' })], reply: '' }
+    const done = { nodes: [], reply: 'Deleted it; a.txt is 12 bytes.' }
+    const b = await boot({ invoker, script: { fast: [single], reason: [deletePlan, next, done] } })
+    const taskId = await b.submit('delete old.txt')
+    await until(() => b.ofType('task.needs_confirmation').length === 1)
+    await b.call('task.steer', { task_id: taskId, text: 'then tell me how big a.txt is' })
+    await confirmAll(b, 1)
+    await until(() => b.ofType('task.finished').length === 1)
+    const finished = b.ofType('task.finished')[0]
+    expect(finished?.type === 'task.finished' && finished.payload.reply).toBe('Deleted it; a.txt is 12 bytes.')
+    expect(live(invoker).map((call) => call.nodeId)).toEqual(['del', 'more1.check'])
+    const asked = b.seen.filter((item) => item.alias === 'reason')[1]?.input as { intent: string }
+    expect(asked.intent).toContain('then tell me how big a.txt is')
+    expect(asked.intent).toContain('added while the task ran')
+  })
+
+  it('a finished task, or one waiting on a question, takes no note', async () => {
+    const b = await boot({ script: { fast: [{ disposition: 'ambiguous', question: 'Which file?' }] } })
+    const taskId = await b.submit('delete it')
+    await until(() => b.ofType('task.needs_input').length === 1)
+    await expect(b.call('task.steer', { task_id: taskId, text: 'old.txt' })).rejects.toBeInstanceOf(RpcError)
+    await b.call('task.cancel', { task_id: taskId })
+    await until(() => b.rt.status({ task_id: taskId }).state === 'aborted')
+    await expect(b.call('task.steer', { task_id: taskId, text: 'old.txt' })).rejects.toBeInstanceOf(RpcError)
+  })
+})

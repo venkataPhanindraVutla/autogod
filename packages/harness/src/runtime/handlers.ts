@@ -6,6 +6,7 @@ export function createTaskHandlers(runtime: TaskRuntime): IpcHandlers {
   return {
     'task.submit': (params) => runtime.submit(params),
     'task.answer': (params) => runtime.answer(params),
+    'task.steer': (params) => runtime.steer(params),
     'task.confirm': (params) => runtime.confirm(params),
     'task.reject': (params) => runtime.reject(params),
     'task.resume_human': (params) => runtime.resumeHuman(params),

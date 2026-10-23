@@ -230,7 +230,11 @@ export function toView(live: LiveState, notice: string | null = null): ShellView
   const waiting = blocked?.waiting[0]
   return {
     tray: { label: 'Omnis', status: task ? task.state.replace('_', ' ') : 'idle' },
-    command: { placeholder: 'Ask Omnis', question: task?.state === 'needs_input' ? task.question : null },
+    command: {
+      placeholder: 'Ask Omnis',
+      question: task?.state === 'needs_input' ? task.question : null,
+      steerTaskId: task && !TERMINAL.has(task.state) && task.state !== 'needs_input' ? task.taskId : null,
+    },
     timeline: task?.steps ?? [],
     confirm: confirming
       ? {

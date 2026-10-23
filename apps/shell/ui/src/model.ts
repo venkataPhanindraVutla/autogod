@@ -10,6 +10,8 @@ export interface CommandView {
   placeholder: string
   /** Set while the active task asks the user a question: the next submit answers it instead of starting a task. */
   question?: string | null
+  /** ADR-0013: set while a task is under way; the user may add a note to it instead of starting a new task. */
+  steerTaskId?: string | null
 }
 
 export interface StepView {
@@ -84,6 +86,8 @@ export interface ShellActions {
   reject(taskId: string): void
   resumeHuman(taskId: string, nodeId: string): void
   cancel(taskId: string): void
+  /** ADR-0013: add a note to a running task; its next follow-up round plans with it. */
+  steer?(taskId: string, text: string): void
   /** Write-only: the daemon stores the key in the OS credential store and never returns it. */
   setApiKey?(key: string): void
 }

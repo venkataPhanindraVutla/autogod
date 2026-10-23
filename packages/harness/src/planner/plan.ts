@@ -308,6 +308,7 @@ const NEXT_RULES = [
   'If the request is complete, return no nodes and a reply of one or two short plain sentences that answers the user from the results.',
   'If it needs more steps and the results now supply their arguments, return only those steps, never one that already ran, and an empty reply.',
   'A result marked shape_only lists field names and counts only: never guess its contents and never take an argument from it.',
+  'A clarification added while the task ran comes from the user during the task and takes precedence over the original request.',
   PLAN_RULES,
 ].join(' ')
 
