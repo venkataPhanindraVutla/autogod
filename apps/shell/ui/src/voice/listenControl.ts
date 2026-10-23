@@ -15,6 +15,7 @@ const PLAIN: Record<string, string> = {
   stt_unavailable: 'Speech recognition could not start.',
   sidecar_unavailable: 'The selected speech engine is not running. Choose Apple speech in Settings.',
   not_listening: 'The voice engine had already stopped listening.',
+  listen_cancelled: 'Listening was stopped before it started. Hold the button a little longer.',
 }
 
 /**

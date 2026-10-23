@@ -144,16 +144,32 @@ final class AudioGraph {
   let player = AVAudioPlayerNode()
   private(set) var voiceProcessing = false
   private var started = false
+  private var observer: NSObjectProtocol?
+  /// Echo cancellation is opt-in (`OMNIS_VOICE_ECHO_CANCEL=1`). It builds an aggregate of the microphone and the
+  /// speakers; on some Macs that fails (-10875) or reconfigures the devices and stops the engine, and dictation never
+  /// plays audio while listening, so it gains nothing there.
+  private let wantsEchoCancel = ProcessInfo.processInfo.environment["OMNIS_VOICE_ECHO_CANCEL"] == "1"
 
-  /// Returns a note when voice processing could not be enabled (playback still works, without echo cancellation).
+  /// Returns a note when echo cancellation was asked for but could not be used (audio still works without it).
   func start() throws -> String? {
     if started { return nil }
     var note: String?
-    do {
-      try engine.inputNode.setVoiceProcessingEnabled(true)
-      voiceProcessing = true
-    } catch {
-      note = "voice_processing_unavailable"
+    if wantsEchoCancel {
+      do {
+        try engine.inputNode.setVoiceProcessingEnabled(true)
+        voiceProcessing = true
+      } catch {
+        note = "voice_processing_unavailable"
+      }
+    }
+    // A device change (headphones, a display's speakers) stops the engine; start it again so a held press keeps
+    // listening and the next press does not find it stopped.
+    if observer == nil {
+      observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
+        guard let self, self.started else { return }
+        self.engine.prepare()
+        try? self.engine.start()
+      }
     }
     let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sinkRate, channels: 1, interleaved: false)!
     engine.attach(player)

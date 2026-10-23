@@ -171,6 +171,8 @@ final class VoiceHelper {
         core.async {
           guard self.listening === state else {
             if let apple = listener as? AppleListener { Task { await apple.cancel() } }
+            // Superseded by a stop or another press while the recognizer loaded. Still answer, or the caller waits forever.
+            Output.shared.fail(id: id, code: "listen_cancelled", message: "listening was stopped before it started")
             return
           }
           do {

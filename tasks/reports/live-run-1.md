@@ -157,4 +157,12 @@ Decision record: `docs/adr/0012-task-taint-and-shell-sandbox.md`.
     - stop listening when the button was released while the engine was starting.
 - **Verified:** the real recognizer, fed a WAV through the new `OMNIS_VOICE_LISTEN_FILE` seam, returned "Find the biggest file in Downloads" 0.1 to 0.2 s after stop. Before the fix it failed with "audio engine could not start".
 - **Installed:** the fixed helper is in `~/.omnis/bin/omnis-voice-helper`. The backup is `omnis-voice-helper.bak-2026-10-23`.
+- **Second try ("the voice engine did not answer").**
+  - Turning echo cancellation on builds an aggregate of the microphone and the speakers. Turning it off again reconfigured the devices, and `AVAudioEngine` stopped itself ("iounit configuration changed").
+  - `listenStart` also had a path that never replied.
+  - **Fix:**
+    - echo cancellation is opt-in (`OMNIS_VOICE_ECHO_CANCEL=1`);
+    - the engine restarts on `AVAudioEngineConfigurationChange`;
+    - a superseded start replies `listen_cancelled`.
+  - The new helper is installed and was restarted inside the running app.
 
