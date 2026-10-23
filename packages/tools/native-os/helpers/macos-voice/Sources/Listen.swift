@@ -21,6 +21,15 @@ final class MicInput: AudioInput {
     guard format.sampleRate > 0 else { throw CommandError(code: "no_input_device", message: "no audio input is available") }
     node.installTap(onBus: 0, bufferSize: 2048, format: format) { buffer, _ in handler(buffer) }
     tapped = true
+    // A device change or a graph change can leave the engine stopped; a tap on a stopped engine hears nothing.
+    if !graph.engine.isRunning {
+      graph.engine.prepare()
+      do { try graph.engine.start() } catch {
+        node.removeTap(onBus: 0)
+        tapped = false
+        throw CommandError(code: "audio_unavailable", message: "the audio engine could not start")
+      }
+    }
   }
 
   func stop() {

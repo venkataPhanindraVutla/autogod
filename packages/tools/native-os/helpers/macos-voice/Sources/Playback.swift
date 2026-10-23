@@ -171,6 +171,9 @@ final class AudioGraph {
         try? self.engine.start()
       }
     }
+    // The input node is created on first access. Touched after the engine started, it changes the graph and the
+    // engine stops itself a few milliseconds later, so the microphone is put in the graph before the first start.
+    _ = engine.inputNode
     let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sinkRate, channels: 1, interleaved: false)!
     engine.attach(player)
     engine.connect(player, to: engine.mainMixerNode, format: format)

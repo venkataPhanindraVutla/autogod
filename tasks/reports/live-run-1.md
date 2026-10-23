@@ -165,4 +165,9 @@ Decision record: `docs/adr/0012-task-taint-and-shell-sandbox.md`.
     - the engine restarts on `AVAudioEngineConfigurationChange`;
     - a superseded start replies `listen_cancelled`.
   - The new helper is installed and was restarted inside the running app.
+- **Third try ("No text came back").**
+  - With echo cancellation off, the input node was first touched after the engine had started. That changes the graph, so the engine stopped 7 ms after the microphone opened (`IOState [1,1]` → `[0,0]`), and the recognizer got no audio.
+  - **Fix:**
+    - the input node joins the graph before the first start;
+    - `MicInput.start` restarts a stopped engine.
 
