@@ -123,5 +123,9 @@ export function triggerMatches(
     if (args.prune === true) return true
     return allStrings(args).some((value) => /\bdocker\b[\s\S]*\bsystem\b[\s\S]*\bprune\b/.test(value))
   }
+  if (trigger === 'network_access') {
+    // ADR-0012: the sandbox has no network unless the call asks for it.
+    return args.network === true
+  }
   return false
 }

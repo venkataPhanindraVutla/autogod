@@ -16,7 +16,7 @@ import {
   type ToolResult,
 } from '@omnis/capability-spec'
 import { createLogger, type Logger } from '@omnis/shared'
-import { evaluateGraph, PolicyContextSchema, type PolicyContext } from '../policy/index.js'
+import { evaluateGraph, isOutbound, PolicyContextSchema, type PolicyContext } from '../policy/index.js'
 import { createTaintTracker, type TaintTracker, type UntrustedSource } from '../taint/index.js'
 import { ExecutorError } from './errors.js'
 import { buildGrant, idempotencyKeyFor, legacyArgsFromGrant, reservedKeysIn } from './grant.js'
@@ -366,8 +366,15 @@ function registerResult(node: TaskNode, result: ToolResult, args: OnceArgs): voi
   if (stored) args.store.putTaint(args.taskId, stored)
 }
 
-/** Sources of untrusted text in a tier >= 2 node's arguments, or null. */
+/**
+ * Sources of untrusted text in a tier >= 2 node's arguments, or null. An outbound node in a task that has
+ * read untrusted content is held on every source the task holds, whatever its tier or wording (ADR-0012).
+ */
 function taintSourcesOf(node: TaskNode, tier: Tier, args: OnceArgs): ConfirmationSource[] | null {
+  if (isOutbound(node.capability.id, node.args)) {
+    const read = args.taint.sources()
+    if (read.length > 0) return read.map((item) => ({ id: item.id, source: sourceName(item.source), label: item.label }))
+  }
   if (tier < 2) return null
   const decision = args.taint.assess({
     node: { id: node.id, capability: node.capability, args: node.args },

@@ -272,6 +272,10 @@ export function triggerMatches(
     if (valuesFor(args, new Set(['action_purpose'])).some((value) => value.trim().toLowerCase() === 'publish')) return true
     return valuesFor(args, new Set(['action_label'])).some((value) => PUBLISH_LABEL.test(value))
   }
+  if (trigger === 'network_access') {
+    // ADR-0012: the shell sandbox has no network unless the call asks for it.
+    return args.network === true
+  }
   return false
 }
 

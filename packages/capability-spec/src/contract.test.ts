@@ -166,6 +166,7 @@ describe('T-001 capability-spec contract', () => {
         'git_force_push',
         'glob_delete',
         'media_capture_on',
+        'network_access',
         'path_outside_root',
         'payment_or_purchase',
         'prod_cloud_profile',

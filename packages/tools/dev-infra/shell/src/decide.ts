@@ -34,7 +34,8 @@ export interface ShellDecision {
   action: 'allow' | 'deny'
   tier: Tier
   escalations: EscalationTrigger[]
-  error?: { code: ErrorCode; explanation: string }
+  /** A policy refusal carries the tier and triggers an approval must cover (ADR-0011); a hard deny carries neither. */
+  error?: { code: ErrorCode; explanation: string; required_tier?: Tier; required_triggers?: EscalationTrigger[] }
 }
 
 function under(candidate: string, prefix: string): boolean {
@@ -156,7 +157,7 @@ function workingDirs(commands: readonly SimpleCommand[], cwd: string): string[] 
  * leaves the root just as surely. A bare name inside the working directory resolves inside it, so it
  * raises nothing. Unresolvable words and opaque commands are checked as UNRESOLVED.
  */
-function matchArgs(command: string, cwd: string, commands: readonly SimpleCommand[], dirs: readonly string[]): Record<string, unknown> {
+function matchArgs(command: string, cwd: string, network: boolean, commands: readonly SimpleCommand[], dirs: readonly string[]): Record<string, unknown> {
   const paths: string[] = [path.resolve(cwd)]
   commands.forEach((cmd, index) => {
     const here = dirs[index] ?? path.resolve(cwd)
@@ -168,7 +169,7 @@ function matchArgs(command: string, cwd: string, commands: readonly SimpleComman
       if (resolved !== undefined) paths.push(resolved)
     }
   })
-  return { command, path: path.resolve(cwd), paths }
+  return { command, path: path.resolve(cwd), paths, network }
 }
 
 function deny(explanation: string, tier: Tier): ShellDecision {
@@ -194,7 +195,7 @@ export function assessCommand(capability: Capability, args: ShellArgs): ShellDec
     return deny('rm -rf on a system path is denied', capability.tier)
   }
   const context = { roots: args.roots, orgDomains: args.org_domains }
-  const matched = matchArgs(args.command, args.cwd, commands, dirs)
+  const matched = matchArgs(args.command, args.cwd, args.network, commands, dirs)
   let tier: Tier = capability.tier
   const escalations: EscalationTrigger[] = []
   for (const rule of capability.tier_escalation) {
@@ -212,7 +213,7 @@ export function assessCommand(capability: Capability, args: ShellArgs): ShellDec
       action: 'deny',
       tier,
       escalations,
-      error: { code: 'E_DENIED', explanation: `command policy refused ${names}` },
+      error: { code: 'E_DENIED', explanation: `command policy refused ${names}`, required_tier: tier, required_triggers: escalations },
     }
   }
   return { action: 'allow', tier, escalations }

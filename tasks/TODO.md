@@ -187,3 +187,14 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 - [ ] **Install the GUI self-target fix (`0ee1a4c`):** swap in the rebuilt `omnis-macos-helper` while the owner is present to click "Always Allow" on the Keychain prompt, or sign the helpers with a Developer ID so rebuilds keep Keychain access.
 - [ ] **T-025:** add `attachments`, `output_path`, `backup_dir`, `cwd` and nested `image_path` to the declared `path_keys`, so the harness preview escalates instead of failing at run time.
 - [ ] Connect the Codex worker (`dev.codex.exec` is disconnected).
+
+## Whittle-derived architecture work (2026-10-23)
+- [x] **ADR-0012 task-level taint:** once a task has read untrusted content, an outbound step (send, post, upload, form fill, typed text, networked shell, any third-party tool) is held for a confirmation naming the sources.
+- [x] **ADR-0012 shell sandbox (macOS):** `dev.shell.run` runs under `sandbox-exec`; writes are confined to the grant's roots, cwd and temp; network, DNS, `open` and Apple Events are off; `network: true` is a new `network_access` trigger at tier 3.
+- [x] `dev.shell.run` reads the harness grant (part of T-025) and reports `required_tier` on a refusal, so an outside-root command now asks for a click instead of failing.
+- [x] Specialist scope keeps the `when` selectors (it dropped them).
+- [ ] Sandbox the fixed-command callers too (`dev.test.run`, the docker runner, the codex worktree), and Linux (bubblewrap).
+- [ ] `glob_delete` fires on any `?`, including the shell's `$?`: narrow it to arguments of delete commands.
+- [ ] Next: ADR for the step-by-step agent loop (the model sees each result before the next step). Revisit navigation as an outbound step there.
+- [ ] Then: prompts and limits in versioned config, a steering inbox, large outputs saved to files, model trust tiers, encrypted task text, streaming replies.
+

@@ -105,3 +105,28 @@ Reviewed T-026 to T-031. All findings were fixed in the same commit.
 **Tests:** lint and typecheck green; `pnpm test` gives 2079 passed and 27 skipped. The golden scanner now skips `testing/` fixtures.
 
 **Still open (needs the owner):** installing the GUI self-target helper (Keychain access, see §7), and Developer ID signing.
+
+## 9. Architecture improvements from the Whittle review (2026-10-23)
+Decision record: `docs/adr/0012-task-taint-and-shell-sandbox.md`.
+
+- **Voice:**
+  - Dictation no longer forces US English. It listens in the Mac's language (`en-IN` here); commit `64c2d61`.
+  - The rest of voice still needs the exact symptom from the owner.
+- **Task-level taint:**
+  - A send, post, upload, form fill, typed text, networked shell call or third-party tool is held for a confirmation once the task has read a page, an email or a document, even when the wording shares nothing with that content.
+  - The confirm sheet says why.
+  - The ledger records `held.reason: tainted_task`.
+- **Shell sandbox:**
+  - Checked live on macOS 26.6:
+    - a write outside the granted folders is refused ("operation not permitted");
+    - a connection to an outside address fails at once;
+    - a name lookup fails;
+    - localhost still works.
+  - `(allow network* (local ip "localhost:*"))` lets every connection through on macOS 26. The profile avoids it, and a test pins that.
+- **The shell reads the grant:**
+  - An outside-root command now reaches the user as a tier-3 click.
+  - A voice "yes" is refused.
+  - Previously it failed with no way to approve it.
+  - Two T-024 exploit tests were updated to this stronger behaviour.
+- **Tests:** 2099 passed, 27 skipped, 0 failed. Typecheck and lint are clean.
+

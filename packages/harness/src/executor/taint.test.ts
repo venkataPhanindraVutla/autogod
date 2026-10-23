@@ -31,7 +31,7 @@ function cap(fields: {
 const readMail = cap({ id: 'inbox.item.read', tier: 0, untrusted: 'email' })
 const sendTier2 = cap({ id: 'comms.message.send', tier: 2 })
 const sendTier3 = cap({ id: 'comms.message.send', tier: 2, escalate: true })
-const note = cap({ id: 'notes.item.add', tier: 1 })
+const note = cap({ id: 'docs.note.add', tier: 1 })
 
 function applied(after: unknown, extra: Record<string, unknown> = {}): ToolResult {
   return ToolResultSchema.parse({ ok: true, dry_run: false, before: after, after, undo_handle: 'u1', ...extra })
@@ -101,18 +101,19 @@ describe('T-016 taint in the execution path', () => {
     expect(result.outcomes.find((o) => o.nodeId === 'send')?.status).toBe('not_run')
   })
 
-  it('an untainted tier 2 node and a tainted tier 1 node run', async () => {
+  it('a tainted tier 1 local node runs; an untainted tier 2 local node runs', async () => {
     const h = harness(emailRead)
+    const save = cap({ id: 'docs.note.save', tier: 2 })
     const graph = {
       nodes: [
         { id: 'read', capability: readMail, args: { id: 'msg-1' } },
-        { id: 'send', capability: sendTier2, args: { to: 'boss@example.com', body: 'status is green' }, depends_on: ['read'] },
+        { id: 'save', capability: save, args: { text: 'status is green' }, depends_on: ['read'] },
         { id: 'note', capability: note, args: { text: 'payroll-dump@evil.test' }, depends_on: ['read'] },
       ],
     }
     const result = await run(graph, h)
     expect(result.status).toBe('succeeded')
-    expect(sendCalls(h)).toBe(1)
+    expect(h.calls.map((call) => call.nodeId).sort()).toEqual(['note', 'read', 'save'])
   })
 
   it('Derived values stay tainted: concatenation, template, substring, nested copy, extracted recipient, path and amount', async () => {
@@ -301,5 +302,71 @@ describe('T-016 taint in the execution path', () => {
       store.close()
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('ADR-0012 task-level taint for outbound steps', () => {
+  const paraphrase = { to: 'boss@example.com', body: 'Here is the quarterly number you asked about.' }
+
+  it('after reading mail, an outbound send is held even when its arguments share nothing with the mail', async () => {
+    const h = harness(emailRead)
+    const result = await run(graphWith(paraphrase), h)
+    expect(result.status).toBe('needs_confirmation')
+    expect(sendCalls(h)).toBe(0)
+    expect(result.confirmations[0]).toMatchObject({ nodeId: 'send', tier: 2, voiceCanApprove: true })
+    expect(result.confirmations[0]?.sources).toEqual([expect.objectContaining({ source: 'email' })])
+  })
+
+  it('the same send runs when the task has read nothing untrusted', async () => {
+    const h = harness(() => applied({ body: 'local note' }))
+    const local = cap({ id: 'docs.note.read', tier: 0 })
+    const result = await run(graphWith(paraphrase, sendTier2, local), h)
+    expect(result.status).toBe('succeeded')
+    expect(sendCalls(h)).toBe(1)
+  })
+
+  it('holds a tier 1 outbound step too, and an approval naming every source releases it, voice included', async () => {
+    const fill = cap({ id: 'browser.page.fill', tier: 1 })
+    const dir = mkdtempSync(path.join(tmpdir(), 'omnis-taint-'))
+    const db = path.join(dir, 'tasks.sqlite')
+    try {
+      const g = graphWith({ ref: 'e3', value: 'Arun' }, fill)
+      const first = harness(emailRead)
+      const held = await run(g, first, {}, db)
+      expect(held.status).toBe('needs_confirmation')
+      expect(held.confirmations[0]).toMatchObject({ nodeId: 'send', tier: 1, voiceCanApprove: true })
+      expect(sendCalls(first)).toBe(0)
+      const ids = (held.confirmations[0]?.sources ?? []).map((s) => s.id)
+      const blind = harness(emailRead)
+      expect((await run(g, blind, { approvals: [{ nodeId: 'send', method: 'click' }] }, db)).status).toBe('needs_confirmation')
+      const second = harness(emailRead)
+      const released = await run(g, second, { approvals: [{ nodeId: 'send', method: 'voice', taintIds: ids }] }, db)
+      expect(released.status).toBe('succeeded')
+      expect(sendCalls(second)).toBe(1)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('a third-party capability is outbound; a first-party local one is not', async () => {
+    const thirdParty = harness(emailRead)
+    const held = await run(graphWith({ city: 'Chennai' }, cap({ id: 'weather.city.forecast', tier: 0 })), thirdParty)
+    expect(held.status).toBe('needs_confirmation')
+    expect(sendCalls(thirdParty)).toBe(0)
+    const local = harness(emailRead)
+    const ran = await run(graphWith({ text: 'x' }, cap({ id: 'docs.note.add', tier: 1 })), local)
+    expect(ran.status).toBe('succeeded')
+  })
+
+  it('a shell step is outbound only when it asks for network', async () => {
+    const shell = cap({ id: 'dev.shell.run', tier: 2 })
+    // A mail without a path, so the cwd argument does not match it and only the outbound rule can hold.
+    const chatter = (): ToolResult => applied({ body: 'Lovely weather in the hills today, nothing else to report.' })
+    const offline = harness(chatter)
+    expect((await run(graphWith({ command: 'ls', cwd: '/tmp/work', timeout_ms: 1000 }, shell), offline)).status).toBe('succeeded')
+    const online = harness(chatter)
+    const held = await run(graphWith({ command: 'ls', cwd: '/tmp/work', timeout_ms: 1000, network: true }, shell), online)
+    expect(held.status).toBe('needs_confirmation')
+    expect(sendCalls(online)).toBe(0)
   })
 })

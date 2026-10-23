@@ -17,7 +17,7 @@ import { ExecutorError, parseGraph, probeGraph, runGraph, type NodeProbe, type R
 import { RpcFailure, TaskEventSchema, TERMINAL_TASK_STATES, CAPS, type TaskAck, type TaskConfirmParams, type TaskEvent, type TaskState, type TaskStatusResult, type TaskSubmitParams, type TaskSummary, type PendingConfirmationView } from '../ipc/index.js'
 import { ledgerNode, type Ledger } from '../ledger/index.js'
 import { PlannerError, RouterError, planGraph } from '../planner/index.js'
-import { evaluateGraph, PolicyContextSchema, PolicyError, type GraphPass, type NodeDecision, type PolicyContext } from '../policy/index.js'
+import { evaluateGraph, isOutbound, PolicyContextSchema, PolicyError, type GraphPass, type NodeDecision, type PolicyContext } from '../policy/index.js'
 import { createTaintTracker } from '../taint/index.js'
 import { RecipeError, type RecipeReplay, type Recipes } from '../recipes/index.js'
 import { RetrieverError, type ToolRetriever } from '../retriever/index.js'
@@ -751,7 +751,10 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
     }
   }
 
-  /** A hold for tainted input ran nothing; the ledger still records it, with the source and label and never the text. */
+  /**
+   * A hold for tainted input ran nothing; the ledger still records it, with the source and label and never the text.
+   * An outbound node is held for everything the task has read (ADR-0012), not for its own arguments.
+   */
   function recordHold(taskId: string, graph: TaskGraph, hold: PendingConfirmation): void {
     if (!hold.sources || hold.sources.length === 0) return
     const node = graph.nodes.find((item) => item.id === hold.nodeId)
@@ -761,7 +764,7 @@ export function createTaskRuntime(options: TaskRuntimeOptions): TaskRuntime {
       timestamp: now().toISOString(),
       node: ledgerNode(taskId, node.id),
       tool: node.capability.id,
-      args: { ...node.args, held: { reason: 'tainted_argument', sources: hold.sources.map((item) => ({ source: item.source, label: item.label })) } },
+      args: { ...node.args, held: { reason: isOutbound(node.capability.id, node.args) ? 'tainted_task' : 'tainted_argument', sources: hold.sources.map((item) => ({ source: item.source, label: item.label })) } },
       result: { held: 'needs_confirmation' },
       rung,
       tier: hold.tier,

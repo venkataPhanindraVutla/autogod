@@ -13,6 +13,8 @@ export const ShellArgsSchema = z.strictObject({
   roots: z.array(z.string()).default([]),
   org_domains: z.array(z.string()).default([]),
   background: z.boolean().default(false),
+  /** ADR-0012: the macOS sandbox has no network unless this is set; setting it raises the call to tier 3. */
+  network: z.boolean().default(false),
   policy: z
     .strictObject({
       allowed_tier: TierSchema,

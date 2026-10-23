@@ -6,6 +6,7 @@ import { createLogger, defineTool, type Logger } from '@omnis/shared'
 import { currentPlatform, helperBinary, killTree, type PlatformInfo, type PlatformOs } from '@omnis/shared/platform'
 import { ShellArgsSchema, shellCapability, type ShellArgs } from './capability.js'
 import { assessCommand } from './decide.js'
+import { SANDBOX_EXEC, sandboxProfile, sandboxReport, type SandboxPlan, type SandboxReport } from './sandbox.js'
 import { findGitBash, GIT_BASH_HINT, parsePtyPidLine, plainTerminalText, windowsShellArgv, WINDOWS_HELPER_HINT } from './windows.js'
 
 const PYTHON = '/usr/bin/python3'
@@ -104,6 +105,13 @@ export interface ShellCall {
   platform?: PlatformInfo
   /** Test seam: file existence for the Git Bash search. */
   exists?: (file: string) => boolean
+  /**
+   * ADR-0012. On macOS the command runs under Seatbelt with this plan; absent runs it unconfined, which only
+   * the fixed-command callers (test runner, docker, codex worktree) do. Other systems report no sandbox.
+   */
+  sandbox?: SandboxPlan
+  /** Test seam: the sandbox-exec binary. */
+  sandboxExec?: string
 }
 
 /**
@@ -202,6 +210,14 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
   const logger = call.logger ?? createLogger()
   const before = { cwd: args.cwd }
   const decision = assessCommand(shellCapability, args)
+  const os = call.os ?? currentPlatform().os
+  let report: SandboxReport | null = null
+  try {
+    report = call.sandbox && os === 'darwin' ? sandboxReport(call.sandbox) : null
+  } catch {
+    return rejected('a writable folder cannot be expressed in the sandbox profile', call.dryRun, before, 'E_UNSUPPORTED')
+  }
+  const sandboxed = <T extends object>(after: T): T | (T & { sandbox: SandboxReport }) => (report ? { ...after, sandbox: report } : after)
 
   const finish = (result: ToolResult, store: boolean): ToolResult => {
     const parsed = ToolResultSchema.parse(result)
@@ -254,7 +270,7 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
         ok: true,
         dry_run: true,
         before,
-        after: { tier: decision.tier, escalations: decision.escalations },
+        after: sandboxed({ tier: decision.tier, escalations: decision.escalations }),
         undo_handle: null,
         undo_unavailable_reason: 'dry run applies nothing',
       },
@@ -270,7 +286,6 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
     return finish(rejected('the call was aborted', false, before), true)
   }
 
-  const os = call.os ?? currentPlatform().os
   const shell = shellFor(os, call.shell, call)
   if (!shell) {
     return finish(rejected(os === 'win32' ? GIT_BASH_HINT : 'the dev shell is not available on this system', false, before, 'E_UNSUPPORTED'), true)
@@ -313,10 +328,20 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
     return finish(rejected('cwd is not a directory', false, before, 'E_UNSUPPORTED'), true)
   }
 
+  const sandboxExec = call.sandboxExec ?? SANDBOX_EXEC
+  // Fail closed: a sandboxed call never falls back to running unconfined.
+  if (report && !existsSync(sandboxExec)) {
+    return finish(rejected(`${sandboxExec} is not available, so the command cannot run sandboxed`, false, before, 'E_UNSUPPORTED'), true)
+  }
+
   const windows = os === 'win32'
-  const [bridge, bridgeArgs] = useHelper
+  const [ptyBridge, ptyArgs] = useHelper
     ? [helperPath as string, ['--pty', '--', shell.path, ...shell.argv(args.command)]]
     : [pythonPath, ['-c', PTY_BRIDGE, args.command]]
+  // sandbox-exec execs the bridge, so fd 3 (the pid report) and the process group carry through unchanged.
+  const [bridge, bridgeArgs] = report && call.sandbox
+    ? [sandboxExec, ['-p', sandboxProfile(call.sandbox), ptyBridge, ...ptyArgs]]
+    : [ptyBridge, ptyArgs]
   const child = spawn(bridge, bridgeArgs, {
     cwd: args.cwd,
     // Windows has no process groups and no fd 3: the helper prints the shell pid on stdout and the tree is ended with taskkill.
@@ -399,7 +424,7 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
           ok: false,
           dry_run: false,
           before,
-          after: { stdout, stderr, exit_code: null },
+          after: sandboxed({ stdout, stderr, exit_code: null }),
           undo_handle: null,
           undo_unavailable_reason: NO_UNDO,
           error: { code: 'E_TIMEOUT', explanation: 'the deadline elapsed before the process group exited' },
@@ -414,7 +439,7 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
         ok: true,
         dry_run: false,
         before,
-        after: { stdout, stderr, exit_code: code ?? 0 },
+        after: sandboxed({ stdout, stderr, exit_code: code ?? 0 }),
         undo_handle: null,
         undo_unavailable_reason: NO_UNDO,
       })
@@ -478,7 +503,7 @@ export async function executeShell(args: ShellArgs, call: ShellCall): Promise<To
         ok: true,
         dry_run: false,
         before,
-        after: { background: true },
+        after: sandboxed({ background: true }),
         undo_handle: `pgid:${shellPid}`,
       },
       true,
@@ -504,6 +529,7 @@ const toolArgs = {
         roots: { type: 'array', items: { type: 'string' } },
         org_domains: { type: 'array', items: { type: 'string' } },
         background: { type: 'boolean' },
+        network: { type: 'boolean' },
         policy: {
           type: 'object',
           additionalProperties: false,
@@ -528,10 +554,27 @@ export const shellTool = defineTool({
   tier_escalation: shellCapability.tier_escalation,
   args: toolArgs,
   async run(args, ctx) {
-    return executeShell(args as ShellArgs, {
+    const parsed = args as ShellArgs
+    const grant = ctx.grant
+    // ADR-0011: the harness grant, not planner args, says what was approved. Voice or an auto mode never covers tier 3.
+    const effective: ShellArgs = grant
+      ? {
+          ...parsed,
+          roots: grant.roots,
+          org_domains: grant.org_domains,
+          policy: {
+            allowed_tier: grant.tier >= 3 && grant.method !== 'click' && grant.method !== 'key' ? 2 : grant.tier,
+            triggers: grant.triggers,
+          },
+        }
+      : parsed
+    // A confirmed outside-root command was approved for where it writes, so only then are writes unconfined.
+    const outside = grant?.triggers.includes('path_outside_root') === true
+    return executeShell(effective, {
       dryRun: ctx.dryRun,
       idempotencyKey: ctx.idempotencyKey,
       signal: ctx.signal,
+      sandbox: { network: effective.network === true, writable: outside ? null : [...effective.roots, effective.cwd] },
     })
   },
 })

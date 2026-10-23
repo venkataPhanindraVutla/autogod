@@ -13,6 +13,7 @@ export type TriggerId =
   | 'payment_or_purchase'
   | 'publish_or_post'
   | 'media_capture_on'
+  | 'network_access'
 
 export interface ToolErrorBody {
   code: ToolErrorCode

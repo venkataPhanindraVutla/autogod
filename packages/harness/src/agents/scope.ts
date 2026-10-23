@@ -54,6 +54,8 @@ function copyCapability(capability: Capability): Capability {
     tier_escalation: capability.tier_escalation.map((rule) => ({
       trigger: rule.trigger,
       raise_to: rule.raise_to,
+      // Dropping the selector would let a specialist's plan preview compute a lower tier than the tool does (ADR-0011).
+      ...(rule.when !== undefined ? { when: structuredClone(rule.when) } : {}),
     })),
     // Dropping this would let a planned graph skip tainting the tool's output (AGENTS.md rule 4).
     ...(capability.untrusted_output !== undefined ? { untrusted_output: { ...capability.untrusted_output } } : {}),

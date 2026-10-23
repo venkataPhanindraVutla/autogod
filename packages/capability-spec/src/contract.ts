@@ -42,6 +42,7 @@ export const ESCALATION_TRIGGERS = [
   'payment_or_purchase',
   'publish_or_post',
   'media_capture_on',
+  'network_access',
 ] as const
 export const EscalationTriggerSchema = z.enum(ESCALATION_TRIGGERS)
 export type EscalationTrigger = z.infer<typeof EscalationTriggerSchema>

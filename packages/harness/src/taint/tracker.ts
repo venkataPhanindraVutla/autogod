@@ -49,6 +49,8 @@ export interface TaintTracker {
   read(id: string): Tagged
   summarize(parentId: string, summary: string): Tagged
   assess(input: unknown): TaintDecision
+  /** Every untrusted record this task holds, restored ones included (ADR-0012). */
+  sources(): TaintSource[]
   /** Hashes and origin only, never the text. Safe to checkpoint. */
   snapshot(): TaintSnapshot[]
   /** Re-creates records from a checkpoint. A restored record matches by fingerprint only. */
@@ -207,6 +209,10 @@ export function createTaintTracker(options: TaintTrackerOptions = {}): TaintTrac
     summarize(parentId: string, summary: string): Tagged {
       // The caller already summarized. This record only keeps the taint.
       return deriveFrom(parentId, summary)
+    },
+
+    sources(): TaintSource[] {
+      return [...records.values()].map((record) => ({ id: record.id, source: record.source, label: record.label }))
     },
 
     snapshot(): TaintSnapshot[] {

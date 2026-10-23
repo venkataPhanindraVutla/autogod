@@ -12,6 +12,7 @@ const TRIGGERS = [
   'payment_or_purchase',
   'publish_or_post',
   'media_capture_on',
+  'network_access',
 ]
 const KEYS = ['tier', 'triggers', 'method', 'roots', 'org_domains', 'task_id', 'node_id']
 

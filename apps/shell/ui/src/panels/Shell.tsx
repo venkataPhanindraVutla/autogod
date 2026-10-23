@@ -318,6 +318,9 @@ export function ConfirmSheetContent({ view, actions }: { view: ConfirmView; acti
             </ul>
           )}
           {item.escalations.length > 0 ? <p className="text-xs text-muted-foreground">Raised by: {item.escalations.join(', ')}</p> : null}
+          {item.taintSources.length > 0 ? (
+            <p className="text-xs text-destructive">This task read the content below, which could be trying to steer it. Check this step before it runs.</p>
+          ) : null}
           {item.taintSources.map((source) => (
             <p key={source.id} data-taint={source.id} className="text-xs text-destructive">
               Untrusted {source.source.replace('_', ' ')}: {source.label}
