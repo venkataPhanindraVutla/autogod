@@ -139,7 +139,8 @@ export function createDictateVoiceClient(options: DictateVoiceClientOptions) {
         await link.send({ cmd: 'stop' })
         const current = config ?? (await loadConfig())
         if (!held || mine !== epoch) return
-        await link.send({ cmd: 'listen.start', engine: current.stt_engine, locale: options.locale ?? 'en-US', glossary: current.glossary })
+        // No locale means the Mac's own language (the helper reads it): a fixed en-US hurt recognition elsewhere, e.g. en-IN.
+        await link.send({ cmd: 'listen.start', engine: current.stt_engine, ...(options.locale ? { locale: options.locale } : {}), glossary: current.glossary })
         listenEpoch = mine
         listening = true
         setState('listening')

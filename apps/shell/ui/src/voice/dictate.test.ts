@@ -72,6 +72,8 @@ describe('T-028 dictate voice client', () => {
     await r.client.pressTalk()
     expect(r.h.cmds()).toEqual(['stop', 'listen.start'])
     expect(r.h.sent[1]).toMatchObject({ engine: 'parakeet', glossary: ['Omnis'] })
+    // The helper uses the Mac's language when none is sent; a forced en-US hurt en-IN speakers.
+    expect(r.h.sent[1]).not.toHaveProperty('locale')
     expect(r.client.state).toBe('listening')
   })
 

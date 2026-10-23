@@ -199,7 +199,8 @@ export function createLocalVoiceClient(options: LocalVoiceClientOptions) {
         await link.send({ cmd: 'stop' })
         const current = await loadConfig()
         if (!held || mine !== epoch) return
-        await link.send({ cmd: 'listen.start', engine: current.stt_engine, locale: options.locale ?? 'en-US', glossary: current.glossary })
+        // No locale means the Mac's own language (the helper reads it): a fixed en-US hurt recognition elsewhere, e.g. en-IN.
+        await link.send({ cmd: 'listen.start', engine: current.stt_engine, ...(options.locale ? { locale: options.locale } : {}), glossary: current.glossary })
         listening = true
         speaking = false
         setState('listening')
