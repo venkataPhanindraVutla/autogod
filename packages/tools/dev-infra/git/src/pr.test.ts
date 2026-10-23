@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import type { ToolResult } from '../../../../capability-spec/src/index.js'
-import type { ToolContext, ToolResultBody } from '../../../../shared/src/index.js'
+import type { Grant, ToolContext, ToolResultBody } from '../../../../shared/src/index.js'
+import { testGrant } from '../../../../shared/src/testing/grant.js'
 import { prCreateCapability, prViewCapability } from './capabilities.js'
 import { executePrCreate, executePrView, parseNumstat, parseRemoteUrl } from './pr.js'
 import { GH_ENV, createShellRunner, type CommandOutput, type CommandRunner } from './runner.js'
@@ -12,8 +13,8 @@ const TOKEN = 'ghp_PlantedSecretValue123'
 const ROOT = '/work'
 const REPO = '/work/repo'
 
-function ctx(key?: string, dryRun = false): ToolContext {
-  return { dryRun, idempotencyKey: key, signal: undefined }
+function ctx(key?: string, dryRun = false, grant: Partial<Grant> = {}): ToolContext {
+  return { dryRun, idempotencyKey: key, grant: testGrant({ roots: [ROOT], ...grant }), signal: undefined }
 }
 
 const ok = (stdout: string): CommandOutput => ({ exitCode: 0, stdout, stderr: '' })
@@ -58,7 +59,7 @@ function fake(script: Script = {}): { runner: CommandRunner; calls: string[] } {
   return { runner, calls }
 }
 
-const base = { repo: REPO, roots: [ROOT], title: 'Add CSV export', base: 'main', head: 'feat/csv' }
+const base = { repo: REPO, title: 'Add CSV export', base: 'main', head: 'feat/csv' }
 const created = (calls: string[]): string[] => calls.filter((command) => command.startsWith('gh pr create'))
 
 function all(result: ToolResultBody): string {
@@ -267,7 +268,7 @@ describe('dev.git.pr_create', () => {
 describe('dev.git.pr_view', () => {
   it('reads a pull request by number and tags it untrusted', async () => {
     const { runner, calls } = fake()
-    const result = await executePrView(parsePrView({ repo: REPO, roots: [ROOT], number: 7 }), ctx(), { runner })
+    const result = await executePrView(parsePrView({ repo: REPO, number: 7 }), ctx(), { runner })
     expect(result.ok).toBe(true)
     expect((result.before as { tier: number }).tier).toBe(0)
     expect(result.after).toMatchObject({ number: 7, state: 'OPEN', draft: true, untrusted: true, source: 'tool_output' })
@@ -276,28 +277,28 @@ describe('dev.git.pr_view', () => {
 
   it('reads by head branch through the tool without an idempotency key', async () => {
     const tools = createGitTools({ runner: fake().runner })
-    const result = await tools.prView.run({ repo: REPO, roots: [ROOT], head: 'feat/csv' }, ctx())
+    const result = await tools.prView.run({ repo: REPO, head: 'feat/csv' }, ctx())
     expect(result.ok).toBe(true)
   })
 
   it('failure path: not found, missing gh and unauthenticated gh are refused', async () => {
     const notFound = fake({ view: { exitCode: 1, stdout: '', stderr: `no pull requests found ${TOKEN}` } })
-    const a = await executePrView(parsePrView({ repo: REPO, roots: [ROOT], number: 99 }), ctx(), { runner: notFound.runner })
+    const a = await executePrView(parsePrView({ repo: REPO, number: 99 }), ctx(), { runner: notFound.runner })
     expect(a.ok).toBe(false)
     expect(all(a)).not.toContain(TOKEN)
     const missing = fake({ auth: { exitCode: 127, stdout: '' } })
-    const b = await executePrView(parsePrView({ repo: REPO, roots: [ROOT], number: 7 }), ctx(), { runner: missing.runner })
+    const b = await executePrView(parsePrView({ repo: REPO, number: 7 }), ctx(), { runner: missing.runner })
     expect(b.error?.code).toBe('E_UNSUPPORTED')
     const unauth = fake({ auth: { exitCode: 1, stdout: '' } })
-    const c = await executePrView(parsePrView({ repo: REPO, roots: [ROOT], number: 7 }), ctx(), { runner: unauth.runner })
+    const c = await executePrView(parsePrView({ repo: REPO, number: 7 }), ctx(), { runner: unauth.runner })
     expect(c.error?.code).toBe('E_DENIED')
-    const wrongHost = await executePrView(parsePrView({ repo: REPO, roots: [ROOT], number: 7, host: 'other.example' }), ctx(), { runner: fake().runner })
+    const wrongHost = await executePrView(parsePrView({ repo: REPO, number: 7, host: 'other.example' }), ctx(), { runner: fake().runner })
     expect(wrongHost.error?.code).toBe('E_DENIED')
   })
 
   it('failure path: needs exactly one of number and head', () => {
-    expect(() => parsePrView({ repo: REPO, roots: [ROOT] })).toThrow(ArgsError)
-    expect(() => parsePrView({ repo: REPO, roots: [ROOT], number: 1, head: 'x' })).toThrow(ArgsError)
+    expect(() => parsePrView({ repo: REPO })).toThrow(ArgsError)
+    expect(() => parsePrView({ repo: REPO, number: 1, head: 'x' })).toThrow(ArgsError)
   })
 })
 
@@ -317,7 +318,8 @@ describe('gh runner environment and argv safety', () => {
     }
     const runner = createShellRunner(exec as never)
     const nasty = "Why? $(touch /etc/x) `id` -f '*' ; rm -rf /"
-    const result = await executePrCreate(parsePrCreate({ ...base, title: nasty, body: 'line one\n/etc/passwd' }), ctx('env'), { runner })
+    const result = await executePrCreate(parsePrCreate({ ...base, title: nasty, body: 'line one\n/etc/passwd' }), ctx('env', false, { triggers: ['glob_delete', 'path_outside_root'] }), { runner })
+    // The `?`/`*` read as a glob and the `$(...)` as a path the policy cannot resolve: both raises, both clicked.
     expect(result.ok).toBe(true)
     const gh = seen.filter((command) => command.includes('gh '))
     expect(gh.length).toBeGreaterThanOrEqual(3)
@@ -326,6 +328,46 @@ describe('gh runner environment and argv safety', () => {
     const create = seen.find((command) => command.includes('gh pr create')) ?? ''
     expect(create).toContain(`'Why? $(touch /etc/x) \`id\` -f '\\''*'\\'' ; rm -rf /'`)
     expect(seen.some((command) => command.startsWith('GIT_PAGER=cat'))).toBe(true)
+  })
+})
+
+describe('ADR-0011 grant', () => {
+  const nasty = 'Why? a glob to the shell'
+
+  it('a title the shell reads as a glob is tier 3 and needs the trigger and a click: no self-approval for gh', async () => {
+    const { runner } = fake()
+    const refused = await executePrCreate(parsePrCreate({ ...base, title: nasty }), ctx('g1', false, { triggers: [] }), { runner })
+    expect(refused.error?.code).toBe('E_DENIED')
+    expect(refused.error?.required_tier).toBe(3)
+    expect(refused.error?.required_triggers).toEqual(['glob_delete'])
+    const voice = await executePrCreate(parsePrCreate({ ...base, title: nasty }), ctx('g2', false, { triggers: ['glob_delete'], method: 'voice' }), { runner })
+    expect(voice.error?.code).toBe('E_DENIED')
+    expect(voice.error?.required_tier).toBe(3)
+  })
+
+  it('a grant below tier 2 is refused with required_tier, and a dry run reports it instead', async () => {
+    const { runner } = fake()
+    const live = await executePrCreate(parsePrCreate(base), ctx('g3', false, { tier: 1, method: 'auto' }), { runner })
+    expect(live.error?.code).toBe('E_DENIED')
+    expect(live.error?.required_tier).toBe(2)
+    const dry = await createGitTools({ runner }).prCreate.run(base, ctx(undefined, true, { tier: 0, method: 'auto' }))
+    expect(dry.ok).toBe(true)
+    expect(dry.required_tier).toBe(2)
+    expect(dry.required_triggers).toEqual([])
+  })
+
+  it('a repository outside the granted roots reports tier 3 on a dry run and is refused live', async () => {
+    const { runner } = fake()
+    const dry = await createGitTools({ runner }).prCreate.run({ ...base, repo: '/elsewhere/repo' }, ctx(undefined, true, { tier: 0, method: 'auto' }))
+    expect(dry.required_tier).toBe(3)
+    expect(dry.required_triggers).toEqual(['path_outside_root'])
+  })
+
+  it('reserved keys are rejected by the schema', () => {
+    for (const key of ['roots', 'policy', 'allowed_tier', 'confirmed', 'org_domains', 'bin', 'grant']) {
+      expect(() => parsePrCreate({ ...base, [key]: key === 'roots' ? ['/'] : true })).toThrow(ArgsError)
+      expect(() => parsePrView({ repo: REPO, number: 1, [key]: true })).toThrow(ArgsError)
+    }
   })
 })
 

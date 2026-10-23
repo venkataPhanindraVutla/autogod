@@ -9,15 +9,8 @@
           "jq"
         ],
         "cwd": "{{work}}",
-        "roots": [
-          "{{work}}"
-        ],
         "timeout_ms": 60000,
-        "journal_dir": "{{work}}/journal",
-        "policy": {
-          "allowed_tier": 3,
-          "triggers": []
-        }
+        "journal_dir": "{{work}}/journal"
       },
       "checks": [
         {

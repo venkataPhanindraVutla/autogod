@@ -3,9 +3,6 @@
   "nodes": {
     "permissions": {
       "args": {
-        "roots": [
-          "{{work}}"
-        ],
         "path": "{{work}}/notes.txt",
         "mode": "644",
         "journal_dir": "{{work}}/journal"

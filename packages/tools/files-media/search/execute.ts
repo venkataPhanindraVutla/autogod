@@ -105,6 +105,9 @@ export async function executeSearch(
     return fail('E_UNSUPPORTED', 'files.search.query path must be absolute')
   }
 
+  // ADR-0011: the roots are the harness's. With none, nothing is searched and nothing about the path is revealed.
+  if ((ctx.grant?.roots ?? []).length === 0) return fail('E_DENIED', OUTSIDE_GRANT)
+
   let rootStat
   try {
     rootStat = await stat(args.path)
@@ -125,11 +128,11 @@ export async function executeSearch(
     return fail('E_UNSUPPORTED', 'files.search.query cannot search that path')
   }
 
-  const granted = await resolveGrantedRoots(args.roots)
+  const granted = await resolveGrantedRoots(ctx.grant?.roots ?? [])
   if (!granted.ok) return fail(granted.error.code, granted.error.explanation)
   if (!isInsideAny(root, granted.roots)) return fail('E_DENIED', OUTSIDE_GRANT)
 
-  const listed = await host.listFiles(root, args, ctx.signal)
+  const listed = await host.listFiles(root, args, ctx.signal, granted.roots)
   if (!listed.ok) return fail(listed.error.code, listed.error.explanation)
 
   const inside: ListedFile[] = []

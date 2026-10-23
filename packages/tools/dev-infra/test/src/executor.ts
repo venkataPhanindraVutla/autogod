@@ -1,4 +1,4 @@
-import { createId, executeShell, type Logger, type ShellArgs, type ShellCall, type ToolResult } from './deps.js'
+import { createId, executeShell, toolGrant, type Logger, type ShellArgs, type ShellCall, type ToolResult } from './deps.js'
 
 export type ShellExecutor = (args: ShellArgs, call: ShellCall) => Promise<ToolResult>
 
@@ -9,14 +9,13 @@ export type ShellExecutor = (args: ShellArgs, call: ShellCall) => Promise<ToolRe
  */
 export const shellExecutor: ShellExecutor = executeShell
 
-export function shellArgs(command: string, cwd: string, roots: readonly string[], timeoutMs: number): ShellArgs {
+export function shellArgs(command: string, cwd: string, timeoutMs: number): ShellArgs {
   return {
     command,
     cwd,
     timeout_ms: timeoutMs,
-    roots: [...roots],
-    org_domains: [],
     background: false,
+    network: false,
   }
 }
 
@@ -29,9 +28,12 @@ export function callShell(
   signal: AbortSignal | undefined,
   logger: Logger,
 ): Promise<ToolResult> {
-  return execute(shellArgs(command, cwd, roots, timeoutMs), {
+  const args = shellArgs(command, cwd, timeoutMs)
+  return execute(args, {
     dryRun: false,
     idempotencyKey: createId('sh'),
+    // Fixed test and port commands: only the shell's own tier, so a raise is refused as before.
+    grant: toolGrant(args, roots, 'base'),
     signal,
     logger,
   })

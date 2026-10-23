@@ -5,9 +5,6 @@
       "args": {
         "action": "commit",
         "repo": "{{work}}/repo",
-        "roots": [
-          "{{work}}"
-        ],
         "message": "Record the fixture"
       },
       "checks": [

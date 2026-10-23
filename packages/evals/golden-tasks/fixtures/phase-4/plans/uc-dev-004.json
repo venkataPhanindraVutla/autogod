@@ -6,10 +6,6 @@
         "command": "printf ok",
         "cwd": "{{work}}/repo",
         "timeout_ms": 10000,
-        "roots": [
-          "{{work}}"
-        ],
-        "org_domains": [],
         "background": false
       },
       "checks": [

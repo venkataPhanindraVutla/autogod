@@ -8,9 +8,6 @@
         "profile": "{{work}}/.bashrc",
         "key": "PATH",
         "value": "{{work}}/bin",
-        "roots": [
-          "{{work}}"
-        ],
         "journal_dir": "{{work}}/journal"
       },
       "checks": [

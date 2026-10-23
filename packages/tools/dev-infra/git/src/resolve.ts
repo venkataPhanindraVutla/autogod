@@ -1,7 +1,7 @@
 import { lstat, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import type { TierEscalation } from '../../../../capability-spec/src/index.js'
-import type { ToolContext, ToolResultBody } from '../../../../shared/src/index.js'
+import { gateByGrant, type ToolContext, type ToolResultBody } from '../../../../shared/src/index.js'
 import { ifAborted, mapOutput, requireIdentity, summarizeFailure } from './command.js'
 import { ensureGitDir, remember } from './journal.js'
 import { activeTriggers, evaluate, inside } from './policy.js'
@@ -81,8 +81,9 @@ export async function executeResolve(args: ResolveArgs, ctx: ToolContext, deps: 
   if (early) return early
   const repo = path.resolve(args.repo)
   const absPaths = args.paths.map((rel) => path.resolve(repo, rel))
-  const outside = !inside(repo, args.roots) || absPaths.some((file) => !inside(file, args.roots) || !inside(file, [repo]))
-  const gate = evaluate(1, RULES, activeTriggers({ outside }), args.policy)
+  const roots = ctx.grant?.roots ?? []
+  const outside = !inside(repo, roots) || absPaths.some((file) => !inside(file, roots) || !inside(file, [repo]))
+  const gate = evaluate(1, RULES, activeTriggers({ outside }))
   const before: PublicBefore = {
     action: 'resolve',
     tier: gate.tier,
@@ -91,7 +92,8 @@ export async function executeResolve(args: ResolveArgs, ctx: ToolContext, deps: 
     paths: args.paths,
   }
   if (args.paths.some((rel) => textIsSecret(rel))) return failed(ctx.dryRun, 'E_DENIED', SECRET_BLOCKED, before)
-  if (gate.refusal) return failed(ctx.dryRun, 'E_DENIED', gate.refusal, before)
+  const refused = gateByGrant(ctx.grant, { tier: gate.tier, triggers: gate.escalations }, ctx.dryRun, before)
+  if (refused) return refused
   const replacements = new Map((args.replacements ?? []).map((item) => [item.path, item.content]))
   if (args.rule === 'manual') {
     for (const rel of args.paths) {
@@ -125,8 +127,7 @@ export async function executeResolve(args: ResolveArgs, ctx: ToolContext, deps: 
   if (!(await ensureGitDir(repo))) return failed(false, 'E_UNSUPPORTED', NOT_REPO, before)
   const request: CommandRequest = {
     timeoutMs: args.timeout_ms,
-    roots: args.roots,
-    policy: args.policy,
+    grant: ctx.grant,
     signal: ctx.signal,
   }
   // Refuse before touching any file when the user's own identity is not set.
@@ -155,8 +156,6 @@ export async function executeResolve(args: ResolveArgs, ctx: ToolContext, deps: 
     kind: 'files',
     repo,
     files: planned.map((item) => ({ path: item.abs, body: item.body })),
-    roots: [...args.roots],
-    request,
   })
   const added = await deps.runner.run(`git add -- ${args.paths.map((rel) => shQuote(rel)).join(' ')}`, repo, request)
   const addFailure = mapOutput(added, 'git', before)

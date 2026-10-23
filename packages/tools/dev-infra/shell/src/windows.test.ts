@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createId } from '@omnis/shared'
+import { testGrant } from '@omnis/shared/testing/grant'
 import type { PlatformInfo } from '@omnis/shared/platform'
 import { afterEach, describe, expect, it } from 'vitest'
 import { executeShell, type ShellArgs, type ShellCall } from './index.js'
@@ -89,11 +90,12 @@ process.exit(run.status ?? 1)
 }
 
 function shellArgs(dir: string, command: string, extra: Partial<ShellArgs> = {}): ShellArgs {
-  return { command, cwd: dir, timeout_ms: 5000, roots: [dir], org_domains: [], background: false, ...extra }
+  return { command, cwd: dir, timeout_ms: 5000, background: false, network: false, ...extra }
 }
 
 function winCall(extra: Partial<ShellCall>): ShellCall {
-  return { dryRun: false, idempotencyKey: createId('shell'), os: 'win32', ...extra }
+  // These test spawning on Windows, not policy: the base grant, with the whole disk as the root.
+  return { dryRun: false, idempotencyKey: createId('shell'), os: 'win32', grant: testGrant({ tier: 2, method: 'notify', roots: ['/'] }), ...extra }
 }
 
 describe('dev.shell.run on Windows (Git Bash through the helper ConPTY)', () => {

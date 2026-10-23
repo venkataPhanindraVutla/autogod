@@ -5,10 +5,7 @@
       "args": {
         "action": "clone",
         "path": "{{work}}/clone",
-        "url": "{{remote}}",
-        "roots": [
-          "{{work}}"
-        ]
+        "url": "{{remote}}"
       },
       "checks": [
         {

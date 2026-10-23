@@ -36,6 +36,8 @@ export interface SearchHost {
     root: string,
     args: FilesSearchArgs,
     signal: AbortSignal | undefined,
+    /** The grant's roots (ADR-0011), never the plan's. */
+    roots: readonly string[],
   ): Promise<HostValue<ListedFile[]>>
   searchContent(
     root: string,
@@ -180,9 +182,9 @@ export function createFixtureHost(options: FixtureHostOptions = {}): SearchHost 
   const readDirectory = options.readDirectory ?? ((dir: string) => readdir(dir, { withFileTypes: true }))
   const readDocument = options.readDocument ?? readFile
   return {
-    async listFiles(root, args, signal) {
+    async listFiles(root, args, signal, roots) {
       if (signal?.aborted) return { ok: false, error: { code: 'E_TIMEOUT', explanation: ABORTED } }
-      const granted = await resolveGrantedRoots(args.roots)
+      const granted = await resolveGrantedRoots(roots)
       if (!granted.ok) return { ok: false, error: granted.error }
       if (!isInsideAny(root, granted.roots)) return { ok: false, error: { code: 'E_DENIED', explanation: OUTSIDE_GRANT } }
       const files: ListedFile[] = []
@@ -479,8 +481,8 @@ function listerFor(os: PlatformOs, helper: HelperCall | undefined): Lister {
 export function createCliHost(runner: CommandRunner, os: PlatformOs = currentPlatform().os, helper?: HelperCall): SearchHost {
   const lister = listerFor(os, helper)
   return {
-    async listFiles(root, args, signal) {
-      const granted = await resolveGrantedRoots(args.roots)
+    async listFiles(root, args, signal, roots) {
+      const granted = await resolveGrantedRoots(roots)
       if (!granted.ok) return { ok: false, error: granted.error }
       if (!isInsideAny(root, granted.roots)) return { ok: false, error: { code: 'E_DENIED', explanation: OUTSIDE_GRANT } }
       const candidates = await lister(root, args, runner, signal)

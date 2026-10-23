@@ -3,10 +3,7 @@
   "nodes": {
     "plan": {
       "args": {
-        "file": "{{work}}/repo/docker-compose.yml",
-        "roots": [
-          "{{work}}"
-        ]
+        "file": "{{work}}/repo/docker-compose.yml"
       },
       "checks": [
         {
@@ -29,11 +26,7 @@
           "db",
           "redis"
         ],
-        "bin": "docker",
-        "cwd": "{{work}}/repo",
-        "roots": [
-          "{{work}}"
-        ]
+        "cwd": "{{work}}/repo"
       },
       "checks": [
         {

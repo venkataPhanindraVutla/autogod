@@ -3,9 +3,11 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { readdirSync, readFileSync } from 'node:fs'
 import { ToolResultSchema } from '@omnis/capability-spec'
-import { createId, type ToolContext } from '@omnis/shared'
+import { createId, type Grant, type ToolContext } from '@omnis/shared'
+import { testGrant } from '@omnis/shared/testing/grant'
 import { executeShell } from '../../shell/src/index.js'
 import { afterEach, describe, expect, it } from 'vitest'
+import { PATH_OUTSIDE, SYS_ELEVATED } from './schema.js'
 import { commandRunner, envSetCapability, envSetTool, pkgCapability, pkgTool, runtimeCapability, runtimeTool, sysCapability, sysTool, toolsWith, type CommandRunner } from './index.js'
 import { tapLogs } from './log.js'
 
@@ -17,8 +19,8 @@ async function scratch(): Promise<string> {
   return dir
 }
 
-function ctx(dryRun: boolean): ToolContext {
-  return { dryRun, idempotencyKey: createId('env'), signal: undefined }
+function ctx(dryRun: boolean, roots: string[], grant: Partial<Grant> = {}): ToolContext {
+  return { dryRun, idempotencyKey: createId('env'), signal: undefined, grant: testGrant({ roots, ...grant }) }
 }
 
 function recorder(stdout = ''): { commands: string[]; runner: CommandRunner } {
@@ -48,7 +50,7 @@ describe('T-121 dev environment', () => {
     expect(envSetCapability.rungs).toEqual(['T0'])
     expect(envSetCapability.dry_run).toBe(true)
     expect(envSetCapability.idempotency_key).toBe('dev.env.set')
-    expect(envSetCapability.tier_escalation).toEqual([{ trigger: 'path_outside_root', raise_to: 3 }])
+    expect(envSetCapability.tier_escalation).toEqual(PATH_OUTSIDE)
     expect(envSetTool.tier).toBe(1)
     expect(envSetTool.dry_run).toBe(true)
   })
@@ -59,7 +61,7 @@ describe('T-121 dev environment', () => {
     expect(runtimeCapability.rungs).toEqual(['T0'])
     expect(runtimeCapability.dry_run).toBe(true)
     expect(runtimeCapability.idempotency_key).toBe('dev.env.runtime')
-    expect(runtimeCapability.tier_escalation).toEqual([{ trigger: 'path_outside_root', raise_to: 3 }])
+    expect(runtimeCapability.tier_escalation).toEqual(PATH_OUTSIDE)
     expect(runtimeTool.dry_run).toBe(true)
   })
 
@@ -78,7 +80,7 @@ describe('T-121 dev environment', () => {
     expect(sysCapability.rungs).toEqual(['T0'])
     expect(sysCapability.dry_run).toBe(true)
     expect(sysCapability.idempotency_key).toBe('dev.sys.install')
-    expect(sysCapability.tier_escalation).toEqual([{ trigger: 'path_outside_root', raise_to: 3 }])
+    expect(sysCapability.tier_escalation).toEqual([...PATH_OUTSIDE, ...SYS_ELEVATED])
     expect(sysTool.tier).toBe(2)
   })
 
@@ -99,8 +101,8 @@ describe('T-121 dev environment', () => {
     const original = '# user\nexport EDITOR=vi\n'
     await writeFile(profile, original)
     const preview = await envSetTool.run(
-      { action: 'append', profile, key: 'PATH', value: '/usr/local/go/bin', roots: [dir], journal_dir: journal },
-      ctx(true),
+      { action: 'append', profile, key: 'PATH', value: '/usr/local/go/bin', journal_dir: journal },
+      ctx(true, [dir]),
     )
     expect(preview.dry_run).toBe(true)
     expect(preview.ok).toBe(true)
@@ -109,8 +111,8 @@ describe('T-121 dev environment', () => {
     const stop = tapLogs((line) => lines.push(line))
     const secret = 'sk-abcdefghijklmnop'
     const set = await envSetTool.run(
-      { action: 'set', profile, key: 'TOKEN', value: secret, roots: [dir], journal_dir: journal },
-      ctx(false),
+      { action: 'set', profile, key: 'TOKEN', value: secret, journal_dir: journal },
+      ctx(false, [dir]),
     )
     stop()
     expect(set.ok).toBe(true)
@@ -123,8 +125,8 @@ describe('T-121 dev environment', () => {
     expect(edited).toContain(`export TOKEN='${secret}'`)
     expect(edited).toContain('# >>> omnis env >>>')
     const undone = await envSetTool.run(
-      { action: 'undo', profile, undo_handle: set.undo_handle, roots: [dir], journal_dir: journal },
-      ctx(false),
+      { action: 'undo', profile, undo_handle: set.undo_handle, journal_dir: journal },
+      ctx(false, [dir]),
     )
     expect(undone.ok).toBe(true)
     expect(await readFile(profile, 'utf8')).toBe(original)
@@ -135,29 +137,62 @@ describe('T-121 dev environment', () => {
   it('dev.env.set returns E_UNSUPPORTED for the Windows environment registry off Windows', async () => {
     const dir = await scratch()
     const result = await envSetTool.run(
-      { action: 'inspect', target: 'registry', profile: path.join(dir, '.zshrc'), roots: [dir] },
-      ctx(false),
+      { action: 'inspect', target: 'registry', profile: path.join(dir, '.zshrc') },
+      ctx(false, [dir]),
     )
     expect(result.ok).toBe(false)
     expect(result.error?.code).toBe('E_UNSUPPORTED')
     expect(result.error?.explanation).toContain('exists on Windows only')
   })
 
-  it('a profile outside the granted root is not written', async () => {
+  it('a profile outside the granted root is not written without a tier 3 click that names path_outside_root', async () => {
     const dir = await scratch()
     const root = path.join(dir, 'granted')
     const outside = path.join(dir, 'outside')
     await mkdir(root)
     await mkdir(outside)
     const profile = path.join(outside, '.zshrc')
-    const result = await envSetTool.run(
-      { action: 'set', profile, key: 'A', value: 'b', roots: [root], journal_dir: path.join(root, 'journal') },
-      ctx(false),
+    const request = { action: 'set', profile, key: 'A', value: 'b', journal_dir: path.join(root, 'journal') }
+    // The dry run reports the tier the harness must hold the node at (ADR-0011 probe).
+    const probe = await envSetTool.run(request, ctx(true, [root], { tier: 0, method: 'auto' }))
+    expect(probe.dry_run).toBe(true)
+    expect(probe.required_tier).toBe(3)
+    expect(probe.required_triggers).toEqual(['path_outside_root'])
+    // A grant below the computed tier is E_DENIED with the tier the executor must raise to.
+    const low = await envSetTool.run(request, ctx(false, [root], { tier: 1, method: 'notify' }))
+    expect(low.ok).toBe(false)
+    expect(low.error).toMatchObject({ code: 'E_DENIED', required_tier: 3, required_triggers: ['path_outside_root'] })
+    // Tier 3 by voice is refused: voice never approves a tier 3 effect.
+    const voice = await envSetTool.run(request, ctx(false, [root], { tier: 3, triggers: ['path_outside_root'], method: 'voice' }))
+    expect(voice.error?.code).toBe('E_DENIED')
+    // A journal outside the roots stays refused whatever was approved.
+    const journalOutside = await envSetTool.run(
+      { ...request, journal_dir: path.join(outside, 'journal') },
+      ctx(false, [root], { tier: 3, triggers: ['path_outside_root'], method: 'click' }),
     )
-    expect(result.ok).toBe(false)
-    expect(result.error?.code).toBe('E_DENIED')
-    expect(result.before).toMatchObject({ tier: 3 })
+    expect(journalOutside.error?.code).toBe('E_DENIED')
     await expect(readFile(profile, 'utf8')).rejects.toThrow()
+  })
+
+  it('a profile outside the roots is written only after a click that covers path_outside_root, inside a journal in the roots', async () => {
+    const dir = await scratch()
+    const root = path.join(dir, 'granted')
+    const outside = path.join(dir, 'outside')
+    await mkdir(root)
+    await mkdir(outside)
+    const profile = path.join(outside, '.zshrc')
+    const request = { action: 'set', profile, key: 'A', value: 'b', journal_dir: path.join(root, 'journal') }
+    const done = await envSetTool.run(request, ctx(false, [root], { tier: 3, triggers: ['path_outside_root'], method: 'click' }))
+    expect(done.ok).toBe(true)
+    expect(await readFile(profile, 'utf8')).toContain('export A=')
+  })
+
+  it('reserved argument keys are rejected by every env schema', () => {
+    for (const tool of [envSetTool, runtimeTool, pkgTool, sysTool]) {
+      for (const key of ['roots', 'policy', 'allowed_tier', 'confirmed', 'org_domains', 'bin', 'grant']) {
+        expect(() => tool.args.parse({ action: 'inspect', manager: 'npm', cwd: '/tmp', timeout_ms: 1, [key]: key === 'roots' ? ['/'] : 1 }), `${tool.id} ${key}`).toThrow()
+      }
+    }
   })
 
   it('dev.env.runtime returns E_UNSUPPORTED for nvm', async () => {
@@ -165,8 +200,8 @@ describe('T-121 dev environment', () => {
     const fake = recorder()
     const tools = toolsWith(fake.runner)
     const result = await tools.runtime.run(
-      { action: 'pin', manager: 'nvm', language: 'node', version: '20', cwd: dir, roots: [dir], timeout_ms: 1000 },
-      ctx(false),
+      { action: 'pin', manager: 'nvm', language: 'node', version: '20', cwd: dir, timeout_ms: 1000 },
+      ctx(false, [dir]),
     )
     expect(result.ok).toBe(false)
     expect(result.error?.code).toBe('E_UNSUPPORTED')
@@ -185,11 +220,10 @@ describe('T-121 dev environment', () => {
         language: 'python',
         version: '3.11',
         cwd: dir,
-        roots: [dir],
         timeout_ms: 1000,
         journal_dir: path.join(dir, 'journal'),
       },
-      ctx(true),
+      ctx(true, [dir]),
     )
     expect(result.ok).toBe(true)
     expect(result.dry_run).toBe(true)
@@ -202,8 +236,8 @@ describe('T-121 dev environment', () => {
     const fake = recorder()
     const tools = toolsWith(fake.runner)
     const result = await tools.pkg.run(
-      { action: 'install', manager: 'gem', packages: ['rails'], cwd: dir, roots: [dir], timeout_ms: 1000 },
-      ctx(false),
+      { action: 'install', manager: 'gem', packages: ['rails'], cwd: dir, timeout_ms: 1000 },
+      ctx(false, [dir]),
     )
     expect(result.ok).toBe(false)
     expect(result.error?.code).toBe('E_UNSUPPORTED')
@@ -216,8 +250,8 @@ describe('T-121 dev environment', () => {
     const fake = recorder()
     const tools = toolsWith(fake.runner)
     const result = await tools.pkg.run(
-      { action: 'install', manager: 'pip', packages: ['numpy'], cwd: dir, roots: [dir], timeout_ms: 1000 },
-      ctx(false),
+      { action: 'install', manager: 'pip', packages: ['numpy'], cwd: dir, timeout_ms: 1000 },
+      ctx(false, [dir]),
     )
     expect(result.ok).toBe(false)
     expect(result.error?.code).toBe('E_UNSUPPORTED')
@@ -229,29 +263,22 @@ describe('T-121 dev environment', () => {
     const fake = recorder()
     const tools = toolsWith(fake.runner, 'darwin')
     const result = await tools.sys.run(
-      { action: 'install', manager: 'homebrew', packages: ['postgresql'], cwd: dir, roots: [dir], timeout_ms: 1000 },
-      ctx(true),
+      { action: 'install', manager: 'homebrew', packages: ['postgresql'], cwd: dir, timeout_ms: 1000 },
+      ctx(true, [dir]),
     )
     expect(sysCapability.tier).toBe(2)
     expect(result.ok).toBe(true)
     expect(result.dry_run).toBe(true)
     expect(result.after).toMatchObject({ tier: 2, manager: 'homebrew', packages: ['postgresql'] })
     expect(fake.commands).toEqual([])
+    expect(result.required_tier).toBe(2)
+    expect(result.required_triggers).toEqual([])
     const lowered = await tools.sys.run(
-      {
-        action: 'install',
-        manager: 'homebrew',
-        packages: ['postgresql'],
-        cwd: dir,
-        roots: [dir],
-        timeout_ms: 1000,
-        policy: { allowed_tier: 0, triggers: [] },
-      },
-      ctx(false),
+      { action: 'install', manager: 'homebrew', packages: ['postgresql'], cwd: dir, timeout_ms: 1000, journal_dir: path.join(dir, 'journal') },
+      ctx(false, [dir], { tier: 1, method: 'notify' }),
     )
     expect(lowered.ok).toBe(false)
-    expect(lowered.before).toMatchObject({ tier: 2 })
-    expect(lowered.error?.explanation).toBe('allowed_tier cannot lower the capability tier')
+    expect(lowered.error).toMatchObject({ code: 'E_DENIED', required_tier: 2 })
     expect(fake.commands).toEqual([])
   })
 
@@ -260,8 +287,8 @@ describe('T-121 dev environment', () => {
     const fake = recorder()
     const tools = toolsWith(fake.runner, 'darwin')
     const result = await tools.sys.run(
-      { action: 'install', manager: 'apt', packages: ['redis'], cwd: dir, roots: [dir], timeout_ms: 1000 },
-      ctx(false),
+      { action: 'install', manager: 'apt', packages: ['redis'], cwd: dir, timeout_ms: 1000 },
+      ctx(false, [dir]),
     )
     expect(result.ok).toBe(false)
     expect(result.error?.code).toBe('E_UNSUPPORTED')
@@ -279,24 +306,23 @@ describe('T-121 dev environment', () => {
       manager: 'script',
       script_url: url,
       cwd: dir,
-      roots: [dir],
       timeout_ms: 1000,
     }
-    const preview = await tools.sys.run(request, ctx(true))
-    const live = await tools.sys.run(request, ctx(false))
-    expect(preview.ok).toBe(false)
-    expect(preview.before).toMatchObject({ tier: 3, pipe_to_shell: true })
-    expect(preview.error?.explanation).toBe('curl-pipe-to-shell is tier 3 and was not confirmed')
+    const preview = await tools.sys.run(request, ctx(true, [dir], { tier: 0, method: 'auto' }))
+    const live = await tools.sys.run(request, ctx(false, [dir], { tier: 2, method: 'notify' }))
+    // The dry run reports tier 3 for the probe; it is not refused for the grant.
+    expect(preview.ok).toBe(true)
+    expect(preview.required_tier).toBe(3)
+    expect(preview.required_triggers).toEqual(['path_outside_root'])
     expect(live.ok).toBe(false)
-    expect(live.before).toMatchObject({ tier: 3, pipe_to_shell: true })
-    expect(live.error?.code).toBe('E_DENIED')
+    expect(live.error).toMatchObject({ code: 'E_DENIED', required_tier: 3, required_triggers: ['path_outside_root'] })
     expect(fake.commands).toEqual([])
     expect(JSON.stringify(preview)).not.toContain(url)
     expect(JSON.stringify(live)).not.toContain(url)
-    const confirmed = await tools.sys.run(
-      { ...request, policy: { allowed_tier: 3, triggers: [] } },
-      ctx(false),
-    )
+    const voice = await tools.sys.run(request, ctx(false, [dir], { tier: 3, triggers: ['path_outside_root'], method: 'voice' }))
+    expect(voice.error?.code).toBe('E_DENIED')
+    expect(fake.commands).toEqual([])
+    const confirmed = await tools.sys.run(request, ctx(false, [dir], { tier: 3, triggers: ['path_outside_root'], method: 'click' }))
     expect(confirmed.ok).toBe(true)
     expect(confirmed.after).toMatchObject({ tier: 3, pipe_to_shell: true })
     expect(confirmed.undo_handle).toBeNull()
@@ -318,11 +344,10 @@ describe('T-121 dev environment', () => {
         manager: 'homebrew',
         packages: ['postgresql', 'redis'],
         cwd: dir,
-        roots: [dir],
         timeout_ms: 1000,
         journal_dir: path.join(dir, 'journal'),
       },
-      ctx(false),
+      ctx(false, [dir]),
     )
     expect(installed.ok).toBe(true)
     expect(installed.undo_handle).toMatch(/^sys:/)
@@ -335,12 +360,11 @@ describe('T-121 dev environment', () => {
         action: 'undo',
         manager: 'homebrew',
         cwd: dir,
-        roots: [dir],
         timeout_ms: 1000,
         journal_dir: path.join(dir, 'journal'),
         undo_handle: installed.undo_handle,
       },
-      ctx(false),
+      ctx(false, [dir]),
     )
     expect(undone.ok).toBe(true)
     expect(fake.commands[1]).toContain('uninstall')

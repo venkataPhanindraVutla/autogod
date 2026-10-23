@@ -2,10 +2,12 @@ import type { Capability } from '../../../../capability-spec/src/index.js'
 import {
   createLogger,
   defineTool,
+  reportTier,
   type Logger,
   type ToolContext,
   type ToolDefinition,
   type ToolResultBody,
+  type TriggerId,
 } from '../../../../shared/src/index.js'
 import {
   cloneCapability,
@@ -60,6 +62,15 @@ function log(logger: Logger, id: string, result: ToolResultBody): void {
   })
 }
 
+function reported(result: ToolResultBody): ToolResultBody {
+  const before = result.before
+  if (typeof before !== 'object' || before === null) return result
+  const { tier, escalations } = before as { tier?: unknown; escalations?: unknown }
+  if (tier !== 0 && tier !== 1 && tier !== 2 && tier !== 3) return result
+  const triggers = Array.isArray(escalations) ? (escalations as TriggerId[]) : []
+  return reportTier(result, { tier, triggers })
+}
+
 function bind(
   capability: Capability,
   description: string,
@@ -93,7 +104,9 @@ function bind(
       }
       const run = (): Promise<ToolResultBody> => execute(args as never, ctx, { runner: deps.runner, remote: deps.remote })
       // A read has nothing to replay and needs no key.
-      const result = capability.tier === 0 ? await run() : await withIdempotency(capability.id, args, ctx, run)
+      const ran = capability.tier === 0 ? await run() : await withIdempotency(capability.id, args, ctx, run)
+      // A dry run reports the tier and triggers the tool computed (carried in `before`), for the tier probe.
+      const result = ctx.dryRun ? reported(ran) : ran
       log(deps.logger, capability.id, result)
       return result
     },

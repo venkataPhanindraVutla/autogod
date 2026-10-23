@@ -6,9 +6,6 @@
         "action": "inspect",
         "language": "node",
         "cwd": "{{work}}/repo",
-        "roots": [
-          "{{work}}"
-        ],
         "timeout_ms": 20000
       },
       "checks": [

@@ -120,7 +120,7 @@ interface ModeArgs {
   refresh_hz?: number
   rotation?: Rotation
   arrangement?: Arrangement
-  confirmed?: boolean
+  keep?: boolean
   spaces?: true
   undo_handle?: string
 }
@@ -427,7 +427,7 @@ function parseModeArgs(input: unknown): ModeArgs {
       'refresh_hz',
       'rotation',
       'arrangement',
-      'confirmed',
+      'keep',
       'spaces',
       'undo_handle',
     ])
@@ -453,9 +453,9 @@ function parseModeArgs(input: unknown): ModeArgs {
     if (!isArrangement(input.arrangement)) throw new SchemaError()
     args.arrangement = input.arrangement
   }
-  if (input.confirmed !== undefined) {
-    if (typeof input.confirmed !== 'boolean') throw new SchemaError()
-    args.confirmed = input.confirmed
+  if (input.keep !== undefined) {
+    if (typeof input.keep !== 'boolean') throw new SchemaError()
+    args.keep = input.keep
   }
   if (input.spaces !== undefined) {
     if (input.spaces !== true) throw new SchemaError()
@@ -467,7 +467,7 @@ function parseModeArgs(input: unknown): ModeArgs {
   }
   const changing = args.width !== undefined || args.rotation !== undefined || args.arrangement !== undefined
   if (args.undo_handle !== undefined && (changing || args.spaces === true)) throw new SchemaError()
-  if (args.confirmed === true && args.undo_handle === undefined && !changing) throw new SchemaError()
+  if (args.keep === true && args.undo_handle === undefined && !changing) throw new SchemaError()
   return args
 }
 
@@ -514,7 +514,7 @@ function modeSchema(): Record<string, unknown> {
       refresh_hz: { type: 'integer', minimum: 1, maximum: 480 },
       rotation: { type: 'integer', enum: [0, 90, 180, 270] },
       arrangement: { type: 'string', enum: ['extend', 'mirror', 'secondary_only'] },
-      confirmed: { type: 'boolean' },
+      keep: { type: 'boolean' },
       spaces: { type: 'boolean', const: true },
       undo_handle: { type: 'string' },
     },
@@ -800,12 +800,12 @@ async function runMode(host: DisplayHost, clock: DisplayClock, input: unknown, c
     throw error
   }
   const changing = args.width !== undefined || args.rotation !== undefined || args.arrangement !== undefined
-  const mutates = changing || args.undo_handle !== undefined || args.spaces === true || args.confirmed !== undefined
+  const mutates = changing || args.undo_handle !== undefined || args.spaces === true || args.keep !== undefined
   return withIdempotency('native.display.set_mode', args, ctx, mutates, async () => {
     if (args.spaces === true) return failed(ctx.dryRun, 'E_UNSUPPORTED', SPACES)
     const stopped = aborted(ctx)
     if (stopped) return stopped
-    if (args.undo_handle && args.confirmed === true) {
+    if (args.undo_handle && args.keep === true) {
       const pending = [...pendingModes.entries()].find(([, entry]) => entry.handle === args.undo_handle)
       if (!pending) return failed(ctx.dryRun, 'E_UNSUPPORTED', NOT_WAITING)
       const record = undoRecords.get(args.undo_handle)
@@ -882,7 +882,7 @@ async function runMode(host: DisplayHost, clock: DisplayClock, input: unknown, c
       display_id: args.display_id,
       mode: baseline,
     })
-    if (args.confirmed !== true) {
+    if (args.keep !== true) {
       armRevert(host, clock, key, handle, args.target, args.display_id, baseline)
     } else {
       pendingModes.delete(key)
@@ -947,7 +947,7 @@ export function createDisplayTools(host: DisplayHost, clock: DisplayClock = syst
     ),
     tool(
       'native.display.set_mode',
-      'Read and set resolution, refresh rate, rotation, and arrangement. An unconfirmed change reverts after 15 seconds. Virtual desktops are unsupported.',
+      'Read and set resolution, refresh rate, rotation, and arrangement. A change not kept (keep: true) reverts after 15 seconds. Virtual desktops are unsupported.',
       ['T0'],
       parseModeArgs,
       modeSchema,

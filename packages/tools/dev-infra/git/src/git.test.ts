@@ -3,7 +3,8 @@ import { chmodSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, rmSync, w
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { beforeAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createLogger, type ToolContext, type ToolResultBody } from '../../../../shared/src/index.js'
+import { createLogger, type Grant, type ToolContext, type ToolResultBody } from '../../../../shared/src/index.js'
+import { testGrant } from '../../../../shared/src/testing/grant.js'
 import { cloneCapability, commitCapability, pushCapability, resolveCapability } from './capabilities.js'
 import { executeClone } from './clone.js'
 import { executeCommit } from './commit.js'
@@ -48,8 +49,9 @@ function gitDir(repo: string): void {
   mkdirSync(path.join(repo, '.git'), { recursive: true })
 }
 
-function ctx(key?: string, dryRun = false): ToolContext {
-  return { dryRun, idempotencyKey: key, signal: undefined }
+/** The grant the executor would give: the roots are every scratch directory this test made. */
+function ctx(key?: string, dryRun = false, grant: Partial<Grant> = {}): ToolContext {
+  return { dryRun, idempotencyKey: key, grant: testGrant({ roots: [...dirs], ...grant }), signal: undefined }
 }
 
 function blob(value: unknown): string {
@@ -128,27 +130,37 @@ describe.skipIf(!PTY_TESTS)('dev.git.push', () => {
       },
     }
     const denied = await executePush(
-      parsePush({ action: 'push', repo, roots: [root], remote: 'origin', branch: 'main', force: true }),
+      parsePush({ action: 'push', repo, remote: 'origin', branch: 'main', force: true }),
       ctx('force-denied'),
       { remote },
     )
     expect(denied.ok).toBe(false)
     expect(tierOf(denied)).toBe(3)
     expect(denied.error?.code).toBe('E_DENIED')
-    expect(denied.error?.explanation).toContain('git_force_push')
+    expect(denied.error?.required_tier).toBe(3)
+    expect(denied.error?.required_triggers).toEqual(['git_force_push'])
+    expect(calls).toHaveLength(0)
+
+    // A voice approval of the same grant is never a tier-3 approval at the tool.
+    const voiced = await executePush(
+      parsePush({ action: 'push', repo, remote: 'origin', branch: 'main', force: true }),
+      ctx('force-voice', false, { triggers: ['git_force_push'], method: 'voice' }),
+      { remote },
+    )
+    expect(voiced.ok).toBe(false)
+    expect(voiced.error?.code).toBe('E_DENIED')
+    expect(voiced.error?.required_tier).toBe(3)
     expect(calls).toHaveLength(0)
 
     const capped = await executePush(
       parsePush({
         action: 'push',
         repo,
-        roots: [root],
         remote: 'origin',
         branch: 'main',
         force: true,
-        policy: { allowed_tier: 2, triggers: ['git_force_push'] },
       }),
-      ctx('force-capped'),
+      ctx('force-capped', false, { tier: 2, triggers: ['git_force_push'], method: 'auto' }),
       { remote },
     )
     expect(capped.ok).toBe(false)
@@ -159,14 +171,12 @@ describe.skipIf(!PTY_TESTS)('dev.git.push', () => {
       parsePush({
         action: 'push',
         repo,
-        roots: [root],
         remote: 'origin',
         branch: 'main',
         force: true,
         lease: true,
-        policy: { allowed_tier: 3, triggers: ['git_force_push'] },
       }),
-      ctx('force-ok'),
+      ctx('force-ok', false, { triggers: ['git_force_push'] }),
       { remote },
     )
     expect(confirmed.ok).toBe(true)
@@ -175,7 +185,7 @@ describe.skipIf(!PTY_TESTS)('dev.git.push', () => {
     expect(calls).toEqual([expect.objectContaining({ op: 'push', force: true, lease: true, url: '' })])
 
     const leased = await executePush(
-      parsePush({ action: 'push', repo, roots: [root], remote: 'origin', branch: 'main', lease: true }),
+      parsePush({ action: 'push', repo, remote: 'origin', branch: 'main', lease: true }),
       ctx('lease', true),
     )
     expect(leased.ok).toBe(true)
@@ -199,7 +209,7 @@ describe.skipIf(!PTY_TESTS)('dev.git.push', () => {
       },
     })
     const result = await push.run(
-      { action: 'push', repo, roots: [root], remote: 'origin', branch: 'main' },
+      { action: 'push', repo, remote: 'origin', branch: 'main' },
       ctx('push-refuse'),
     )
     expect(result.ok).toBe(false)
@@ -207,7 +217,7 @@ describe.skipIf(!PTY_TESTS)('dev.git.push', () => {
     expect(result.error?.explanation).toBe('this tool does not contact a remote')
     expect(commands).toHaveLength(0)
     const url = await push.run(
-      { action: 'push', repo, roots: [root], remote: 'https://github.com/example/repo.git', branch: 'main' },
+      { action: 'push', repo, remote: 'https://github.com/example/repo.git', branch: 'main' },
       ctx('push-url'),
     )
     expect(url.ok).toBe(false)
@@ -234,18 +244,18 @@ describe.skipIf(!PTY_TESTS)('dev.git.commit', () => {
         lines.push(line)
       }),
     })
-    const staged = await commit.run({ action: 'stage', repo, roots: [root], paths: ['notes.txt'] }, ctx('secret-stage'))
+    const staged = await commit.run({ action: 'stage', repo, paths: ['notes.txt'] }, ctx('secret-stage'))
     expect(staged.ok).toBe(false)
     expect(staged.error?.explanation).toBe(SECRET_BLOCKED)
     const message = await commit.run(
-      { action: 'commit', repo, roots: [root], message: TOKEN },
+      { action: 'commit', repo, message: TOKEN },
       ctx('secret-message'),
     )
     expect(message.ok).toBe(false)
     expect(message.error?.explanation).toBe(SECRET_BLOCKED)
     gitDir(repo)
     const pushed = await push.run(
-      { action: 'push', repo, roots: [root], remote: 'origin', branch: 'main' },
+      { action: 'push', repo, remote: 'origin', branch: 'main' },
       ctx('secret-echo'),
     )
     expect(blob(staged).includes(TOKEN)).toBe(false)
@@ -260,7 +270,7 @@ describe.skipIf(!PTY_TESTS)('dev.git.commit', () => {
     const repo = path.join(root, 'empty')
     mkdirSync(repo)
     const result = await executeCommit(
-      parseCommit({ action: 'commit', repo, roots: [root], message: 'Add auth routing' }),
+      parseCommit({ action: 'commit', repo, message: 'Add auth routing' }),
       ctx('not-repo'),
       { runner: quiet() },
     )
@@ -287,13 +297,13 @@ describe.skipIf(!PTY_TESTS)('dev.git.commit', () => {
     }
     writeFileSync(path.join(repo, 'notes.txt'), 'hello\n')
     const { commit } = createGitTools({ runner })
-    const input = { action: 'commit', repo, roots: [root], message: 'add notes' }
+    const input = { action: 'commit', repo, message: 'add notes' }
     const first = await commit.run(input, ctx('commit-once'))
     expect(first.ok).toBe(true)
     const replay = await commit.run(input, ctx('commit-once'))
     expect(replay).toEqual(first)
     const reused = await commit.run(
-      { action: 'commit', repo, roots: [root], message: 'other notes' },
+      { action: 'commit', repo, message: 'other notes' },
       ctx('commit-once'),
     )
     expect(reused.ok).toBe(false)
@@ -306,7 +316,7 @@ describe.skipIf(!PTY_TESTS)('dev.git.clone', () => {
   it('failure path: clone returns E_UNSUPPORTED when git is missing', async () => {
     const root = scratch()
     const dest = path.join(root, 'fresh')
-    const missing = await executeClone(parseClone({ action: 'init', path: dest, roots: [root] }), ctx('clone-miss'), {
+    const missing = await executeClone(parseClone({ action: 'init', path: dest }), ctx('clone-miss'), {
       runner: {
         async run() {
           return { exitCode: 127, stdout: TOKEN }
@@ -319,7 +329,7 @@ describe.skipIf(!PTY_TESTS)('dev.git.clone', () => {
     expect(blob(missing).includes(TOKEN)).toBe(false)
 
     const network = await executeClone(
-      parseClone({ action: 'clone', path: path.join(root, 'net'), url: 'https://github.com/example/repo.git', roots: [root] }),
+      parseClone({ action: 'clone', path: path.join(root, 'net'), url: 'https://github.com/example/repo.git' }),
       ctx('clone-net'),
       { runner: quiet() },
     )
@@ -336,7 +346,6 @@ describe.skipIf(!PTY_TESTS)('dev.git.clone', () => {
         path: path.join(root, 'repo'),
         url: `https://${TOKEN}@github.com/example/repo.git`,
         via: 'gh',
-        roots: [root],
       }),
       ctx('clone-secret'),
       { runner: quiet() },
@@ -356,12 +365,12 @@ describe.skipIf(!PTY_TESTS)('dev.git.clone', () => {
         return { exitCode: 0, stdout: '' }
       },
     }
-    const created = await executeClone(parseClone({ action: 'init', path: dest, roots: [root] }), ctx('init-undo'), {
+    const created = await executeClone(parseClone({ action: 'init', path: dest }), ctx('init-undo'), {
       runner,
     })
     expect(created.ok).toBe(true)
     expect(typeof created.undo_handle).toBe('string')
-    const undone = await undoGit(created.undo_handle ?? '', { runner: quiet() })
+    const undone = await undoGit(created.undo_handle ?? '', { runner: quiet(), grant: ctx().grant })
     expect(undone.ok).toBe(true)
     expect(readFileSync(path.join(root, 'keep'), 'utf8')).toBe('stay')
   })
@@ -388,7 +397,7 @@ describe.skipIf(!PTY_TESTS)('dev.git.resolve', () => {
       },
     }
     const result = await executeResolve(
-      parseResolve({ repo, roots: [root], paths: ['app.js'], rule: 'theirs', test_runner: 'pnpm' }),
+      parseResolve({ repo, paths: ['app.js'], rule: 'theirs', test_runner: 'pnpm' }),
       ctx('resolve-ok'),
       { runner },
     )
@@ -408,7 +417,7 @@ describe.skipIf(!PTY_TESTS)('dev.git.resolve', () => {
     writeFileSync(file, original)
     const calls: string[] = []
     const result = await executeResolve(
-      parseResolve({ repo, roots: [root], paths: ['app.js'], rule: 'theirs', test_runner: 'pnpm' }),
+      parseResolve({ repo, paths: ['app.js'], rule: 'theirs', test_runner: 'pnpm' }),
       ctx('resolve-fail'),
       {
         runner: {
@@ -428,7 +437,7 @@ describe.skipIf(!PTY_TESTS)('dev.git.resolve', () => {
 
     writeFileSync(file, 'ok\n')
     const none = await executeResolve(
-      parseResolve({ repo, roots: [root], paths: ['app.js'], rule: 'ours', test_runner: 'node', test_script: 'check.js' }),
+      parseResolve({ repo, paths: ['app.js'], rule: 'ours', test_runner: 'node', test_script: 'check.js' }),
       ctx('resolve-none', true),
       { runner: quiet() },
     )
@@ -469,7 +478,7 @@ describe.skipIf(!PTY_TESTS)('git runner environment', () => {
       }
     }
     const runner = createShellRunner(exec as never)
-    const base = { repo, roots: [root] }
+    const base = { repo }
     await executeCommit(parseCommit({ action: 'status', ...base }), ctx('env-status'), { runner })
     await executeCommit(parseCommit({ action: 'branch', ...base, name: 'topic' }), ctx('env-branch'), { runner })
     await executeCommit(parseCommit({ action: 'stage', ...base, paths: ['notes.txt'] }), ctx('env-stage'), { runner })
@@ -562,13 +571,13 @@ describe.skipIf(!PTY_TESTS)('dev.git.commit with real git', { timeout: 20_000 },
       },
     }
     const committed = await executeCommit(
-      parseCommit({ action: 'commit', repo, roots: [root], message: 'add app' }),
+      parseCommit({ action: 'commit', repo, message: 'add app' }),
       ctx('cmd-shape'),
       { runner: recording },
     )
     expect(committed.ok).toBe(true)
     const finalized = await executeResolve(
-      parseResolve({ repo, roots: [root], paths: ['app.js'], rule: 'theirs', test_runner: 'pnpm', finalize: true }),
+      parseResolve({ repo, paths: ['app.js'], rule: 'theirs', test_runner: 'pnpm', finalize: true }),
       ctx('cmd-shape-resolve'),
       { runner: recording },
     )
@@ -597,7 +606,7 @@ describe.skipIf(!PTY_TESTS)('dev.git.commit with real git', { timeout: 20_000 },
     writeFileSync(file, original)
     const calls: string[] = []
     const result = await executeResolve(
-      parseResolve({ repo, roots: [root], paths: ['app.js'], rule: 'theirs', test_runner: 'pnpm', finalize: true }),
+      parseResolve({ repo, paths: ['app.js'], rule: 'theirs', test_runner: 'pnpm', finalize: true }),
       ctx('resolve-no-identity'),
       {
         runner: {
@@ -620,7 +629,7 @@ describe.skipIf(!PTY_TESTS)('dev.git.commit with real git', { timeout: 20_000 },
     writeFileSync(path.join(repo, 'notes.txt'), 'hello\n')
     git(repo, 'add', 'notes.txt')
     const result = await executeCommit(
-      parseCommit({ action: 'commit', repo, roots: [root], message: 'add notes' }),
+      parseCommit({ action: 'commit', repo, message: 'add notes' }),
       ctx('no-identity'),
       { runner },
     )
@@ -632,7 +641,7 @@ describe.skipIf(!PTY_TESTS)('dev.git.commit with real git', { timeout: 20_000 },
 
     git(repo, 'config', 'user.name', 'Only Name')
     const half = await executeCommit(
-      parseCommit({ action: 'commit', repo, roots: [root], message: 'add notes' }),
+      parseCommit({ action: 'commit', repo, message: 'add notes' }),
       ctx('half-identity'),
       { runner },
     )
@@ -645,7 +654,7 @@ describe.skipIf(!PTY_TESTS)('dev.git.commit with real git', { timeout: 20_000 },
     writeFileSync(path.join(repo, 'notes.txt'), 'hello\n')
     git(repo, 'add', 'notes.txt')
     const result = await executeCommit(
-      parseCommit({ action: 'commit', repo, roots: [root], message: 'add notes' }),
+      parseCommit({ action: 'commit', repo, message: 'add notes' }),
       ctx('with-identity'),
       { runner },
     )
@@ -665,7 +674,7 @@ describe.skipIf(!PTY_TESTS)('dev.git.commit with real git', { timeout: 20_000 },
     writeFileSync(path.join(repo, 'notes.txt'), 'hello\n')
     git(repo, 'add', 'notes.txt')
     const result = await executeCommit(
-      parseCommit({ action: 'commit', repo, roots: [root], message: 'add notes' }),
+      parseCommit({ action: 'commit', repo, message: 'add notes' }),
       ctx('hook-fails'),
       { runner },
     )
@@ -684,18 +693,75 @@ describe.skipIf(!PTY_TESTS)('dev.git.commit with real git', { timeout: 20_000 },
     const { root, repo } = realRepo(true)
     writeFileSync(path.join(repo, 'notes.txt'), `token=${TOKEN}\n`)
     const { commit } = createGitTools({ runner })
-    const staged = await commit.run({ action: 'stage', repo, roots: [root], paths: ['notes.txt'] }, ctx('real-secret-stage'))
+    const staged = await commit.run({ action: 'stage', repo, paths: ['notes.txt'] }, ctx('real-secret-stage'))
     expect(staged.ok).toBe(false)
     expect(staged.error?.explanation).toBe(SECRET_BLOCKED)
     expect(git(repo, 'diff', '--cached', '--name-only').trim()).toBe('')
 
     // Staged by hand, bypassing the tool: the commit path scans again.
     git(repo, 'add', 'notes.txt')
-    const committed = await commit.run({ action: 'commit', repo, roots: [root], message: 'add notes' }, ctx('real-secret-commit'))
+    const committed = await commit.run({ action: 'commit', repo, message: 'add notes' }, ctx('real-secret-commit'))
     expect(committed.ok).toBe(false)
     expect(committed.error?.explanation).toBe(SECRET_BLOCKED)
     expect(commitCount(repo)).toBe(0)
     expect(blob(committed).includes(TOKEN)).toBe(false)
+  })
+})
+
+describe('ADR-0011 grant', () => {
+  const RESERVED = ['roots', 'policy', 'allowed_tier', 'confirmed', 'resend_confirmed', 'org_domains', 'bin', 'grant']
+
+  it('reserved keys are rejected by every schema', () => {
+    for (const key of RESERVED) {
+      const extra = { [key]: key === 'roots' ? ['/'] : true }
+      expect(() => parseClone({ action: 'init', path: '/x/y', ...extra })).toThrow()
+      expect(() => parseCommit({ action: 'status', repo: '/x/y', ...extra })).toThrow()
+      expect(() => parsePush({ action: 'fetch', repo: '/x/y', remote: 'origin', branch: 'main', ...extra })).toThrow()
+      expect(() => parseResolve({ repo: '/x/y', paths: ['a'], rule: 'ours', test_runner: 'node', ...extra })).toThrow()
+    }
+  })
+
+  it('a grant below the computed tier is E_DENIED with required_tier; a dry run reports the tier instead', async () => {
+    const root = scratch()
+    const outsideRepo = path.join(scratch(), 'repo')
+    mkdirSync(outsideRepo)
+    gitDir(outsideRepo)
+    const grant = { roots: [root], tier: 1 as const, method: 'auto' as const }
+    const { commit, push } = createGitTools({ runner: quiet() })
+    const live = await commit.run({ action: 'status', repo: outsideRepo }, ctx('below', false, grant))
+    expect(live.error?.code).toBe('E_DENIED')
+    expect(live.error?.required_tier).toBe(3)
+    expect(live.error?.required_triggers).toEqual(['path_outside_root'])
+    const dry = await commit.run({ action: 'status', repo: outsideRepo }, ctx(undefined, true, grant))
+    expect(dry.ok).toBe(true)
+    expect(dry.required_tier).toBe(3)
+    expect(dry.required_triggers).toEqual(['path_outside_root'])
+    const base = await push.run({ action: 'fetch', repo: path.join(root, 'r'), remote: 'origin', branch: 'main' }, ctx(undefined, true, grant))
+    expect(base.required_tier).toBe(2)
+    expect(base.required_triggers).toEqual([])
+  })
+
+  it('a tier-3 effect approved by voice is E_DENIED', async () => {
+    const root = scratch()
+    const outsideRepo = path.join(scratch(), 'repo')
+    mkdirSync(outsideRepo)
+    gitDir(outsideRepo)
+    const { commit } = createGitTools({ runner: quiet() })
+    const result = await commit.run(
+      { action: 'status', repo: outsideRepo },
+      ctx('voice', false, { roots: [root], triggers: ['path_outside_root'], method: 'voice' }),
+    )
+    expect(result.error?.code).toBe('E_DENIED')
+    expect(result.error?.required_tier).toBe(3)
+  })
+
+  it('an undo runs under the grant of the call that asks, not roots from an earlier call', async () => {
+    const root = scratch()
+    const dest = path.join(root, 'made')
+    const created = await executeClone(parseClone({ action: 'init', path: dest }), ctx('undo-grant'), { runner: createShellRunner() })
+    expect(created.ok).toBe(true)
+    const refused = await undoGit(created.undo_handle ?? '', { runner: quiet(), grant: ctx(undefined, false, { roots: [] }).grant })
+    expect(refused.ok).toBe(false)
   })
 })
 

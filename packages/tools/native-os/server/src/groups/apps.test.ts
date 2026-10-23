@@ -1,3 +1,5 @@
+import { testGrant } from '@omnis/shared/testing/grant'
+import type { Grant } from '@omnis/shared'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { NativeOsTool, NativeOsToolResult } from '../registry.js'
 import { createNativeOsRegistry } from '../registry.js'
@@ -230,12 +232,13 @@ function byId(id: string): NativeOsTool {
   return found
 }
 
-function live(key: string) {
-  return { dryRun: false, idempotencyKey: key, signal: undefined }
+/** The executor's grant after a click; pass another grant (or null for none) to prove a refusal. */
+function live(key: string, grant: Grant | null = testGrant()) {
+  return { dryRun: false, idempotencyKey: key, grant: grant ?? undefined, signal: undefined }
 }
 
 function dry(key = 'dry') {
-  return { dryRun: true, idempotencyKey: key, signal: undefined }
+  return { dryRun: true, idempotencyKey: key, grant: testGrant({ tier: 0, method: 'auto' }), signal: undefined }
 }
 
 let fake: FakeOs
@@ -256,28 +259,31 @@ describe('T-105 native apps and windows', () => {
     expect(kill.tier_escalation).toEqual([])
     fake.install('Notes', true)
 
-    const secret = await kill.run({ app: 'sk-shouldnotleak', confirmed: true }, live('secret'))
+    const secret = await kill.run({ app: 'sk-shouldnotleak' }, live('secret'))
     expect(secret.error?.code).toBe('E_DENIED')
     expect(JSON.stringify(secret)).not.toContain('sk-shouldnotleak')
     expect(fake.calls).toEqual([])
 
     const tainted = await kill.run({ app: 'Notes', tainted: true }, live('taint'))
-    expect(tainted.error).toEqual({
-      code: 'E_DENIED',
-      explanation: 'a tainted target cannot supply a tier 3 argument without confirmation',
-    })
+    expect(tainted.error?.code).toBe('E_UNSUPPORTED')
     expect(fake.calls).toEqual([])
 
-    const refused = await kill.run({ app: 'Notes' }, live('no'))
+    const refused = await kill.run({ app: 'Notes' }, live('no', null))
     expect(refused.ok).toBe(false)
-    expect(refused.error?.explanation).toBe('SIGKILL requires confirmation')
+    expect(refused.error).toMatchObject({ code: 'E_DENIED', required_tier: 3 })
     expect(fake.calls).not.toContain('apps.kill')
 
-    const asString = await kill.run({ app: 'Notes', confirmed: 'true' }, live('string'))
+    const lowGrant = await kill.run({ app: 'Notes' }, live('low', testGrant({ tier: 2, method: 'notify' })))
+    expect(lowGrant.error).toMatchObject({ code: 'E_DENIED', required_tier: 3 })
+    const voiced = await kill.run({ app: 'Notes' }, live('voice', testGrant({ method: 'voice' })))
+    expect(voiced.error).toMatchObject({ code: 'E_DENIED', required_tier: 3 })
+    expect(fake.calls).not.toContain('apps.kill')
+
+    const asString = await kill.run({ app: 'Notes', confirmed: true }, live('string'))
     expect(asString.error?.code).toBe('E_UNSUPPORTED')
     expect(fake.calls).not.toContain('apps.kill')
 
-    const lowered = await kill.run({ app: 'Notes', confirmed: true, tier: 0 }, live('tier'))
+    const lowered = await kill.run({ app: 'Notes', tier: 0 }, live('tier'))
     expect(lowered.error?.code).toBe('E_UNSUPPORTED')
     expect(kill.tier).toBe(3)
     expect(fake.calls).not.toContain('apps.kill')
@@ -287,11 +293,12 @@ describe('T-105 native apps and windows', () => {
     expect(previewed.dry_run).toBe(true)
     expect(previewed.before).toMatchObject({ app: 'Notes', running: true })
     expect(previewed.after).toMatchObject({ app: 'Notes', running: false })
+    expect(previewed).toMatchObject({ required_tier: 3, required_triggers: [] })
     expect(previewed.undo_handle).toBeNull()
     expect(previewed.undo_unavailable_reason).toBe('SIGKILL cannot be undone')
     expect(fake.calls).not.toContain('apps.kill')
 
-    const killed = await kill.run({ app: 'Notes', confirmed: true }, live('yes'))
+    const killed = await kill.run({ app: 'Notes' }, live('yes'))
     expect(killed.ok).toBe(true)
     expect(killed.dry_run).toBe(false)
     expect(killed.before).toMatchObject({ app: 'Notes', running: true })
@@ -302,14 +309,14 @@ describe('T-105 native apps and windows', () => {
     expect(fake.calls.filter((method) => method === 'apps.kill')).toEqual(['apps.kill'])
     expect(kill.tier).toBe(3)
 
-    await kill.run({ app: 'Notes', confirmed: true }, live('yes'))
+    await kill.run({ app: 'Notes' }, live('yes'))
     expect(fake.calls.filter((method) => method === 'apps.kill')).toEqual(['apps.kill'])
   })
 
   it('KILL does not confirm a lied postcondition', async () => {
     fake.install('Notes', true)
     fake.lie.add('apps.kill')
-    const result = await byId('native.app.kill').run({ app: 'Notes', confirmed: true }, live('lie'))
+    const result = await byId('native.app.kill').run({ app: 'Notes' }, live('lie'))
     expect(result.ok).toBe(false)
     expect(result.error?.code).toBe('E_TIMEOUT')
     expect(fake.isRunning('Notes')).toBe(true)
@@ -563,7 +570,7 @@ describe('T-105 native apps and windows', () => {
   it('a file body argument is rejected and not echoed', async () => {
     fake.install('Notes', true)
     const result = await byId('native.app.kill').run(
-      { app: 'Notes', confirmed: true, file_body: 'SECRETFILEBODY' },
+      { app: 'Notes', file_body: 'SECRETFILEBODY' },
       live('body'),
     )
     expect(result.error?.code).toBe('E_UNSUPPORTED')

@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { createId } from '@omnis/shared'
+import { testGrant } from '@omnis/shared/testing/grant'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { executeShell, shellTool, type ShellArgs, type ShellCall } from './index.js'
 import { SANDBOX_EXEC, sandboxProfile, sandboxReport } from './sandbox.js'
@@ -61,14 +62,15 @@ describe.skipIf(!LIVE)('ADR-0012 sandboxed dev shell (live macOS)', () => {
     return dir
   }
 
-  // The commands write outside the root on purpose, and `$?` reads as a glob to the policy. Both raises are taken
-  // as confirmed so the sandbox decides.
   function args(cwd: string, command: string): ShellArgs {
-    return { command, cwd, timeout_ms: 8000, roots: [cwd], org_domains: [], background: false, network: false, policy: { allowed_tier: 3, triggers: ['path_outside_root', 'glob_delete'] } }
+    return { command, cwd, timeout_ms: 8000, background: false, network: false }
   }
 
+  // The commands write outside the root on purpose, and `$?` reads as a glob to the policy. Both raises are taken
+  // as confirmed by a click, so the sandbox, not the policy, decides.
   function call(network: boolean, writable: string[]): ShellCall {
-    return { dryRun: false, idempotencyKey: createId('shell'), sandbox: { network, writable } }
+    const grant = testGrant({ tier: 3, method: 'click', triggers: ['path_outside_root', 'glob_delete'], roots: writable })
+    return { dryRun: false, idempotencyKey: createId('shell'), grant, sandbox: { network, writable } }
   }
 
   function output(after: unknown): string {

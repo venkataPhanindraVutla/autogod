@@ -20,8 +20,8 @@ export interface JournalPlan {
   reconcileRequired?: boolean
   /** The connector's lookup is not authoritative: a miss must not trigger an automatic retry. */
   requireConfirmation?: boolean
-  /** The caller explicitly confirmed a resend. */
-  confirmed?: boolean
+  /** The call's grant carries the `resend` trigger: the harness re-confirmed a send left pending (ADR-0011). */
+  resend?: boolean
   build(outcome: Outcome): ToolResultBody
 }
 

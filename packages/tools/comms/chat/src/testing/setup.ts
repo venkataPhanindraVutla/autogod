@@ -1,3 +1,4 @@
+import { testGrant } from '@omnis/shared/testing/grant'
 import {
   createConnectorRegistry,
   createGateway,
@@ -75,6 +76,5 @@ export async function rig(opts: {
   }
 }
 
-/** A live call as the executor sends it after a tier-3 click that covers new external recipients. */
-export const live = (key: string) => ({ dryRun: false, idempotencyKey: key, signal: undefined, grant: { tier: 3 as const, triggers: ['external_recipient' as const], method: 'click' as const, roots: [], org_domains: [], task_id: 'task-test', node_id: 'node-test' } })
+export const live = (key: string) => ({ dryRun: false, idempotencyKey: key, grant: testGrant({ triggers: ['external_recipient'] }), signal: undefined })
 export const dry = { dryRun: true, idempotencyKey: undefined, signal: undefined }

@@ -1,6 +1,6 @@
 import path from 'node:path'
-import type { TierEscalation } from '../../../../capability-spec/src/index.js'
-import type { ToolContext, ToolResultBody } from '../../../../shared/src/index.js'
+import type { EscalationTrigger, Tier, TierEscalation } from '../../../../capability-spec/src/index.js'
+import { gateByGrant, type ToolContext, type ToolResultBody } from '../../../../shared/src/index.js'
 import { ifAborted, mapOutput, summarizeFailure } from './command.js'
 import { prCreateCapability, prViewCapability } from './capabilities.js'
 import { activeTriggers, evaluate, inside } from './policy.js'
@@ -19,22 +19,21 @@ import {
   preview,
   type PublicBefore,
 } from './result.js'
-import { shQuote, type CommandOutput, type CommandRequest, type CommandRunner } from './runner.js'
+import { commandNeeds, shQuote, type CommandOutput, type CommandRequest, type CommandRunner } from './runner.js'
 import { textIsSecret } from './scan.js'
-import type { PolicyArg, PrCreateArgs, PrViewArgs } from './schema.js'
+import type { PrCreateArgs, PrViewArgs } from './schema.js'
 
 const RULES: readonly TierEscalation[] = [{ trigger: 'path_outside_root', raise_to: 3 }]
 
 /**
- * gh argv is built by this module, so every token after `gh pr <verb>` is
- * data. The shell policy matches `*`, `?`, `-f` and `/` on the raw string,
- * quotes included, and would treat a title like "Fix glob? -f" as a delete or
- * a force push. Those triggers are approved for gh commands only; the repo
- * root check above them is not skipped.
+ * gh argv is built by this module, so every token after `gh pr <verb>` is data. The shell policy still
+ * reads the raw string, quotes included, and treats a title like "Fix glob? -f" as a glob delete. That
+ * is not waved through: the tool counts what the shell will compute for the command it is about to run,
+ * so such a title makes the call tier 3 and needs a click. The capability declares both triggers, so the
+ * plan preview shows the same raise.
  */
-const GH_DATA_POLICY: PolicyArg = {
-  allowed_tier: 3,
-  triggers: ['git_force_push', 'glob_delete', 'path_outside_root'],
+function ghNeeds(argv: readonly string[], repo: string, grant: ToolContext['grant']): { tier: Tier; triggers: EscalationTrigger[] } {
+  return commandNeeds(toCommand(argv), repo, grant)
 }
 
 /** Environment gh runs with. Documented in the preview; applied by the runner. */
@@ -128,8 +127,8 @@ export function toCommand(argv: readonly string[]): string {
   return argv.map((token, index) => (index < 3 && /^[a-z]+$/.test(token) ? token : shQuote(token))).join(' ')
 }
 
-function request(args: { timeout_ms: number; roots: string[]; policy?: PolicyArg }, ctx: ToolContext, gh: boolean): CommandRequest {
-  return { timeoutMs: args.timeout_ms, roots: args.roots, policy: gh ? GH_DATA_POLICY : args.policy, signal: ctx.signal }
+function request(args: { timeout_ms: number }, ctx: ToolContext): CommandRequest {
+  return { timeoutMs: args.timeout_ms, grant: ctx.grant, signal: ctx.signal }
 }
 
 interface Target {
@@ -139,7 +138,7 @@ interface Target {
   target: string
 }
 
-type Common = Pick<PrCreateArgs, 'repo' | 'roots' | 'remote' | 'host' | 'timeout_ms' | 'policy'>
+type Common = Pick<PrCreateArgs, 'repo' | 'remote' | 'host' | 'timeout_ms'>
 
 /**
  * Shared by both capabilities: repo placement, the configured remote's host,
@@ -151,13 +150,18 @@ async function preflight(
   deps: PrDeps,
   tier: 0 | 2,
   before: PublicBefore,
+  extra: { tier: Tier; triggers: readonly EscalationTrigger[] } = { tier: 0, triggers: [] },
 ): Promise<{ failure: ToolResultBody } | { target: Target; before: PublicBefore }> {
   const repo = path.resolve(args.repo)
-  const outside = !inside(repo, args.roots)
-  const gate = evaluate(tier, RULES, activeTriggers({ outside }), args.policy)
-  const gated: PublicBefore = { ...before, tier: gate.tier, escalations: gate.escalations }
-  if (gate.refusal) return { failure: failed(ctx.dryRun, 'E_DENIED', gate.refusal, gated) }
-  const git = request(args, ctx, false)
+  const outside = !inside(repo, ctx.grant?.roots ?? [])
+  const gate = evaluate(tier, RULES, activeTriggers({ outside, extra: extra.triggers }))
+  const gateTier: Tier = extra.tier > gate.tier ? extra.tier : gate.tier
+  // The extra triggers are what the shell will read in the gh command this call is about to run.
+  const escalations = [...new Set([...gate.escalations, ...extra.triggers])]
+  const gated: PublicBefore = { ...before, tier: gateTier, escalations }
+  const refused = gateByGrant(ctx.grant, { tier: gateTier, triggers: escalations }, ctx.dryRun, gated)
+  if (refused) return { failure: refused }
+  const git = request(args, ctx)
   const remote = await deps.runner.run(`git remote get-url -- ${shQuote(args.remote)}`, repo, git)
   const remoteFailure = mapOutput(remote, 'git', gated)
   if (remoteFailure) {
@@ -169,7 +173,7 @@ async function preflight(
   // The host comes from the repository's own remote. A caller-supplied host can only agree with it.
   if (args.host !== undefined && args.host !== parsed.host) return { failure: failed(ctx.dryRun, 'E_DENIED', HOST_MISMATCH, gated) }
   const withRepo: PublicBefore = { ...gated, repository: parsed.slug, host: parsed.host }
-  const auth = await deps.runner.run(toCommand(['gh', 'auth', 'status', '--hostname', parsed.host]), repo, request(args, ctx, true))
+  const auth = await deps.runner.run(toCommand(['gh', 'auth', 'status', '--hostname', parsed.host]), repo, request(args, ctx))
   if (auth.code === 'E_TIMEOUT' || auth.code === 'E_DENIED' || auth.code === 'E_UNSUPPORTED' || auth.exitCode === 127) {
     const mapped = mapOutput(auth, 'gh', withRepo)
     const missing = mapped?.error?.code === 'E_UNSUPPORTED'
@@ -239,18 +243,20 @@ export async function executePrCreate(args: PrCreateArgs, ctx: ToolContext, deps
   if ([args.title, args.body ?? '', args.base, args.head].some((text) => textIsSecret(text))) {
     return failed(ctx.dryRun, 'E_DENIED', SECRET_BLOCKED, base)
   }
-  const pre = await preflight(args, ctx, deps, 2, base)
+  const repo = path.resolve(args.repo)
+  // The create command's own text: a title with a `?` or a `git push -f` in it counts here, not after the user said yes.
+  const create = ghNeeds(prCreateArgv(args, `${args.host ?? 'github.com'}/owner/repo`), repo, ctx.grant)
+  const pre = await preflight(args, ctx, deps, 2, base, { tier: create.tier > 2 ? create.tier : 0, triggers: create.triggers })
   if ('failure' in pre) return pre.failure
   const { target, before } = pre
-  const repo = path.resolve(args.repo)
 
-  const diff = await deps.runner.run(`git diff --numstat ${shQuote(`${args.base}...${args.head}`)} --`, repo, request(args, ctx, false))
+  const diff = await deps.runner.run(`git diff --numstat ${shQuote(`${args.base}...${args.head}`)} --`, repo, request(args, ctx))
   const diffFailure = mapOutput(diff, 'git', before)
   if (diffFailure) return diffFailure
   const summary = parseNumstat(diff.stdout)
 
   // Look before creating: a retry after a lost response must find the first PR, not make a second.
-  const listed = await deps.runner.run(toCommand(prListArgv(args, target.target)), repo, request(args, ctx, true))
+  const listed = await deps.runner.run(toCommand(prListArgv(args, target.target)), repo, request(args, ctx))
   const listFailure = mapOutput(listed, 'gh', before)
   if (listFailure) return listFailure
   const found = existingPr(listed)
@@ -279,7 +285,7 @@ export async function executePrCreate(args: PrCreateArgs, ctx: ToolContext, deps
     return applied(before, { created: false, existing: true, ...found, ...(state ? { pr: state } : {}) }, null, PR_UNDO)
   }
 
-  const created = await deps.runner.run(toCommand(argv), repo, request(args, ctx, true))
+  const created = await deps.runner.run(toCommand(argv), repo, request(args, ctx))
   const failure = mapOutput(created, 'gh', before)
   if (failure) {
     // gh may echo what it was given; only the redacted summary is kept.
@@ -319,7 +325,7 @@ async function readBack(
   target: Target,
   selector: string,
 ): Promise<Record<string, unknown> | null> {
-  const output = await runner.run(toCommand(prViewArgv(selector, target.target)), repo, request(args, ctx, true))
+  const output = await runner.run(toCommand(prViewArgv(selector, target.target)), repo, request(args, ctx))
   if (output.exitCode !== 0 || output.code !== undefined) return null
   const state = viewState(jsonOf(output.stdout))
   return state ? { ...state, title: undefined } : null
@@ -340,7 +346,7 @@ export async function executePrView(args: PrViewArgs, ctx: ToolContext, deps: Pr
   if ('failure' in pre) return pre.failure
   const { target, before } = pre
   const selector = args.number !== undefined ? String(args.number) : (args.head ?? '')
-  const output = await deps.runner.run(toCommand(prViewArgv(selector, target.target)), path.resolve(args.repo), request(args, ctx, true))
+  const output = await deps.runner.run(toCommand(prViewArgv(selector, target.target)), path.resolve(args.repo), request(args, ctx))
   const failure = mapOutput(output, 'gh', before)
   if (failure) {
     if (failure.error?.explanation === GIT_REJECTED) {

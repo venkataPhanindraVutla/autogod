@@ -1,7 +1,8 @@
-import { defineCapability, type DefinedCapability } from '@omnis/capability-spec'
-import { defineTool, type ToolContext, type ToolDefinition, type ToolResultBody } from '@omnis/shared'
+import { defineCapability, type DefinedCapability, type TierEscalation } from '@omnis/capability-spec'
+import { defineTool, reportTier, type ToolContext, type ToolDefinition, type ToolResultBody } from '@omnis/shared'
 import type { HelperCall, PlatformOs } from '@omnis/shared/platform'
 import type { z } from 'zod'
+import { computedFor, resetNotes } from './gate.js'
 import { commandRunner, type CommandRunner } from './invoke.js'
 import { withIdempotency } from './idempotency.js'
 import { logOutcome } from './log.js'
@@ -9,7 +10,7 @@ import { executePkg } from './pkg.js'
 import { executeEnv } from './profile.js'
 import { failed } from './result.js'
 import { executeRuntime } from './runtime.js'
-import { asArgs, EnvArgsSchema, PATH_OUTSIDE, PkgArgsSchema, RuntimeArgsSchema, SysArgsSchema, type EnvArgs, type PkgArgs, type RuntimeArgs, type SysArgs } from './schema.js'
+import { asArgs, EnvArgsSchema, PATH_OUTSIDE, PkgArgsSchema, RuntimeArgsSchema, SYS_ELEVATED, SysArgsSchema, type EnvArgs, type PkgArgs, type RuntimeArgs, type SysArgs } from './schema.js'
 import { executeSys } from './sys.js'
 
 function bind<TArgs>(
@@ -28,7 +29,12 @@ function bind<TArgs>(
       return result
     }
     const action = typeof args === 'object' && args !== null && 'action' in args && typeof args.action === 'string' ? args.action : undefined
-    const result = await withIdempotency(id, args, ctx, () => execute(args, ctx))
+    resetNotes(ctx)
+    const result = await withIdempotency(id, args, ctx, async () => {
+      const done = await execute(args, ctx)
+      // ADR-0011: a dry run reports the tier and triggers it computed, wherever it ended, for the tier probe.
+      return ctx.dryRun ? reportTier(done, computedFor(ctx, tier)) : done
+    })
     logOutcome(id, { action, tier, dry_run: result.dry_run, ok: result.ok, code: result.error?.code })
     return result
   }
@@ -40,6 +46,7 @@ function publish<TArgs extends z.ZodType>(
     description: string
     tier: 1 | 2
     args: TArgs
+    escalation?: readonly TierEscalation[]
     execute: (args: z.infer<TArgs>, ctx: ToolContext) => Promise<ToolResultBody>
   },
 ): { capability: DefinedCapability<TArgs>; tool: ToolDefinition } {
@@ -50,7 +57,7 @@ function publish<TArgs extends z.ZodType>(
     args: spec.args,
     dry_run: true,
     idempotency_key: spec.id,
-    tier_escalation: PATH_OUTSIDE,
+    tier_escalation: spec.escalation ?? PATH_OUTSIDE,
   })
   const tool = defineTool({
     id: capability.id,
@@ -102,6 +109,7 @@ export function toolsWith(runner: CommandRunner, os?: PlatformOs, helper?: Helpe
     description: 'Query or install system packages: Homebrew formulas on macOS; apt-get or dnf through pkexec on Linux (tier 3, root); winget on Windows (user scope tier 2, machine scope tier 3). A curl-pipe-to-shell installer is tier 3 and does not run without confirmation.',
     tier: 2,
     args: SysArgsSchema,
+    escalation: [...PATH_OUTSIDE, ...SYS_ELEVATED],
     execute: (args: SysArgs, ctx) => executeSys(args, ctx, runner, os),
   })
   return {
@@ -152,7 +160,7 @@ export const sysCapability = defineCapability({
   args: SysArgsSchema,
   dry_run: true,
   idempotency_key: 'dev.sys.install',
-  tier_escalation: PATH_OUTSIDE,
+  tier_escalation: [...PATH_OUTSIDE, ...SYS_ELEVATED],
 })
 
 export const envSetTool = published.envSet

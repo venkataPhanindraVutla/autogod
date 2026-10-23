@@ -4,9 +4,6 @@
     "search": {
       "args": {
         "path": "{{work}}/Documents",
-        "roots": [
-          "{{work}}"
-        ],
         "name": "report.pdf"
       },
       "checks": [

@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { testGrant } from '@omnis/shared/testing/grant'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { spawnHelper, type HelperSession, type HelperToolResult } from './bridge.js'
 import { closeLiveHelperSession } from './helper-session.js'
@@ -369,7 +370,7 @@ function tool(tools: readonly NativeOsTool[], id: string): NativeOsTool {
   return found
 }
 
-const ctx = (dryRun: boolean, key?: string) => ({ dryRun, idempotencyKey: key, signal: undefined })
+const ctx = (dryRun: boolean, key?: string) => ({ dryRun, idempotencyKey: key, grant: testGrant(), signal: undefined })
 
 describe.skipIf(notDarwin)('T-106 L1 default binding to the live helper', () => {
   it('audio set_volume reaches the helper when OMNIS_MACOS_HELPER is set', async () => {
@@ -425,7 +426,7 @@ describe.skipIf(notDarwin)('T-106 L1 default binding to the live helper', () => 
     expect(profile).toMatchObject({ ok: true, dry_run: true, before: { profile: 'balanced' }, after: { profile: 'low_power' } })
     const applied = await tool(tools, 'native.power.profile').run({ profile: 'low_power' }, ctx(false, 'power-l1'))
     expect(applied.ok).toBe(true)
-    const transition = await tool(tools, 'native.power.transition').run({ action: 'sleep', confirmed: true }, ctx(false, 'power-sleep'))
+    const transition = await tool(tools, 'native.power.transition').run({ action: 'sleep' }, ctx(false, 'power-sleep'))
     expect(transition).toMatchObject({ ok: true, after: { action: 'sleep', applied: true } })
   })
 

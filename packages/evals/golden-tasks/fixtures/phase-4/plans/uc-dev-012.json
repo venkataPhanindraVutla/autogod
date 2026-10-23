@@ -4,9 +4,6 @@
     "resolve": {
       "args": {
         "repo": "{{work}}/repo",
-        "roots": [
-          "{{work}}"
-        ],
         "paths": [
           "a.txt"
         ],

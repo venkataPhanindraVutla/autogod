@@ -4,7 +4,8 @@ import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { HelperCall } from '../../../shared/src/platform/index.js'
 import type { ToolContext, ToolResultBody } from './deps.js'
-import { executeSearch, type SearchHit } from './execute.js'
+import { type SearchHit } from './execute.js'
+import { executeGranted } from './search-test-support.js'
 import { createCliHost, type CommandResult, type CommandRunner } from './host.js'
 import { everythingArgs, helperSearchParams, isUnderRoot, parseWindowsPaths } from './windows.js'
 
@@ -68,7 +69,7 @@ describe('Windows path handling', () => {
 
   it('builds the es.exe argv without a shell and the helper params as strings', () => {
     expect(everythingArgs('C:\\Work\\')).toEqual(['-n', '50001', '/a-d', 'C:\\Work\\'])
-    expect(helperSearchParams('C:\\Work', { path: 'C:\\Work', roots: ['C:\\Work'], extension: 'md', min_bytes: 5 } as never)).toEqual({
+    expect(helperSearchParams('C:\\Work', { path: 'C:\\Work', extension: 'md', min_bytes: 5 } as never)).toEqual({
       root: 'C:\\Work',
       limit: '50000',
       extension: 'md',
@@ -84,7 +85,7 @@ describe('Windows file listing (es.exe, Windows Search helper, rg)', () => {
       await writeFile(path.join(dir, 'b.md'), 'x')
       const runner = scripted({ 'es.exe': () => ({ ...quiet(), stdout: lines(path.join(dir, 'a.txt'), path.join(dir, 'b.md')) }) })
       const helper = fakeHelper(() => ({ ok: true, after: { files: [] } }))
-      const result = await executeSearch({ path: dir, roots: [dir], extension: 'md' }, CTX, createCliHost(runner, 'win32', helper))
+      const result = await executeGranted({ path: dir, roots: [dir], extension: 'md' }, CTX, createCliHost(runner, 'win32', helper))
       expect(result.ok).toBe(true)
       expect(names(result)).toEqual(['b.md'])
       expect(runner.calls.map((call) => call.bin)).toEqual(['es.exe'])
@@ -98,7 +99,7 @@ describe('Windows file listing (es.exe, Windows Search helper, rg)', () => {
       await writeFile(path.join(dir, 'a.txt'), 'x')
       const runner = scripted({})
       const helper = fakeHelper(() => ({ ok: true, after: { files: [path.join(dir, 'a.txt'), path.join(dir, 'gone.txt')], truncated: false } }))
-      const result = await executeSearch({ path: dir, roots: [dir], extension: 'txt' }, CTX, createCliHost(runner, 'win32', helper))
+      const result = await executeGranted({ path: dir, roots: [dir], extension: 'txt' }, CTX, createCliHost(runner, 'win32', helper))
       expect(names(result)).toEqual(['a.txt'])
       expect(helper.calls).toEqual([{ method: 'search.query', params: { root: dir, limit: '50000', extension: 'txt' } }])
       expect(runner.calls.map((call) => call.bin)).toEqual(['es.exe'])
@@ -110,7 +111,7 @@ describe('Windows file listing (es.exe, Windows Search helper, rg)', () => {
       await writeFile(path.join(dir, 'fresh.txt'), 'x')
       const runner = scripted({ 'es.exe': () => ({ ...quiet(), code: 8 }), rg: () => ({ ...quiet(), stdout: nul(path.join(dir, 'fresh.txt')) }) })
       const helper = fakeHelper(() => ({ ok: false, failure: { code: 'E_UNSUPPORTED', explanation: 'Windows Search is not running' } }))
-      const result = await executeSearch({ path: dir, roots: [dir] }, CTX, createCliHost(runner, 'win32', helper))
+      const result = await executeGranted({ path: dir, roots: [dir] }, CTX, createCliHost(runner, 'win32', helper))
       expect(names(result)).toEqual(['fresh.txt'])
       expect(runner.calls.map((call) => call.bin)).toEqual(['es.exe', 'rg'])
       expect(runner.calls[1]?.args).toEqual(['--files', '--null', '--hidden', '--no-ignore', '--', dir])
@@ -119,7 +120,7 @@ describe('Windows file listing (es.exe, Windows Search helper, rg)', () => {
 
   it('an index that answered empty is a final empty answer when no walker exists', async () => {
     await withDir(async (dir) => {
-      const result = await executeSearch({ path: dir, roots: [dir] }, CTX, createCliHost(scripted({}), 'win32', fakeHelper(() => ({ ok: true, after: { files: [] } }))))
+      const result = await executeGranted({ path: dir, roots: [dir] }, CTX, createCliHost(scripted({}), 'win32', fakeHelper(() => ({ ok: true, after: { files: [] } }))))
       expect(result.ok).toBe(true)
       expect(names(result)).toEqual([])
     })
@@ -127,7 +128,7 @@ describe('Windows file listing (es.exe, Windows Search helper, rg)', () => {
 
   it('no tool at all is E_UNSUPPORTED and names what to install', async () => {
     await withDir(async (dir) => {
-      const result = await executeSearch({ path: dir, roots: [dir] }, CTX, createCliHost(scripted({}), 'win32'))
+      const result = await executeGranted({ path: dir, roots: [dir] }, CTX, createCliHost(scripted({}), 'win32'))
       expect(result.error?.code).toBe('E_UNSUPPORTED')
       expect(result.error?.explanation).toContain('es.exe')
       expect(result.error?.explanation).toContain('ripgrep')
@@ -137,16 +138,16 @@ describe('Windows file listing (es.exe, Windows Search helper, rg)', () => {
   it('a truncated helper answer is E_PARTIAL, not a silent cut', async () => {
     await withDir(async (dir) => {
       const helper = fakeHelper(() => ({ ok: true, after: { files: [path.join(dir, 'a.txt')], truncated: true } }))
-      const result = await executeSearch({ path: dir, roots: [dir] }, CTX, createCliHost(scripted({}), 'win32', helper))
+      const result = await executeGranted({ path: dir, roots: [dir] }, CTX, createCliHost(scripted({}), 'win32', helper))
       expect(result.error?.code).toBe('E_PARTIAL')
     })
   })
 
   it('a helper denial and a timeout pass through', async () => {
     await withDir(async (dir) => {
-      const denied = await executeSearch({ path: dir, roots: [dir] }, CTX, createCliHost(scripted({}), 'win32', fakeHelper(() => ({ ok: false, failure: { code: 'E_DENIED', explanation: 'x' } }))))
+      const denied = await executeGranted({ path: dir, roots: [dir] }, CTX, createCliHost(scripted({}), 'win32', fakeHelper(() => ({ ok: false, failure: { code: 'E_DENIED', explanation: 'x' } }))))
       expect(denied.error?.code).toBe('E_DENIED')
-      const slow = await executeSearch({ path: dir, roots: [dir] }, CTX, createCliHost(scripted({}), 'win32', fakeHelper(() => ({ ok: false, failure: { code: 'E_TIMEOUT', explanation: 'x' } }))))
+      const slow = await executeGranted({ path: dir, roots: [dir] }, CTX, createCliHost(scripted({}), 'win32', fakeHelper(() => ({ ok: false, failure: { code: 'E_TIMEOUT', explanation: 'x' } }))))
       expect(slow.error?.code).toBe('E_TIMEOUT')
     })
   })
@@ -155,7 +156,7 @@ describe('Windows file listing (es.exe, Windows Search helper, rg)', () => {
     await withDir(async (dir) => {
       const runner = scripted({})
       const helper = fakeHelper(() => ({ ok: true, after: { files: [] } }))
-      const result = await executeSearch({ path: dir, roots: [dir], author: 'Ada' }, CTX, createCliHost(runner, 'win32', helper))
+      const result = await executeGranted({ path: dir, roots: [dir], author: 'Ada' }, CTX, createCliHost(runner, 'win32', helper))
       expect(result.error?.code).toBe('E_UNSUPPORTED')
       expect(result.error?.explanation).toContain('author')
       expect(runner.calls).toEqual([])
@@ -167,7 +168,7 @@ describe('Windows file listing (es.exe, Windows Search helper, rg)', () => {
     await withDir(async (dir) => {
       await writeFile(path.join(dir, 'f.txt'), 'x')
       const runner = scripted({ 'es.exe': () => ({ ...quiet(), stdout: lines(dir + path.sep + 'f.txt', dir + path.sep + 'sub') }) })
-      const result = await executeSearch({ path: dir, roots: [dir] }, CTX, createCliHost(runner, 'win32'))
+      const result = await executeGranted({ path: dir, roots: [dir] }, CTX, createCliHost(runner, 'win32'))
       expect(names(result)).toEqual(['f.txt'])
     })
   })

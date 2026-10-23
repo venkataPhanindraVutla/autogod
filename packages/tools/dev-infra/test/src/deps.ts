@@ -8,5 +8,5 @@ export { CapabilitySchema, ToolResultSchema, defineCapability } from '../../../.
 export type { ErrorCode, ToolResult } from '../../../../capability-spec/src/index.js'
 export { createId, createLogger, defineTool, redact } from '../../../../shared/src/index.js'
 export type { Logger, ToolContext, ToolDefinition, ToolResultBody } from '../../../../shared/src/index.js'
-export { executeShell } from '../../shell/src/index.js'
+export { executeShell, toolGrant } from '../../shell/src/index.js'
 export type { ShellArgs, ShellCall } from '../../shell/src/index.js'

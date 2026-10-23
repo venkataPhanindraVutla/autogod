@@ -40,7 +40,8 @@ export async function withIdempotency(
     }
   }
   const result = await execute()
-  if (ctx.idempotencyKey) {
+  // ADR-0011: only a success is replayed; a refusal must be able to run again under a later grant.
+  if (ctx.idempotencyKey && result.ok) {
     cache.set(cacheKey(toolId, ctx.dryRun, ctx.idempotencyKey), { argsJson, result: structuredClone(result) })
   }
   return result

@@ -2,7 +2,7 @@ import { realpath } from 'node:fs/promises'
 import type { ErrorCode, ToolResultBody } from './deps.js'
 import { createId } from './deps.js'
 import { isAbsolutePath } from '../../../../shared/src/platform/index.js'
-import { executeShell } from '../../shell/src/index.js'
+import { executeShell, toolGrant, type ShellArgs } from '../../shell/src/index.js'
 
 function firstLine(stdout: string): string {
   return stdout.replaceAll('\r', '').split('\n')[0]?.trim() ?? ''
@@ -40,6 +40,10 @@ async function shellRoots(cwd: string, roots: readonly string[]): Promise<string
   return [...granted]
 }
 
+function gitArgs(command: string, cwd: string): ShellArgs {
+  return { command, cwd, timeout_ms: 8000, background: false, network: false }
+}
+
 export async function gitWorktreeRoot(
   cwd: string,
   roots: readonly string[],
@@ -49,15 +53,8 @@ export async function gitWorktreeRoot(
   // paths lexically, so the grant has to include both spellings or git is refused.
   const shellGrant = await shellRoots(cwd, roots)
   const inside = await executeShell(
-    {
-      command: 'git rev-parse --is-inside-work-tree',
-      cwd,
-      timeout_ms: 8000,
-      roots: shellGrant,
-      org_domains: [],
-      background: false,
-    },
-    { dryRun: false, idempotencyKey: createId('git'), signal },
+    gitArgs('git rev-parse --is-inside-work-tree', cwd),
+    { dryRun: false, idempotencyKey: createId('git'), grant: toolGrant(gitArgs('git rev-parse --is-inside-work-tree', cwd), shellGrant, 'base'), signal },
   )
   const insideText = shellText(inside)
   if ('error' in insideText) {
@@ -70,15 +67,8 @@ export async function gitWorktreeRoot(
   }
 
   const top = await executeShell(
-    {
-      command: 'git rev-parse --show-toplevel',
-      cwd,
-      timeout_ms: 8000,
-      roots: shellGrant,
-      org_domains: [],
-      background: false,
-    },
-    { dryRun: false, idempotencyKey: createId('git'), signal },
+    gitArgs('git rev-parse --show-toplevel', cwd),
+    { dryRun: false, idempotencyKey: createId('git'), grant: toolGrant(gitArgs('git rev-parse --show-toplevel', cwd), shellGrant, 'base'), signal },
   )
   const topText = shellText(top)
   if ('error' in topText) {

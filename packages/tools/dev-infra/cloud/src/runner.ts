@@ -4,7 +4,7 @@
  * applies the temp config dir because executeShell keeps process.env.
  */
 import { createId } from '@omnis/shared'
-import { assessCommand, executeShell, shellCapability, type ShellArgs } from '../../shell/src/index.js'
+import { executeShell, toolGrant, type ShellArgs } from '../../shell/src/index.js'
 
 export interface CliRequest {
   argv: readonly string[]
@@ -71,19 +71,16 @@ export const shellRunner: CliRunner = async (request) => {
     command,
     cwd: request.cwd,
     timeout_ms: 8_000,
-    roots: [request.cwd],
-    org_domains: [],
     background: false,
+    network: false,
   }
-  let decision = assessCommand(shellCapability, shellArgs)
-  if (decision.action === 'deny' && decision.escalations.length > 0) {
-    shellArgs.policy = { allowed_tier: decision.tier, triggers: [...decision.escalations] }
-    decision = assessCommand(shellCapability, shellArgs)
-  }
-  if (decision.action === 'deny') return { exitCode: 1, stdout: '', stderr: '' }
+  // This tool's own gate already approved the command; the shell gets exactly what it computes. A hard deny gets none.
+  const grant = toolGrant(shellArgs, [request.cwd], 'computed')
+  if (!grant) return { exitCode: 1, stdout: '', stderr: '' }
   const result = await executeShell(shellArgs, {
     dryRun: false,
     idempotencyKey: createId('t124'),
+    grant,
     signal: request.signal,
   })
   if (!result.ok) {

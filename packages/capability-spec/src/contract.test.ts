@@ -171,6 +171,7 @@ describe('T-001 capability-spec contract', () => {
         'payment_or_purchase',
         'prod_cloud_profile',
         'publish_or_post',
+        'resend',
       ].sort(),
     )
     const parsed = CapabilitySchema.safeParse({

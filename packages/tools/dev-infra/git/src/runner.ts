@@ -1,18 +1,32 @@
 import type { ErrorCode } from '../../../../capability-spec/src/index.js'
-import { createId } from '../../../../shared/src/index.js'
+import { createId, type Grant } from '../../../../shared/src/index.js'
 import {
   assessCommand,
+  computeCommand,
+  contextOf,
   executeShell,
   shellCapability,
+  shellGrantFrom,
   type ShellArgs,
 } from '../../shell/src/index.js'
-import type { PolicyArg, ResolveArgs } from './schema.js'
+import type { EscalationTrigger, Tier } from '../../../../capability-spec/src/index.js'
+import type { ResolveArgs } from './schema.js'
 
 export interface CommandRequest {
   timeoutMs: number
-  roots: readonly string[]
-  policy?: PolicyArg
-  signal?: AbortSignal
+  /** ADR-0011. The call's grant: the roots and the approval the shell checks the command against. */
+  grant?: Grant | undefined
+  signal?: AbortSignal | undefined
+}
+
+/**
+ * The tier and triggers the shell will compute for a command this tool builds, so the tool's own tier
+ * already counts them (a title with a `?` is a glob to the shell). Nothing here is approved.
+ */
+export function commandNeeds(command: string, cwd: string, grant: Grant | undefined): { tier: Tier; triggers: EscalationTrigger[] } {
+  const args: ShellArgs = { command: withGitEnv(command), cwd, timeout_ms: 1, background: false, network: false }
+  const decision = computeCommand(shellCapability, args, contextOf(shellGrantFrom(grant, cwd)))
+  return { tier: decision.tier, triggers: decision.escalations }
 }
 
 export interface CommandOutput {
@@ -77,17 +91,20 @@ export function createShellRunner(exec: Execute = executeShell): CommandRunner {
         command: withGitEnv(command),
         cwd,
         timeout_ms: request.timeoutMs,
-        roots: [...request.roots],
-        org_domains: [],
         background: false,
-        ...(request.policy ? { policy: request.policy } : {}),
+        // git and gh run outside the dev-shell sandbox (ADR-0012 scope); the flag only matters there.
+        network: false,
       }
-      const decision = assessCommand(shellCapability, shellArgs)
+      // The same grant the tool was called with, plus this working directory: the shell only runs
+      // what the call's approval already covers.
+      const grant = shellGrantFrom(request.grant, cwd)
+      const decision = assessCommand(shellCapability, shellArgs, grant)
       if (decision.action === 'deny') {
         return { exitCode: 1, stdout: '', code: decision.error?.code ?? 'E_DENIED' }
       }
       const result = await exec(shellArgs, {
         dryRun: false,
+        grant,
         idempotencyKey: createId('gitcmd'),
         signal: request.signal,
       })

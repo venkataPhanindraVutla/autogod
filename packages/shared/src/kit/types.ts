@@ -14,6 +14,7 @@ export type TriggerId =
   | 'publish_or_post'
   | 'media_capture_on'
   | 'network_access'
+  | 'resend'
 
 export interface ToolErrorBody {
   code: ToolErrorCode

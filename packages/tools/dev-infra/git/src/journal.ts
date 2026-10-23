@@ -1,7 +1,7 @@
 import { mkdir, lstat, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createId } from '../../../../shared/src/index.js'
-import type { ToolResultBody } from '../../../../shared/src/index.js'
+import type { Grant, ToolResultBody } from '../../../../shared/src/index.js'
 import { inside } from './policy.js'
 import type { CommandRequest, CommandRunner } from './runner.js'
 import { shQuote } from './runner.js'
@@ -13,11 +13,11 @@ interface RestoreFile {
 }
 
 type Recorded =
-  | { kind: 'remove'; dir: string; roots: string[] }
-  | { kind: 'reset'; repo: string; sha: string; roots: string[]; request: CommandRequest }
-  | { kind: 'unstage'; repo: string; paths: string[]; roots: string[]; request: CommandRequest }
-  | { kind: 'branch'; repo: string; name: string; previous: string; roots: string[]; request: CommandRequest }
-  | { kind: 'files'; repo: string; files: RestoreFile[]; roots: string[]; request: CommandRequest }
+  | { kind: 'remove'; dir: string }
+  | { kind: 'reset'; repo: string; sha: string }
+  | { kind: 'unstage'; repo: string; paths: string[] }
+  | { kind: 'branch'; repo: string; name: string; previous: string }
+  | { kind: 'files'; repo: string; files: RestoreFile[] }
 
 const records = new Map<string, Recorded>()
 
@@ -26,11 +26,12 @@ export function remember(record: Recorded, handle = createId('git')): string {
   return handle
 }
 
-function requestOf(record: Recorded, signal?: AbortSignal): CommandRequest {
-  if (record.kind === 'remove') {
-    return { timeoutMs: 30_000, roots: record.roots, signal }
-  }
-  return { ...record.request, signal }
+/**
+ * An undo runs under the grant of the call that asks for it, never under roots recorded from an
+ * earlier call's arguments.
+ */
+function requestOf(grant: Grant | undefined, signal?: AbortSignal): CommandRequest {
+  return { timeoutMs: 30_000, grant, signal }
 }
 
 async function isRealDir(dir: string): Promise<boolean> {
@@ -85,13 +86,14 @@ export async function markCreated(dir: string, handle: string): Promise<boolean>
   return true
 }
 
-export async function undoGit(handle: string, deps: { runner: CommandRunner; signal?: AbortSignal }): Promise<ToolResultBody> {
+export async function undoGit(handle: string, deps: { runner: CommandRunner; signal?: AbortSignal; grant?: Grant | undefined }): Promise<ToolResultBody> {
   const before: PublicBefore = { action: 'undo', tier: 1, escalations: [] }
   const record = records.get(handle)
   if (!record) return failed(false, 'E_UNSUPPORTED', NO_MARKER, before, NO_MARKER)
-  const request = requestOf(record, deps.signal)
+  const request = requestOf(deps.grant, deps.signal)
+  const roots = deps.grant?.roots ?? []
   if (record.kind === 'remove') {
-    const removed = await removeCreated(handle, record.dir, record.roots)
+    const removed = await removeCreated(handle, record.dir, roots)
     if (!removed) return failed(false, 'E_UNSUPPORTED', NO_MARKER, before, NO_MARKER)
     records.delete(handle)
     return applied(before, { removed: true }, null, 'the created repository was removed')
@@ -118,7 +120,7 @@ export async function undoGit(handle: string, deps: { runner: CommandRunner; sig
   }
   try {
     for (const file of record.files) {
-      if (!inside(file.path, record.roots)) return failed(false, 'E_DENIED', 'confirmation is required for path_outside_root', before)
+      if (!inside(file.path, roots)) return failed(false, 'E_DENIED', 'confirmation is required for path_outside_root', before)
       const st = await lstat(file.path)
       if (st.isSymbolicLink() || !st.isFile()) return failed(false, 'E_UNSUPPORTED', 'refusing to follow a symlink', before)
       await mkdir(path.dirname(file.path), { recursive: true })

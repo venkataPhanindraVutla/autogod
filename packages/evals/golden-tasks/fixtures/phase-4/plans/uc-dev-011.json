@@ -5,9 +5,6 @@
       "args": {
         "action": "push",
         "repo": "{{work}}/repo",
-        "roots": [
-          "{{work}}"
-        ],
         "remote": "origin",
         "branch": "main"
       },

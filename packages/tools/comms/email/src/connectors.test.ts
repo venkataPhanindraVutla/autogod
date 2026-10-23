@@ -1,3 +1,4 @@
+import { testGrant } from '@omnis/shared/testing/grant'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -56,7 +57,7 @@ runConnectorContract('imap-smtp', () => {
 })
 
 describe('imap-smtp exactly-once (lookup is not authoritative)', () => {
-  it('crash after SMTP accept and before APPEND resumes to E_PARTIAL with no second send, and resend_confirmed sends once more', async () => {
+  it('crash after SMTP accept and before APPEND resumes to a resend refusal with no second send, and a grant with the resend trigger sends once more', async () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'omnis-imap-'))
     try {
       const fake = createFakeImap('fake-password-123')
@@ -73,18 +74,18 @@ describe('imap-smtp exactly-once (lookup is not authoritative)', () => {
           recipientContext: () => ({ orgDomains: ['corp.test'], knownRecipients: [] }),
           journal,
         })
-      const send = (g: ReturnType<typeof mk>, extra: object = {}) =>
+      const send = (g: ReturnType<typeof mk>, triggers: ('resend')[] = []) =>
         g.tools.find((t) => t.id === 'comms.message.send')!.run(
-          { connector: 'imap_smtp', account: 'work', recipients: ['a@corp.test'], body: 'x', ...extra },
-          { dryRun: false, idempotencyKey: 'imap-1', signal: undefined, grant: { tier: 3 as const, triggers: ['external_recipient' as const], method: 'click' as const, roots: [], org_domains: [], task_id: 'task-test', node_id: 'node-test' } },
+          { connector: 'imap_smtp', account: 'work', recipients: ['a@corp.test'], body: 'x' },
+          { dryRun: false, idempotencyKey: 'imap-1', grant: testGrant({ triggers }), signal: undefined },
         )
       expect((await send(mk(crashing))).ok).toBe(false)
       expect(fake.sentCount()).toBe(1)
       const resumed = await send(mk(real))
-      expect(resumed).toMatchObject({ ok: false, error: { code: 'E_PARTIAL' } })
-      expect(resumed.error?.explanation).toMatch(/confirm before resending/)
+      expect(resumed).toMatchObject({ ok: false, error: { code: 'E_DENIED', required_tier: 2, required_triggers: ['resend'] } })
+      expect(resumed.error?.explanation).toMatch(/may already have been sent/)
       expect(fake.sentCount()).toBe(1)
-      const confirmed = await send(mk(real), { resend_confirmed: true })
+      const confirmed = await send(mk(real), ['resend'])
       expect(confirmed.ok).toBe(true)
       expect(fake.sentCount()).toBe(2)
       real.close()

@@ -5,11 +5,7 @@
       "args": {
         "context": "{{work}}/repo",
         "tag": "web:dev",
-        "bin": "docker",
-        "cwd": "{{work}}/repo",
-        "roots": [
-          "{{work}}"
-        ]
+        "cwd": "{{work}}/repo"
       },
       "checks": [
         {
@@ -26,7 +22,6 @@
           "8080:80"
         ],
         "interactive": false,
-        "bin": "docker",
         "cwd": "{{work}}/repo"
       },
       "checks": [

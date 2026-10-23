@@ -1,6 +1,6 @@
 import { rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { createId } from '../../../../shared/src/index.js'
+import { createId, gateByGrant } from '../../../../shared/src/index.js'
 import type { TierEscalation } from '../../../../capability-spec/src/index.js'
 import type { ToolContext, ToolResultBody } from '../../../../shared/src/index.js'
 import { ifAborted, mapCommitOutput, mapOutput, requireIdentity } from './command.js'
@@ -54,8 +54,9 @@ export async function executeCommit(args: CommitArgs, ctx: ToolContext, deps: Co
   const early = ifAborted(ctx.signal, ctx.dryRun)
   if (early) return early
   const repo = path.resolve(args.repo)
-  const outside = repoOutside(repo, args.roots) || (args.paths ?? []).some((rel) => !inside(path.resolve(repo, rel), args.roots))
-  const gate = evaluate(1, RULES, activeTriggers({ outside }), args.policy)
+  const roots = ctx.grant?.roots ?? []
+  const outside = repoOutside(repo, roots) || (args.paths ?? []).some((rel) => !inside(path.resolve(repo, rel), roots))
+  const gate = evaluate(1, RULES, activeTriggers({ outside }))
   const before: PublicBefore = {
     action: args.action,
     tier: gate.tier,
@@ -67,7 +68,8 @@ export async function executeCommit(args: CommitArgs, ctx: ToolContext, deps: Co
   if (args.message && textIsSecret(args.message)) return failed(ctx.dryRun, 'E_DENIED', SECRET_BLOCKED, before)
   if (args.name && textIsSecret(args.name)) return failed(ctx.dryRun, 'E_DENIED', SECRET_BLOCKED, before)
   if ((args.paths ?? []).some((rel) => textIsSecret(rel))) return failed(ctx.dryRun, 'E_DENIED', SECRET_BLOCKED, before)
-  if (gate.refusal) return failed(ctx.dryRun, 'E_DENIED', gate.refusal, before)
+  const refused = gateByGrant(ctx.grant, { tier: gate.tier, triggers: gate.escalations }, ctx.dryRun, before)
+  if (refused) return refused
   if (args.action === 'stage') {
     const blocked = await scanTargets((args.paths ?? []).map((rel) => path.resolve(repo, rel)))
     if (blocked) return failed(ctx.dryRun, blocked.error?.code ?? 'E_DENIED', blocked.error?.explanation ?? SECRET_BLOCKED, before)
@@ -76,8 +78,7 @@ export async function executeCommit(args: CommitArgs, ctx: ToolContext, deps: Co
   if (!(await ensureGitDir(repo))) return failed(false, 'E_UNSUPPORTED', NOT_REPO, before)
   const request: CommandRequest = {
     timeoutMs: args.timeout_ms,
-    roots: args.roots,
-    policy: args.policy,
+    grant: ctx.grant,
     signal: ctx.signal,
   }
   if (args.action === 'status') return readStatus(repo, request, before, deps)
@@ -128,7 +129,7 @@ async function createBranch(
   const created = await deps.runner.run(`git checkout -b ${shQuote(name)}`, repo, request)
   const createdFailure = mapOutput(created, 'git', before)
   if (createdFailure) return createdFailure
-  const handle = remember({ kind: 'branch', repo, name, previous, roots: [...request.roots], request })
+  const handle = remember({ kind: 'branch', repo, name, previous })
   return applied(before, { branch: name }, handle)
 }
 
@@ -158,7 +159,7 @@ async function stage(
   const output = await deps.runner.run(`git add -- ${paths.map((rel) => shQuote(rel)).join(' ')}`, repo, request)
   const failure = mapOutput(output, 'git', before)
   if (failure) return failure
-  const handle = remember({ kind: 'unstage', repo, paths: [...paths], roots: [...request.roots], request })
+  const handle = remember({ kind: 'unstage', repo, paths: [...paths] })
   return applied(before, { staged: paths.length }, handle)
 }
 
@@ -179,7 +180,7 @@ async function commitStaged(
     return failed(false, 'E_UNSUPPORTED', 'a staged path could not be parsed', before)
   }
   const abs = names.map((name) => path.resolve(repo, name))
-  if (abs.some((file) => !inside(file, [repo]) || !inside(file, request.roots))) {
+  if (abs.some((file) => !inside(file, [repo]) || !inside(file, request.grant?.roots ?? []))) {
     return failed(false, 'E_DENIED', 'confirmation is required for path_outside_root', before)
   }
   const blocked = await scanTargets(abs)
@@ -206,7 +207,7 @@ async function commitStaged(
     await rm(messagePath, { force: true })
   }
   if (!previous) return applied(before, { committed: true }, null, 'the first commit has no parent ref to restore')
-  const handle = remember({ kind: 'reset', repo, sha: previous, roots: [...request.roots], request })
+  const handle = remember({ kind: 'reset', repo, sha: previous })
   return applied(before, { committed: true }, handle)
 }
 

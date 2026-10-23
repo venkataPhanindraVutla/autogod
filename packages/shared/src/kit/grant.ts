@@ -13,6 +13,7 @@ const TRIGGERS = [
   'publish_or_post',
   'media_capture_on',
   'network_access',
+  'resend',
 ]
 const KEYS = ['tier', 'triggers', 'method', 'roots', 'org_domains', 'task_id', 'node_id']
 

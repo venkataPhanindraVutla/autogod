@@ -28,6 +28,7 @@ import {
   type TestRunArgs,
 } from './index.js'
 import { PTY_TESTS, useHelperPty } from '../../shell/src/testing/helper-binary.js'
+import { testGrant } from '../../../../shared/src/testing/grant.js'
 
 // T-127: the PTY comes from the compiled helper, not /usr/bin/python3.
 // ADR-0010 §10: the PTY helper is Swift on macOS and the Rust helper in the Linux live container (T-411).
@@ -359,14 +360,7 @@ describe('T-123 test parsers and ports', () => {
     expect(preview.dry_run).toBe(true)
     const command = (preview.after as { command?: string }).command ?? ''
     expect(command.startsWith('jest --json --outputFile=')).toBe(true)
-    const decision = assessCommand(shellCapability, {
-      command,
-      cwd,
-      timeout_ms: 1000,
-      roots: [cwd, dir],
-      org_domains: [],
-      background: false,
-    })
+    const decision = assessCommand(shellCapability, { command, cwd, timeout_ms: 1000, background: false, network: false }, testGrant({ tier: 2, method: 'notify', roots: [cwd, dir] }))
     expect(decision.action).toBe('allow')
     expect(decision.escalations).toEqual([])
   })
@@ -384,15 +378,9 @@ describe('T-123 test parsers and ports', () => {
     ]
     for (const command of commands) {
       expect(command, command).toBeTruthy()
-      const args: ShellArgs = {
-        command: command ?? '',
-        cwd,
-        timeout_ms: 1000,
-        roots: [cwd, dir],
-        org_domains: [],
-        background: false,
-      }
-      const decision = assessCommand(shellCapability, args)
+      const args: ShellArgs = { command: command ?? '', cwd, timeout_ms: 1000, background: false, network: false }
+      // The base grant the executor gives a tier-2 node: these fixed commands must not need a raise.
+      const decision = assessCommand(shellCapability, args, testGrant({ tier: 2, method: 'notify', roots: [cwd, dir] }))
       expect(decision.action, command).toBe('allow')
       expect(decision.escalations, command).toEqual([])
     }
@@ -400,18 +388,8 @@ describe('T-123 test parsers and ports', () => {
 
   it('lsof field text from the shell executor parses', async () => {
     const dir = scratch()
-    const call: ShellCall = { dryRun: false, idempotencyKey: createId('t123') }
-    const ran = await executeShell(
-      {
-        command: "printf '%s\\n' p4242 cnode u501 n127.0.0.1:3000",
-        cwd: dir,
-        timeout_ms: 5000,
-        roots: [dir],
-        org_domains: [],
-        background: false,
-      },
-      call,
-    )
+    const call: ShellCall = { dryRun: false, idempotencyKey: createId('t123'), grant: testGrant({ tier: 2, method: 'notify', roots: [dir] }) }
+    const ran = await executeShell({ command: "printf '%s\\n' p4242 cnode u501 n127.0.0.1:3000", cwd: dir, timeout_ms: 5000, background: false, network: false }, call)
     expect(ran.ok).toBe(true)
     const stdout = (ran.after as { stdout?: string }).stdout ?? ''
     expect(parseLsof(stdout)).toEqual([{ pid: 4242, command: 'node', uid: 501, addresses: ['127.0.0.1:3000'] }])

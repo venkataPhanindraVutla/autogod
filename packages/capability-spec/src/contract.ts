@@ -43,6 +43,7 @@ export const ESCALATION_TRIGGERS = [
   'publish_or_post',
   'media_capture_on',
   'network_access',
+  'resend',
 ] as const
 export const EscalationTriggerSchema = z.enum(ESCALATION_TRIGGERS)
 export type EscalationTrigger = z.infer<typeof EscalationTriggerSchema>

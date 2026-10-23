@@ -1,7 +1,7 @@
 import path from 'node:path'
 import type { TierEscalation } from '../../../../capability-spec/src/index.js'
-import type { ToolContext, ToolResultBody } from '../../../../shared/src/index.js'
-import { assessCommand, type ShellArgs } from '../../shell/src/index.js'
+import { gateByGrant, type ToolContext, type ToolResultBody } from '../../../../shared/src/index.js'
+import { computeCommand, contextOf, type ShellArgs } from '../../shell/src/index.js'
 import { pushCapability } from './capabilities.js'
 import { ifAborted } from './command.js'
 import { ensureGitDir } from './journal.js'
@@ -42,21 +42,27 @@ export async function executePush(args: PushArgs, ctx: ToolContext, deps: PushDe
   const early = ifAborted(ctx.signal, ctx.dryRun)
   if (early) return early
   const repo = path.resolve(args.repo)
-  const outside = !inside(repo, args.roots)
+  const roots = ctx.grant?.roots ?? []
+  const outside = !inside(repo, roots)
   const shellArgs: ShellArgs = {
     command: pushCommand(args),
     cwd: repo,
     timeout_ms: args.timeout_ms,
-    roots: args.roots,
-    org_domains: [],
     background: false,
-    ...(args.policy ? { policy: args.policy } : {}),
+    network: false,
   }
-  const decision = assessCommand(pushCapability, shellArgs)
+  // The shell's own reading of the push command (--force is a force push) plus the repo placement.
+  const decision = computeCommand(pushCapability, shellArgs, contextOf(ctx.grant))
+  let tier = decision.tier
+  const escalations = [...decision.escalations]
+  if (outside && !escalations.includes('path_outside_root')) {
+    escalations.push('path_outside_root')
+    if (tier < 3) tier = 3
+  }
   const before: PublicBefore = {
     action: args.action,
-    tier: decision.tier,
-    escalations: decision.escalations,
+    tier,
+    escalations,
     rung: 'T1',
     remote: args.remote,
     branch: args.branch,
@@ -66,9 +72,8 @@ export async function executePush(args: PushArgs, ctx: ToolContext, deps: PushDe
   if (decision.action === 'deny') {
     return failed(ctx.dryRun, decision.error?.code ?? 'E_DENIED', decision.error?.explanation ?? 'the command was refused', before)
   }
-  if (outside && !decision.escalations.includes('path_outside_root')) {
-    return failed(ctx.dryRun, 'E_DENIED', 'confirmation is required for path_outside_root', before)
-  }
+  const refused = gateByGrant(ctx.grant, { tier, triggers: escalations }, ctx.dryRun, before)
+  if (refused) return refused
   if (ctx.dryRun) {
     return preview(before, { action: args.action, remote: args.remote, branch: args.branch, force: args.force, lease: args.lease })
   }

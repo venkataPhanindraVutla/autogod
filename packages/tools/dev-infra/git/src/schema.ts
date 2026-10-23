@@ -1,5 +1,4 @@
 import { isRootedPath } from '../../../../shared/src/platform/index.js'
-import { ESCALATION_TRIGGERS, type EscalationTrigger, type Tier } from '../../../../capability-spec/src/index.js'
 
 /**
  * Zod is not a direct dependency: this package may depend only on the
@@ -13,13 +12,6 @@ export class ArgsError extends Error {
     this.name = 'ArgsError'
   }
 }
-
-export interface PolicyArg {
-  allowed_tier: Tier
-  triggers: EscalationTrigger[]
-}
-
-const TRIGGER_SET = new Set<string>(ESCALATION_TRIGGERS)
 
 function isRecord(input: unknown): input is Record<string, unknown> {
   return typeof input === 'object' && input !== null && !Array.isArray(input)
@@ -70,32 +62,6 @@ export function isSafeRelative(value: string): boolean {
   return true
 }
 
-function policy(value: unknown): PolicyArg | undefined {
-  if (value === undefined) return undefined
-  if (!isRecord(value)) throw new ArgsError()
-  keys(value, ['allowed_tier', 'triggers'])
-  const tier = value.allowed_tier
-  if (tier !== 0 && tier !== 1 && tier !== 2 && tier !== 3) throw new ArgsError()
-  if (!Array.isArray(value.triggers)) throw new ArgsError()
-  const triggers: EscalationTrigger[] = []
-  for (const item of value.triggers) {
-    if (typeof item !== 'string' || !TRIGGER_SET.has(item)) throw new ArgsError()
-    triggers.push(item as EscalationTrigger)
-  }
-  triggers.sort()
-  return { allowed_tier: tier, triggers }
-}
-
-function rootsOf(value: unknown): string[] {
-  if (!Array.isArray(value)) throw new ArgsError()
-  const out: string[] = []
-  for (const item of value) {
-    if (typeof item !== 'string' || item.length === 0 || hasNul(item)) throw new ArgsError()
-    out.push(item)
-  }
-  return out
-}
-
 function timeoutOf(value: unknown): number {
   if (value === undefined) return 30_000
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 600_000) throw new ArgsError()
@@ -118,32 +84,26 @@ export interface CloneArgs {
   path: string
   url?: string
   via: 'git' | 'gh'
-  roots: string[]
   timeout_ms: number
-  policy?: PolicyArg
 }
 
 export interface CommitArgs {
   action: 'status' | 'branch' | 'stage' | 'commit'
   repo: string
-  roots: string[]
   paths?: string[]
   message?: string
   name?: string
   timeout_ms: number
-  policy?: PolicyArg
 }
 
 export interface PushArgs {
   action: 'fetch' | 'pull' | 'push' | 'sync'
   repo: string
-  roots: string[]
   remote: string
   branch: string
   force: boolean
   lease: boolean
   timeout_ms: number
-  policy?: PolicyArg
 }
 
 export interface Replacement {
@@ -153,7 +113,6 @@ export interface Replacement {
 
 export interface ResolveArgs {
   repo: string
-  roots: string[]
   paths: string[]
   rule: 'ours' | 'theirs' | 'manual'
   replacements?: Replacement[]
@@ -161,7 +120,6 @@ export interface ResolveArgs {
   test_script?: string
   finalize: boolean
   timeout_ms: number
-  policy?: PolicyArg
 }
 
 function relList(value: unknown): string[] {
@@ -176,7 +134,7 @@ function relList(value: unknown): string[] {
 
 export function parseClone(input: unknown): CloneArgs {
   if (!isRecord(input)) throw new ArgsError()
-  keys(input, ['action', 'path', 'url', 'via', 'roots', 'timeout_ms', 'policy'])
+  keys(input, ['action', 'path', 'url', 'via', 'timeout_ms'])
   const action = input.action === 'init' || input.action === 'clone' ? input.action : null
   if (!action) throw new ArgsError()
   if (typeof input.path !== 'string' || input.path.length === 0 || hasNul(input.path)) throw new ArgsError()
@@ -195,24 +153,20 @@ export function parseClone(input: unknown): CloneArgs {
     path: input.path,
     url,
     via,
-    roots: rootsOf(input.roots),
     timeout_ms: timeoutOf(input.timeout_ms),
-    policy: policy(input.policy),
   }
 }
 
 export function parseCommit(input: unknown): CommitArgs {
   if (!isRecord(input)) throw new ArgsError()
-  keys(input, ['action', 'repo', 'roots', 'paths', 'message', 'name', 'timeout_ms', 'policy'])
+  keys(input, ['action', 'repo', 'paths', 'message', 'name', 'timeout_ms'])
   const action = input.action
   if (action !== 'status' && action !== 'branch' && action !== 'stage' && action !== 'commit') throw new ArgsError()
   if (typeof input.repo !== 'string' || input.repo.length === 0 || hasNul(input.repo)) throw new ArgsError()
   const args: CommitArgs = {
     action,
     repo: input.repo,
-    roots: rootsOf(input.roots),
     timeout_ms: timeoutOf(input.timeout_ms),
-    policy: policy(input.policy),
   }
   if (action === 'stage') {
     args.paths = relList(input.paths)
@@ -232,7 +186,7 @@ export function parseCommit(input: unknown): CommitArgs {
 
 export function parsePush(input: unknown): PushArgs {
   if (!isRecord(input)) throw new ArgsError()
-  keys(input, ['action', 'repo', 'roots', 'remote', 'branch', 'force', 'lease', 'timeout_ms', 'policy'])
+  keys(input, ['action', 'repo', 'remote', 'branch', 'force', 'lease', 'timeout_ms'])
   const action = input.action
   if (action !== 'fetch' && action !== 'pull' && action !== 'push' && action !== 'sync') throw new ArgsError()
   if (typeof input.repo !== 'string' || input.repo.length === 0 || hasNul(input.repo)) throw new ArgsError()
@@ -244,13 +198,11 @@ export function parsePush(input: unknown): PushArgs {
   return {
     action,
     repo: input.repo,
-    roots: rootsOf(input.roots),
     remote: input.remote,
     branch: input.branch,
     force,
     lease,
     timeout_ms: timeoutOf(input.timeout_ms),
-    policy: policy(input.policy),
   }
 }
 
@@ -260,7 +212,6 @@ export function parseResolve(input: unknown): ResolveArgs {
   if (!isRecord(input)) throw new ArgsError()
   keys(input, [
     'repo',
-    'roots',
     'paths',
     'rule',
     'replacements',
@@ -268,7 +219,6 @@ export function parseResolve(input: unknown): ResolveArgs {
     'test_script',
     'finalize',
     'timeout_ms',
-    'policy',
   ])
   if (typeof input.repo !== 'string' || input.repo.length === 0 || hasNul(input.repo)) throw new ArgsError()
   const rule = input.rule === 'ours' || input.rule === 'theirs' || input.rule === 'manual' ? input.rule : null
@@ -297,7 +247,6 @@ export function parseResolve(input: unknown): ResolveArgs {
   }
   return {
     repo: input.repo,
-    roots: rootsOf(input.roots),
     paths: relList(input.paths),
     rule,
     replacements,
@@ -305,7 +254,6 @@ export function parseResolve(input: unknown): ResolveArgs {
     test_script: testScript,
     finalize: flag(input.finalize, false),
     timeout_ms: timeoutOf(input.timeout_ms),
-    policy: policy(input.policy),
   }
 }
 
@@ -313,15 +261,13 @@ export function cloneJsonSchema(): Record<string, unknown> {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['action', 'path', 'roots'],
+    required: ['action', 'path'],
     properties: {
       action: { enum: ['init', 'clone'] },
       path: { type: 'string', minLength: 1 },
       url: { type: 'string' },
       via: { enum: ['git', 'gh'] },
-      roots: { type: 'array', items: { type: 'string' } },
       timeout_ms: { type: 'integer' },
-      policy: { type: 'object' },
     },
   }
 }
@@ -330,16 +276,14 @@ export function commitJsonSchema(): Record<string, unknown> {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['action', 'repo', 'roots'],
+    required: ['action', 'repo'],
     properties: {
       action: { enum: ['status', 'branch', 'stage', 'commit'] },
       repo: { type: 'string' },
-      roots: { type: 'array', items: { type: 'string' } },
       paths: { type: 'array', items: { type: 'string' } },
       message: { type: 'string' },
       name: { type: 'string' },
       timeout_ms: { type: 'integer' },
-      policy: { type: 'object' },
     },
   }
 }
@@ -348,17 +292,15 @@ export function pushJsonSchema(): Record<string, unknown> {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['action', 'repo', 'roots', 'remote', 'branch'],
+    required: ['action', 'repo', 'remote', 'branch'],
     properties: {
       action: { enum: ['fetch', 'pull', 'push', 'sync'] },
       repo: { type: 'string' },
-      roots: { type: 'array', items: { type: 'string' } },
       remote: { type: 'string' },
       branch: { type: 'string' },
       force: { type: 'boolean' },
       lease: { type: 'boolean' },
       timeout_ms: { type: 'integer' },
-      policy: { type: 'object' },
     },
   }
 }
@@ -367,10 +309,9 @@ export function resolveJsonSchema(): Record<string, unknown> {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['repo', 'roots', 'paths', 'rule', 'test_runner'],
+    required: ['repo', 'paths', 'rule', 'test_runner'],
     properties: {
       repo: { type: 'string' },
-      roots: { type: 'array', items: { type: 'string' } },
       paths: { type: 'array', items: { type: 'string' } },
       rule: { enum: ['ours', 'theirs', 'manual'] },
       replacements: { type: 'array' },
@@ -378,14 +319,12 @@ export function resolveJsonSchema(): Record<string, unknown> {
       test_script: { type: 'string' },
       finalize: { type: 'boolean' },
       timeout_ms: { type: 'integer' },
-      policy: { type: 'object' },
     },
   }
 }
 
 export interface PrCreateArgs {
   repo: string
-  roots: string[]
   remote: string
   host?: string
   title: string
@@ -394,18 +333,15 @@ export interface PrCreateArgs {
   head: string
   draft: boolean
   timeout_ms: number
-  policy?: PolicyArg
 }
 
 export interface PrViewArgs {
   repo: string
-  roots: string[]
   remote: string
   host?: string
   number?: number
   head?: string
   timeout_ms: number
-  policy?: PolicyArg
 }
 
 function hostOf(value: unknown): string | undefined {
@@ -422,7 +358,7 @@ function remoteOf(value: unknown): string {
 
 export function parsePrCreate(input: unknown): PrCreateArgs {
   if (!isRecord(input)) throw new ArgsError()
-  keys(input, ['repo', 'roots', 'remote', 'host', 'title', 'body', 'base', 'head', 'draft', 'timeout_ms', 'policy'])
+  keys(input, ['repo', 'remote', 'host', 'title', 'body', 'base', 'head', 'draft', 'timeout_ms'])
   if (typeof input.repo !== 'string' || input.repo.length === 0 || hasNul(input.repo)) throw new ArgsError()
   if (typeof input.title !== 'string' || input.title.length === 0 || input.title.length > 256) throw new ArgsError()
   if (hasNul(input.title) || /[\r\n]/.test(input.title)) throw new ArgsError()
@@ -435,7 +371,6 @@ export function parsePrCreate(input: unknown): PrCreateArgs {
   if (typeof input.head !== 'string' || !isBranch(input.head)) throw new ArgsError()
   return {
     repo: input.repo,
-    roots: rootsOf(input.roots),
     remote: remoteOf(input.remote),
     host: hostOf(input.host),
     title: input.title,
@@ -444,13 +379,12 @@ export function parsePrCreate(input: unknown): PrCreateArgs {
     head: input.head,
     draft: flag(input.draft, true),
     timeout_ms: timeoutOf(input.timeout_ms),
-    policy: policy(input.policy),
   }
 }
 
 export function parsePrView(input: unknown): PrViewArgs {
   if (!isRecord(input)) throw new ArgsError()
-  keys(input, ['repo', 'roots', 'remote', 'host', 'number', 'head', 'timeout_ms', 'policy'])
+  keys(input, ['repo', 'remote', 'host', 'number', 'head', 'timeout_ms'])
   if (typeof input.repo !== 'string' || input.repo.length === 0 || hasNul(input.repo)) throw new ArgsError()
   if ((input.number === undefined) === (input.head === undefined)) throw new ArgsError()
   let num: number | undefined
@@ -464,13 +398,11 @@ export function parsePrView(input: unknown): PrViewArgs {
   }
   return {
     repo: input.repo,
-    roots: rootsOf(input.roots),
     remote: remoteOf(input.remote),
     host: hostOf(input.host),
     number: num,
     head,
     timeout_ms: timeoutOf(input.timeout_ms),
-    policy: policy(input.policy),
   }
 }
 
@@ -478,10 +410,9 @@ export function prCreateJsonSchema(): Record<string, unknown> {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['repo', 'roots', 'title', 'base', 'head'],
+    required: ['repo', 'title', 'base', 'head'],
     properties: {
       repo: { type: 'string' },
-      roots: { type: 'array', items: { type: 'string' } },
       remote: { type: 'string' },
       host: { type: 'string' },
       title: { type: 'string', minLength: 1, maxLength: 256 },
@@ -490,7 +421,6 @@ export function prCreateJsonSchema(): Record<string, unknown> {
       head: { type: 'string' },
       draft: { type: 'boolean', default: true },
       timeout_ms: { type: 'integer' },
-      policy: { type: 'object' },
     },
   }
 }
@@ -499,17 +429,15 @@ export function prViewJsonSchema(): Record<string, unknown> {
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['repo', 'roots'],
+    required: ['repo'],
     oneOf: [{ required: ['number'] }, { required: ['head'] }],
     properties: {
       repo: { type: 'string' },
-      roots: { type: 'array', items: { type: 'string' } },
       remote: { type: 'string' },
       host: { type: 'string' },
       number: { type: 'integer', minimum: 1 },
       head: { type: 'string' },
       timeout_ms: { type: 'integer' },
-      policy: { type: 'object' },
     },
   }
 }

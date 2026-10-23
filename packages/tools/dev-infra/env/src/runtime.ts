@@ -2,7 +2,7 @@ import path from 'node:path'
 import { readFile, stat } from 'node:fs/promises'
 import type { ToolContext, ToolResultBody } from '@omnis/shared'
 import type { RuntimeArgs } from './schema.js'
-import { confirmTier, projectDir } from './gate.js'
+import { confirmTier, grantedRoots, projectDir } from './gate.js'
 import { isErrno, resolveInside } from './paths.js'
 import {
   captureFile,
@@ -30,16 +30,14 @@ export async function executeRuntime(args: RuntimeArgs, ctx: ToolContext, runner
   if (args.global) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'global runtime installs are not performed by dev.env.runtime')
   if (args.manager && REFUSED[args.manager]) return failed(ctx.dryRun, 'E_UNSUPPORTED', REFUSED[args.manager]!)
   if (args.action === 'undo') return undo(args, ctx)
-  const project = await projectDir(args.roots, args.cwd, args.journal_dir, ctx.dryRun, 1, args.policy, !ctx.dryRun && args.action !== 'inspect')
+  const project = await projectDir(ctx, args.cwd, args.journal_dir, 1, !ctx.dryRun && args.action !== 'inspect')
   if ('result' in project) return project.result
   const denied = confirmTier(
-    ctx.dryRun,
+    ctx,
     1,
     project.tier,
-    args.policy,
     project.tier > 1 ? ['path_outside_root'] : [],
     { tier: project.tier, action: args.action },
-    'command policy refused path_outside_root',
   )
   if (denied) return denied
   if (args.action === 'inspect') return inspect(project.cwd, ctx.dryRun, project.tier)
@@ -89,7 +87,7 @@ async function venv(
   if (args.manager !== 'venv') return failed(ctx.dryRun, 'E_UNSUPPORTED', 'virtualenv creation uses venv in this build')
   if (!args.name) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'a virtualenv name is required')
   const target = path.join(cwd, args.name)
-  const inside = await resolveInside(args.roots, target)
+  const inside = await resolveInside(grantedRoots(ctx), target)
   if (!inside) return failed(ctx.dryRun, 'E_DENIED', 'path is not inside a granted root', { tier: 3 })
   try {
     await stat(inside)
@@ -142,10 +140,9 @@ async function runCaptured(
     command,
     cwd,
     timeout_ms: args.timeout_ms,
-    roots: args.roots,
     baseTier: 1 as const,
     tier: summary.tier as 1 | 2 | 3,
-    policy: args.policy,
+    triggers: (summary.tier as number) > 1 ? (['path_outside_root'] as const) : [],
     summary,
   }
   if (ctx.dryRun) {
@@ -173,13 +170,13 @@ async function undo(args: RuntimeArgs, ctx: ToolContext): Promise<ToolResultBody
   if (!args.undo_handle) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'an undo handle is required')
   const id = handleId('rt', args.undo_handle)
   if (!id) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'the undo handle is not from dev.env.runtime')
-  const project = await projectDir(args.roots, args.cwd, args.journal_dir, ctx.dryRun, 1, args.policy, true)
+  const project = await projectDir(ctx, args.cwd, args.journal_dir, 1, true)
   if ('result' in project) return project.result
   if (!project.journal) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'a mutation needs a journal directory')
   const snapshot = await readSnapshot(path.join(project.journal, id))
   if (!snapshot) return failed(ctx.dryRun, 'E_UNSUPPORTED', 'the undo handle does not match a journal snapshot')
   for (const entry of snapshot.entries) {
-    const inside = await resolveInside(args.roots, entry.abs)
+    const inside = await resolveInside(grantedRoots(ctx), entry.abs)
     if (!inside || inside !== entry.abs) return failed(ctx.dryRun, 'E_DENIED', 'path is not inside a granted root', { tier: 3 })
   }
   if (ctx.dryRun) return finished(true, { undo_handle: args.undo_handle, tier: project.tier }, { restored: true, tier: project.tier }, 'dry run applies nothing')
