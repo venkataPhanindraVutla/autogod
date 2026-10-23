@@ -126,6 +126,30 @@ describe('T-305 live shell on a fake daemon', () => {
     expect(fake.calls.at(-2)?.params).toEqual({ task_id: 't1', node_id: 'login' })
   })
 
+  it('a waiting confirmation stays on screen when the user starts another task (review 2026-10-23)', () => {
+    let live = reduceEvent(emptyLive, created('t1'))
+    live = reduceEvent(live, plan('t1'))
+    live = reduceEvent(live, needsConfirmation('t1'))
+    live = reduceEvent(live, created('t2', 'What is my battery level'))
+    const view = toView(live)
+    expect(view.confirm?.taskId).toBe('t1')
+    // The timeline follows the newest task; the confirmation does not.
+    expect(view.timeline.some((step) => /battery/i.test(step.title))).toBe(true)
+  })
+
+  it('keeps at most 50 finished tasks, and never drops an unfinished one', () => {
+    let live = reduceEvent(emptyLive, created('waiting'))
+    live = reduceEvent(live, needsConfirmation('waiting'))
+    for (let i = 0; i < 60; i += 1) {
+      live = reduceEvent(live, created(`done${i}`))
+      live = reduceEvent(live, finished(`done${i}`))
+    }
+    expect(live.order).toHaveLength(51)
+    expect(live.tasks.waiting).toBeDefined()
+    expect(live.tasks.done0).toBeUndefined()
+    expect(live.tasks.done59).toBeDefined()
+  })
+
   it('a failed call is shown, not swallowed', async () => {
     const fake = createFakeBridge({
       'task.list': () => ({ tasks: [] }),

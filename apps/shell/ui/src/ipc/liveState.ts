@@ -59,11 +59,19 @@ function upsert(steps: StepView[], step: StepView): StepView[] {
   return steps.some((s) => s.id === step.id) ? steps.map((s) => (s.id === step.id ? step : s)) : [...steps, step]
 }
 
+/** Finished tasks kept for the session; unfinished ones are never dropped. */
+const KEEP_FINISHED = 50
+
 function put(state: LiveState, task: LiveTask): LiveState {
-  return {
-    order: state.order.includes(task.taskId) ? state.order : [...state.order, task.taskId],
-    tasks: { ...state.tasks, [task.taskId]: task },
+  let order = state.order.includes(task.taskId) ? state.order : [...state.order, task.taskId]
+  const tasks = { ...state.tasks, [task.taskId]: task }
+  const finished = order.filter((id) => TERMINAL.has(tasks[id]?.state ?? ''))
+  if (finished.length > KEEP_FINISHED) {
+    const drop = new Set(finished.slice(0, finished.length - KEEP_FINISHED))
+    order = order.filter((id) => !drop.has(id))
+    for (const id of drop) delete tasks[id]
   }
+  return { order, tasks }
 }
 
 function settle(task: LiveTask, state: string): LiveTask {
@@ -203,26 +211,39 @@ export function activeTask(live: LiveState): LiveTask | null {
   return last ? (live.tasks[last] ?? null) : null
 }
 
+/**
+ * The oldest task that is waiting on the user. A confirmation or takeover must stay visible when the user
+ * starts something else; otherwise the waiting task sits blocked with nothing on screen.
+ */
+function firstWaiting(live: LiveState, has: (task: LiveTask) => boolean): LiveTask | null {
+  for (const id of live.order) {
+    const task = live.tasks[id]
+    if (task && !TERMINAL.has(task.state) && has(task)) return task
+  }
+  return null
+}
+
 export function toView(live: LiveState, notice: string | null = null): ShellView {
   const task = activeTask(live)
-  const waiting = task?.waiting[0]
+  const confirming = firstWaiting(live, (t) => t.pending.length > 0)
+  const blocked = firstWaiting(live, (t) => t.waiting.length > 0)
+  const waiting = blocked?.waiting[0]
   return {
     tray: { label: 'Omnis', status: task ? task.state.replace('_', ' ') : 'idle' },
     command: { placeholder: 'Ask Omnis', question: task?.state === 'needs_input' ? task.question : null },
     timeline: task?.steps ?? [],
-    confirm:
-      task && task.pending.length > 0
-        ? {
-            taskId: task.taskId,
-            title: `Confirm ${task.pending.length} step${task.pending.length === 1 ? '' : 's'}`,
-            tier: Math.max(...task.pending.map((i) => i.tier)) as Tier,
-            graph: task.plan,
-            items: task.pending,
-          }
-        : null,
+    confirm: confirming
+      ? {
+          taskId: confirming.taskId,
+          title: `Confirm ${confirming.pending.length} step${confirming.pending.length === 1 ? '' : 's'}`,
+          tier: Math.max(...confirming.pending.map((i) => i.tier)) as Tier,
+          graph: confirming.plan,
+          items: confirming.pending,
+        }
+      : null,
     takeover:
-      task && waiting
-        ? { taskId: task.taskId, nodeId: waiting.nodeId, reason: waiting.reason, detail: waiting.detail, resumeLabel: 'Resume', cancelLabel: 'Cancel' }
+      blocked && waiting
+        ? { taskId: blocked.taskId, nodeId: waiting.nodeId, reason: waiting.reason, detail: waiting.detail, resumeLabel: 'Resume', cancelLabel: 'Cancel' }
         : null,
     notice,
   }
