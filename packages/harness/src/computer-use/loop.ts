@@ -1,6 +1,7 @@
 import type { Capability, Tier, ToolResult } from '@omnis/capability-spec'
 import { z } from 'zod'
 import type { ModelGateway } from '../gateway/index.js'
+import { LIMITS } from '../prompts/index.js'
 
 /**
  * Vision computer-use loop (ARCHITECTURE section 3, rung T5).
@@ -153,7 +154,7 @@ export async function runComputerUse(options: ComputerUseOptions): Promise<Compu
   const now = options.now ?? (() => Date.now())
   const perMinute = options.maxActionsPerMinute ?? 20
   const maxActions = options.maxActions ?? 50
-  const maxSteps = options.maxSteps ?? 100
+  const maxSteps = options.maxSteps ?? LIMITS.computer_use_steps
   const tiers = new Map(options.capabilities.map((capability) => [capability.id, capability.tier] as const))
   const stamps: number[] = []
   const history: string[] = []

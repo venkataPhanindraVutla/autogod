@@ -70,6 +70,8 @@ function realGateway(minted: Minted[], expiresAfterSeconds = 600): ModelGateway 
     config: loadGatewayConfig({
       aliases: { fast: 'fast-m', reason: 'reason-m', computer: 'computer-m', voice: 'configured-voice-model', embed: 'embed-m', transcribe: 'transcribe-m' },
       budget: { maxTotalTokens: 1000 },
+      // ADR-0014: stand-in names are not a trusted family; this suite is about voice, not model trust.
+      trustedModels: ['fast-m', 'reason-m'],
     }),
     transport: createResponsesTransport({ endpoint: 'https://example.test/responses', apiKey: API_KEY, fetchImpl }),
   })

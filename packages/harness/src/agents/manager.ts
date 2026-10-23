@@ -20,6 +20,7 @@ import type { SpecialistView } from './scope.js'
 import type { Specialist } from './specialist.js'
 import { SPECIALIST_IDS, SPECIALIST_LIST, SpecialistIdSchema, type SpecialistId } from './specialists.js'
 import { AgentTraceSchema, emptyTrace, type AgentTrace } from './trace.js'
+import { prompt } from '../prompts/index.js'
 
 const RouteInputSchema = z.strictObject({
   intent: z.string(),
@@ -118,7 +119,7 @@ async function selectHandoffs(
   const completion = await gateway.complete(
     'fast',
     {
-      task: 'select specialists',
+      ...prompt('agents_handoffs'),
       intent,
       specialists: [...SPECIALIST_IDS],
       schema: HANDOFF_JSON_SCHEMA,

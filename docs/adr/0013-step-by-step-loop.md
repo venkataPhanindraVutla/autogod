@@ -47,4 +47,4 @@
 - **Limits:**
   - At most 5 notes per task.
   - A task waiting on a question takes `task.answer`, not a note.
-  - A note cannot change a step that is already waiting for confirmation: reject it, and the note applies to the re-plan.
+  - A note cannot change a step that is already waiting for confirmation. Rejecting that step ends the task, so the user asks again.

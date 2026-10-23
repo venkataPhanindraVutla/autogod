@@ -170,7 +170,7 @@ interface Booted {
   call: typeof callMethod
 }
 
-async function boot(options: { dir?: string; script?: Partial<Script>; invoker?: FakeInvoker; policy?: unknown; recipes?: Recipes; maxRounds?: number } = {}): Promise<Booted> {
+async function boot(options: { dir?: string; script?: Partial<Script>; invoker?: FakeInvoker; policy?: unknown; recipes?: Recipes; maxRounds?: number; untrusted?: boolean } = {}): Promise<Booted> {
   const dir = options.dir ?? tmp()
   const script: Script = { fast: options.script?.fast ?? [], reason: options.script?.reason ?? [] }
   const calls: string[] = []
@@ -182,7 +182,7 @@ async function boot(options: { dir?: string; script?: Partial<Script>; invoker?:
   const events: TaskEvent[] = []
   let omnisd: Omnisd | undefined
   const rt = createTaskRuntime({
-    gateway: gatewayFor(script, calls, seen),
+    gateway: options.untrusted ? { ...gatewayFor(script, calls, seen), trusted: () => false } : gatewayFor(script, calls, seen),
     retriever,
     invoker,
     ledger,
@@ -1062,3 +1062,30 @@ describe('ADR-0013 the step-by-step loop', () => {
     await expect(b.call('task.steer', { task_id: taskId, text: 'old.txt' })).rejects.toBeInstanceOf(RpcError)
   })
 })
+
+describe('ADR-0014 an untrusted planning model', () => {
+  it('cannot plan a tier 3 step: the task is refused before anything runs', async () => {
+    const b = await boot({ untrusted: true, script: { fast: [single], reason: [deletePlan] } })
+    const taskId = await b.submit('delete old.txt')
+    await until(() => b.ofType('task.refused').length === 1)
+    const refused = b.ofType('task.refused')[0]
+    expect(refused?.type === 'task.refused' && refused.payload.reason).toMatch(/not on the trusted list/)
+    expect(live(b.invoker)).toEqual([])
+    expect(b.rt.status({ task_id: taskId }).state).toBe('refused')
+  })
+
+  it('gets a human at every tier 2 step, even in notify mode', async () => {
+    const b = await boot({ untrusted: true, policy: { ...policy, tier2Mode: 'notify' }, script: { fast: [single], reason: [sendPlan] } })
+    await b.submit('send amy hello')
+    await until(() => b.ofType('task.needs_confirmation').length === 1)
+    expect(live(b.invoker)).toEqual([])
+  })
+
+  it('still runs reads on its own', async () => {
+    const b = await boot({ untrusted: true, maxRounds: 0, script: { fast: [single, 'ok'], reason: [{ nodes: [node('r', 'files.crud.read', { path: '/work/a.txt' })] }] } })
+    await b.submit('read a')
+    await until(() => b.ofType('task.finished').length === 1)
+    expect(live(b.invoker).map((call) => call.nodeId)).toEqual(['r'])
+  })
+})
+

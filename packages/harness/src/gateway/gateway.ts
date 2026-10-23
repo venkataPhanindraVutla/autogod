@@ -2,6 +2,7 @@ import type { GatewayConfig, ModelAlias } from './config.js'
 import { ModelAliasSchema } from './config.js'
 import { BudgetExceededError, GatewayError, TransportError } from './errors.js'
 import { redact } from './redact.js'
+import { isTrustedModel } from '../policy/model-trust.js'
 import type { ClientSecret, EmbedResponse, ModelRequest, ModelResponse, ModelTransport, ModelUsage } from './transport.js'
 
 export interface TraceSpan {
@@ -40,6 +41,11 @@ export interface ModelCompletion {
 
 export interface ModelGateway {
   resolve(alias: string): string
+  /**
+   * ADR-0014: whether the model behind the alias is trusted to plan. A gateway without this (a test fake) counts as
+   * trusted; the real gateway always answers.
+   */
+  trusted?(alias: string): boolean
   /**
    * `record_content: false` keeps input, output and tool arguments out of the log and trace;
    * only metadata and lengths are recorded. Defaults to true.
@@ -127,6 +133,7 @@ export function createModelGateway(options: {
 
   return {
     resolve,
+    trusted: (alias) => isTrustedModel(resolve(alias), config.trustedModels),
     spentTokens: () => spent,
     realtimeConfig: () => config.realtime,
     async mintRealtimeSecret(session, callOptions) {

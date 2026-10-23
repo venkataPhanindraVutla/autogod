@@ -10,6 +10,7 @@ import { RecipeError } from './errors.js'
 import { contractHash, type LiveCapability } from './hash.js'
 import { fill, parameterize, type ParamValues, type RecipeParam } from './parameterize.js'
 import { openRecipeStore, type Recipe } from './store.js'
+import { prompt } from '../prompts/index.js'
 
 /** The only model alias this folder asks for besides the retriever's `embed`. */
 const EXTRACT_ALIAS = 'fast'
@@ -165,7 +166,7 @@ export function createRecipes(options: RecipesOptions): Recipes {
     const completion = await options.gateway.complete(
       EXTRACT_ALIAS,
       {
-        task: 'extract recipe parameters from the request; copy values verbatim from the request',
+        ...prompt('recipes_extract'),
         request,
         params: recipe.params.map((param) => ({ name: param.name, type: param.type, example: param.example })),
         json_schema: {

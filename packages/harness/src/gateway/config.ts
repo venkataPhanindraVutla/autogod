@@ -46,6 +46,8 @@ export const GatewayConfigSchema = z.object({
     .default({ maxAttempts: 3, backoffMs: 0 }),
   embeddings: EmbeddingsConfigSchema.default(() => EmbeddingsConfigSchema.parse({})),
   realtime: RealtimeConfigSchema.default(() => RealtimeConfigSchema.parse({})),
+  /** ADR-0014: exact model names to trust beyond the built-in families. */
+  trustedModels: z.array(z.string().min(1)).default([]),
 })
 export type GatewayConfig = z.infer<typeof GatewayConfigSchema>
 
