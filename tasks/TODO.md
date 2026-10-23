@@ -203,3 +203,16 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 - [ ] Streaming replies: low value while replies are one or two sentences and dictation has no spoken output.
 - [ ] Revisit navigation as an outbound step; an opt-in to show private content to the planner (would let "reply to that email" work).
 
+## T-025 (tools read the grant): progress 2026-10-23
+- [x] **Step 1 (`8fc7b26`):** shared grant gate; shell, env, git, native-os power/apps/display, files search and comms read `ctx.grant`; comms `resend` flow; force-push and docker-prune matcher fixes; phase-4 fixtures cleaned for the converted tools.
+- [ ] **Step 2:**
+  - [ ] Convert docker, cloud, codex (ide, refactor, search-replace, worker), the test runner and ports, docs (docx, xlsx, pdf), files (crud, rename, permissions, archive, convert, media), browser and stub. Remove `toolGrant` once docker, cloud, the test runner and codex read the grant.
+  - [ ] Drop `bin`: cloud and docker resolve their CLI by name.
+  - [ ] Parity test across every manifest capability: harness tier ≥ tool dry-run tier.
+  - [ ] Computer use passes a harness grant at the T5-raised tier.
+  - [ ] Remove reserved keys from all golden and injection fixtures (≈291), drop the four T-024 filters, and remove the `legacyArgsFromGrant` / `argKeys` bridge.
+  - [ ] Manifest: dev-infra `optionalEnv: ["OMNIS_NATIVE_HELPER"]`.
+  - [ ] Resend read-back: the executor holds with "may already have been sent".
+  - [ ] Linux: uc-dev-008 becomes a real tier-3 confirmation.
+- [ ] **Push:** local `main` is ahead of GitHub and its history was rewritten to the personal email. Pushing needs the owner's force-push (see the command in the session notes).
+
