@@ -110,6 +110,8 @@ Rule: T5 actions are always rate-limited, always verified by a follow-up observa
            ├ pass → next
            ├ fail, retryable → retry (backoff) → escalate rung
            └ fail, not recoverable → re-plan the remaining subgraph only
+   → 5b Next steps (ADR-0013): after a run that read something, one call sees the results and either
+        answers or adds the steps they make possible (back to 4, at most 4 rounds; private content shape-only)
    → 6 Report: narrated summary + undo handles; ledger sealed
 ```
 
