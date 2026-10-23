@@ -1,4 +1,5 @@
 import { createHelperLink, eventName } from './helperLink'
+import { FINAL_TIMEOUT_MS, NO_TEXT, listenCommand } from './listenControl'
 import { DEFAULT_LOCAL_SETTINGS, STOP_PHRASE } from './localClient'
 import type { DictateVoiceClientOptions, HelperMessage, LocalConfig, LocalVoiceSettings, OrbState } from './types'
 
@@ -20,6 +21,13 @@ export function createDictateVoiceClient(options: DictateVoiceClientOptions) {
   let listenEpoch = -1
   let submitsInFlight = 0
   let subscribed = false
+  /** Armed when the helper has accepted `listen.stop`; a final or an error disarms it. */
+  let finalTimer: ReturnType<typeof setTimeout> | null = null
+
+  function disarm(): void {
+    if (finalTimer) clearTimeout(finalTimer)
+    finalTimer = null
+  }
 
   const settings = (): LocalVoiceSettings => options.settings?.() ?? DEFAULT_LOCAL_SETTINGS
 
@@ -45,12 +53,14 @@ export function createDictateVoiceClient(options: DictateVoiceClientOptions) {
         if (typeof message.text === 'string') void onFinal(message.text)
         break
       case 'error':
+        disarm()
         held = false
         listening = false
         options.onError?.(typeof message.message === 'string' ? message.message : 'The voice engine reported an error.')
         settle()
         break
       case 'helper.exited':
+        disarm()
         held = false
         listening = false
         options.onError?.('The voice engine restarted.')
@@ -78,6 +88,7 @@ export function createDictateVoiceClient(options: DictateVoiceClientOptions) {
   }
 
   async function onFinal(text: string): Promise<void> {
+    disarm()
     listening = false
     // Stopped, or pressed again, since this listen began: the user no longer wants this transcript.
     if (listenEpoch !== epoch) {
@@ -108,6 +119,7 @@ export function createDictateVoiceClient(options: DictateVoiceClientOptions) {
 
   async function stop(): Promise<void> {
     epoch += 1
+    disarm()
     listening = false
     setState('idle')
     try {
@@ -120,6 +132,31 @@ export function createDictateVoiceClient(options: DictateVoiceClientOptions) {
     } catch {
       options.onError?.('Could not cancel the task.')
     }
+  }
+
+  /** Asks for the text, and gives up with a message if it never comes, instead of thinking forever. */
+  function finishListening(): void {
+    setState('thinking')
+    const mine = epoch
+    listenCommand(link, { cmd: 'listen.stop' }).then(
+      () => {
+        if (mine !== epoch || !listening) return
+        disarm()
+        finalTimer = setTimeout(() => {
+          finalTimer = null
+          if (mine !== epoch || !listening) return
+          listening = false
+          options.onError?.(NO_TEXT)
+          settle()
+        }, FINAL_TIMEOUT_MS)
+      },
+      (error: unknown) => {
+        if (mine !== epoch) return
+        listening = false
+        fail(error, 'Could not stop listening.')
+        settle()
+      },
+    )
   }
 
   return {
@@ -140,10 +177,13 @@ export function createDictateVoiceClient(options: DictateVoiceClientOptions) {
         const current = config ?? (await loadConfig())
         if (!held || mine !== epoch) return
         // No locale means the Mac's own language (the helper reads it): a fixed en-US hurt recognition elsewhere, e.g. en-IN.
-        await link.send({ cmd: 'listen.start', engine: current.stt_engine, ...(options.locale ? { locale: options.locale } : {}), glossary: current.glossary })
+        await listenCommand(link, { cmd: 'listen.start', engine: current.stt_engine, ...(options.locale ? { locale: options.locale } : {}), glossary: current.glossary })
+        if (mine !== epoch) return
         listenEpoch = mine
         listening = true
         setState('listening')
+        // Released while the engine was starting: stop now, or it would listen until the next press.
+        if (!held) finishListening()
       } catch (error) {
         held = false
         listening = false
@@ -155,12 +195,7 @@ export function createDictateVoiceClient(options: DictateVoiceClientOptions) {
       if (!held) return
       held = false
       if (!listening) return
-      setState('thinking')
-      void link.send({ cmd: 'listen.stop' }).catch((error: unknown) => {
-        listening = false
-        fail(error, 'Could not stop listening.')
-        settle()
-      })
+      finishListening()
     },
     setSessionOpen(): void {},
     /** Settings changed: the next press reads a fresh engine and glossary. */
@@ -172,6 +207,7 @@ export function createDictateVoiceClient(options: DictateVoiceClientOptions) {
     stop,
     close(): void {
       epoch += 1
+      disarm()
       link.dispose()
       subscribed = false
       setState('idle')

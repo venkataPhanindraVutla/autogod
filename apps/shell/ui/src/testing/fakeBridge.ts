@@ -36,6 +36,10 @@ export function createFakeBridge(results: Partial<Record<IpcMethodName, (params:
     },
     async voiceIoSend(command) {
       ioSent.push(command)
+      // Like the real helper, listen commands are answered.
+      if (command.cmd === 'listen.start' || command.cmd === 'listen.stop') {
+        setTimeout(() => ioHandlers.forEach((handler) => handler({ id: command.id, ok: true } as never)), 0)
+      }
     },
     async onVoiceIo(handler) {
       ioHandlers.add(handler)

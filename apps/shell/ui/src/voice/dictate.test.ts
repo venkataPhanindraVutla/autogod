@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createDictateVoiceClient } from './dictateClient'
+import { FINAL_TIMEOUT_MS, NO_TEXT } from './listenControl'
 import { createShellController } from '../ipc/controller'
 import { created, event } from '../testing/events'
 import { createFakeBridge } from '../testing/fakeBridge'
@@ -20,13 +21,22 @@ const CONFIG: LocalConfig = {
   design_prompt_hash: 'h',
 }
 
-/** A fake helper link: records every command, lets the test emit helper events. */
-function fakeIo() {
+/**
+ * A fake helper link: records every command, lets the test emit helper events. Like the real helper it answers
+ * listen commands; `refuse` makes it answer one with `ok: false` and that code.
+ */
+function fakeIo(refuse: Record<string, string> = {}) {
   const sent: Array<Record<string, any>> = []
   const handlers = new Set<(m: HelperMessage) => void>()
   const io: VoiceIo = {
     async send(command) {
-      sent.push(command as Record<string, any>)
+      const cmd = command as Record<string, any>
+      sent.push(cmd)
+      if (cmd.cmd === 'listen.start' || cmd.cmd === 'listen.stop') {
+        const code = refuse[cmd.cmd]
+        const reply: HelperMessage = code ? { id: cmd.id, ok: false, code, message: code } : { id: cmd.id, ok: true }
+        setTimeout(() => handlers.forEach((h) => h(reply)), 0)
+      }
     },
     async onEvent(handler) {
       handlers.add(handler)
@@ -37,8 +47,8 @@ function fakeIo() {
 }
 
 /** The dictate client wired to the real shell controller on a fake daemon bridge. */
-async function rig(options: { question?: boolean } = {}) {
-  const h = fakeIo()
+async function rig(options: { question?: boolean; refuse?: Record<string, string> } = {}) {
+  const h = fakeIo(options.refuse)
   const fake = createFakeBridge({
     'task.list': () => ({ tasks: [] }),
     'task.submit': () => ({ task_id: 't1' }),
@@ -162,3 +172,65 @@ describe('T-028 dictate voice client', () => {
     expect(r.methods().filter((m) => m === 'task.submit')).toHaveLength(2)
   })
 })
+
+describe('a helper that refuses or never answers (the stuck "Thinking" bug)', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('a refused listen.start shows a plain reason and goes back to idle, never to thinking', async () => {
+    const r = await rig({ refuse: { 'listen.start': 'audio_unavailable' } })
+    await r.client.pressTalk()
+    r.client.releaseTalk()
+    await settle()
+    expect(r.errors).toEqual([expect.stringContaining('The microphone could not start')])
+    expect(r.states).not.toContain('thinking')
+    expect(r.client.state).toBe('idle')
+  })
+
+  it('a refused listen.stop ends the listen with a message', async () => {
+    const r = await rig({ refuse: { 'listen.stop': 'not_listening' } })
+    await r.client.pressTalk()
+    r.client.releaseTalk()
+    await settle()
+    expect(r.errors).toEqual(['The voice engine had already stopped listening.'])
+    expect(r.client.state).toBe('idle')
+  })
+
+  it('no text after an accepted stop: gives up with a message instead of thinking forever', async () => {
+    const r = await rig()
+    await r.client.pressTalk()
+    vi.useFakeTimers()
+    r.client.releaseTalk()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(r.client.state).toBe('thinking')
+    await vi.advanceTimersByTimeAsync(FINAL_TIMEOUT_MS)
+    expect(r.errors).toEqual([NO_TEXT])
+    expect(r.client.state).toBe('idle')
+    expect(r.methods()).not.toContain('task.submit')
+  })
+
+  it('a final that arrives in time disarms the give-up timer', async () => {
+    const r = await rig()
+    await r.client.pressTalk()
+    vi.useFakeTimers()
+    r.client.releaseTalk()
+    await vi.advanceTimersByTimeAsync(10)
+    r.h.emit({ event: 'listen.final', text: 'empty the trash' })
+    await vi.advanceTimersByTimeAsync(FINAL_TIMEOUT_MS + 10)
+    expect(r.errors).toEqual([])
+    expect(r.methods()).toContain('task.submit')
+  })
+
+  it('released while listen.start was on its way: the stop is still sent once it starts', async () => {
+    const r = await rig()
+    const pressed = r.client.pressTalk()
+    while (!r.h.cmds().includes('listen.start')) await tick()
+    r.client.releaseTalk()
+    await pressed
+    await settle()
+    expect(r.h.cmds()).toEqual(['stop', 'listen.start', 'listen.stop'])
+    expect(r.client.state).toBe('thinking')
+  })
+})
+

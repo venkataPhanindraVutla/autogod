@@ -143,3 +143,18 @@ Decision record: `docs/adr/0012-task-taint-and-shell-sandbox.md`.
   - streaming replies, which are low value now.
 - **Tests:** 2116 passed, 27 skipped, 0 failed. Typecheck and lint are clean.
 
+## 11. Voice: stuck on "Thinking" (2026-10-23)
+- **What the user saw:** hold to talk, then the orb stays on "Thinking" forever and no task is created.
+- **Cause 1, in the helper.**
+  - The helper turns on Apple's echo cancellation. With the current audio devices that fails: "AUVoiceProcessor … input and output formats do not match (-10875)".
+  - So the audio engine never started.
+  - **Fix:** fall back without echo cancellation, and report it as an `audio.note`, not an `error`.
+- **Cause 2, in the UI.**
+  - The clients sent `listen.start` and `listen.stop` without waiting for an answer, so the helper's refusal (`ok: false`) went unseen.
+  - **Fix:**
+    - wait for each reply and show a plain reason;
+    - give up with a message if no text comes within 20 s;
+    - stop listening when the button was released while the engine was starting.
+- **Verified:** the real recognizer, fed a WAV through the new `OMNIS_VOICE_LISTEN_FILE` seam, returned "Find the biggest file in Downloads" 0.1 to 0.2 s after stop. Before the fix it failed with "audio engine could not start".
+- **Installed:** the fixed helper is in `~/.omnis/bin/omnis-voice-helper`. The backup is `omnis-voice-helper.bak-2026-10-23`.
+

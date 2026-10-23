@@ -59,7 +59,12 @@ final class VoiceHelper {
       self.graph = graph
       sink = EngineSink(graph: graph)
       native = SystemSynth()
-      input = MicInput(graph: graph)
+      // Test seam: the real recognizer on a WAV instead of the microphone, to reproduce the live path offline.
+      if let file = env["OMNIS_VOICE_LISTEN_FILE"], !file.isEmpty {
+        input = FileInput(path: file)
+      } else {
+        input = MicInput(graph: graph)
+      }
     }
     let budget = fake ? (Int(env["OMNIS_VOICE_TTFA_MS"] ?? "") ?? 450) : 450
     speaker = Speaker(sink: sink, native: native, sidecar: sidecar, ttfaBudgetMs: budget)
@@ -119,7 +124,8 @@ final class VoiceHelper {
   private func ensureAudio() throws {
     guard let graph, !audioStarted else { return }
     do {
-      if let note = try graph.start() { Output.shared.error(id: nil, code: note, message: "echo cancellation is off") }
+      // A note, not an error: the clients end a listen on an `error` event, and the audio did start.
+      if let note = try graph.start() { Output.shared.event("audio.note", id: nil, ["code": note, "message": "echo cancellation is off"]) }
       audioStarted = true
     } catch {
       throw CommandError(code: "audio_unavailable", message: "the audio engine could not start")

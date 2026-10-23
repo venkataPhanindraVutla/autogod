@@ -159,7 +159,20 @@ final class AudioGraph {
     engine.attach(player)
     engine.connect(player, to: engine.mainMixerNode, format: format)
     engine.prepare()
-    try engine.start()
+    do {
+      try engine.start()
+    } catch {
+      guard voiceProcessing else { throw error }
+      // Echo cancellation needs the microphone and the speakers in matching formats; with, for example, a
+      // Bluetooth headset or a display's speakers it fails to initialize (-10875) and the engine never starts.
+      // Listening and speaking both work without it, so it is turned off rather than losing the microphone.
+      engine.stop()
+      try? engine.inputNode.setVoiceProcessingEnabled(false)
+      voiceProcessing = false
+      note = "voice_processing_unavailable"
+      engine.prepare()
+      try engine.start()
+    }
     started = true
     return note
   }

@@ -32,7 +32,10 @@ function fakeIo(autoReply?: (command: Record<string, any>, emit: (m: HelperMessa
     async send(command) {
       if (failWith) throw failWith
       sent.push(command as Record<string, any>)
-      if (autoReply) setTimeout(() => autoReply(command as Record<string, any>, emit), 0)
+      const cmd = command as Record<string, any>
+      // Like the real helper, listen commands are answered.
+      if (cmd.cmd === 'listen.start' || cmd.cmd === 'listen.stop') setTimeout(() => emit({ id: cmd.id, ok: true }), 0)
+      if (autoReply) setTimeout(() => autoReply(cmd, emit), 0)
     },
     async onEvent(handler) {
       handlers.add(handler)

@@ -113,9 +113,13 @@ export function createRig(options: { settings?: Partial<HostSettings>; status?: 
     'voice.close': () => ({}),
   }
   const fake = createFakeBridge(results)
-  // A voice helper that records commands and answers only the voice list; tests send the listen and speak events themselves.
+  // A voice helper that records commands, answers the voice list and accepts listen commands as the real one does;
+  // tests send the listen and speak events themselves.
   fake.bridge.voiceIoSend = async (command) => {
     fake.ioSent.push(command)
+    if (command.cmd === 'listen.start' || command.cmd === 'listen.stop') {
+      setTimeout(() => fake.helperSays({ id: command.id, ok: true } as never), 0)
+    }
     if (command.cmd === 'voices.native') {
       setTimeout(() => fake.helperSays({ id: command.id, voices: [{ id: 'v1', name: 'Samantha', language: 'en-US', quality: 'default' }] } as never), 0)
     }

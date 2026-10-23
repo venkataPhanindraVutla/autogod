@@ -46,3 +46,7 @@ The framing is pinned in ADR-0009 appendix A:
    - While it speaks, send `{"id":"6","cmd":"stop"}`: audio stops at once. Send `listen.start` mid-speech: audio stops first.
    - With the speaker turned up, talk over the output: the transcript should not contain the helper's own speech (echo cancellation).
 4. `omnis-voice-helper --record /tmp/t.wav 3` then `--transcribe /tmp/t.wav`.
+
+## Offline check of the live listen path
+`OMNIS_VOICE_LISTEN_FILE=<wav>` makes `--voice` read that WAV instead of the microphone while keeping the real Apple recognizer, so the streaming `listen.start` / `listen.stop` / `listen.final` path can be checked without a microphone (for example with a `say -o probe.wav --data-format=LEI16@16000 ...` file).
+

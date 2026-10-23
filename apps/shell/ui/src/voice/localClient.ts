@@ -1,4 +1,5 @@
 import { createHelperLink, eventName } from './helperLink'
+import { FINAL_TIMEOUT_MS, NO_TEXT, listenCommand } from './listenControl'
 import type { HelperMessage, LocalConfig, LocalVoiceClientOptions, LocalVoiceSettings, NarrationPayload, OrbState, SpeakSegment } from './types'
 
 export const STOP_PHRASE = /^\s*(?:ok(?:ay)?[, ]+)?(?:stop|cancel|stop that|cancel that|never ?mind)[.! ]*$/i
@@ -27,6 +28,13 @@ export function createLocalVoiceClient(options: LocalVoiceClientOptions) {
   let turnsInFlight = 0
   let speaking = false
   let subscribed = false
+  /** Armed when the helper has accepted `listen.stop`; a final or an error disarms it. */
+  let finalTimer: ReturnType<typeof setTimeout> | null = null
+
+  function disarm(): void {
+    if (finalTimer) clearTimeout(finalTimer)
+    finalTimer = null
+  }
 
   const settings = (): LocalVoiceSettings => options.settings?.() ?? DEFAULT_LOCAL_SETTINGS
 
@@ -64,6 +72,7 @@ export function createLocalVoiceClient(options: LocalVoiceClientOptions) {
         if (sessionOpen && speaking) void link.send({ cmd: 'stop' }).catch(() => {})
         break
       case 'error':
+        disarm()
         held = false
         listening = false
         speaking = false
@@ -71,6 +80,7 @@ export function createLocalVoiceClient(options: LocalVoiceClientOptions) {
         settle()
         break
       case 'helper.exited':
+        disarm()
         held = false
         listening = false
         speaking = false
@@ -122,6 +132,7 @@ export function createLocalVoiceClient(options: LocalVoiceClientOptions) {
   }
 
   async function onFinal(text: string): Promise<void> {
+    disarm()
     listening = false
     const mine = epoch
     const transcript = text.trim()
@@ -166,6 +177,7 @@ export function createLocalVoiceClient(options: LocalVoiceClientOptions) {
 
   async function stop(): Promise<void> {
     epoch += 1
+    disarm()
     awaitingApproval = false
     listening = false
     speaking = false
@@ -180,6 +192,31 @@ export function createLocalVoiceClient(options: LocalVoiceClientOptions) {
     } catch {
       options.onError?.('Could not cancel the task.')
     }
+  }
+
+  /** Asks for the text, and gives up with a message if it never comes, instead of thinking forever. */
+  function finishListening(): void {
+    setState('thinking')
+    const mine = epoch
+    listenCommand(link, { cmd: 'listen.stop' }).then(
+      () => {
+        if (mine !== epoch || !listening) return
+        disarm()
+        finalTimer = setTimeout(() => {
+          finalTimer = null
+          if (mine !== epoch || !listening) return
+          listening = false
+          options.onError?.(NO_TEXT)
+          settle()
+        }, FINAL_TIMEOUT_MS)
+      },
+      (error: unknown) => {
+        if (mine !== epoch) return
+        listening = false
+        fail(error, 'Could not stop listening.')
+        settle()
+      },
+    )
   }
 
   return {
@@ -200,10 +237,13 @@ export function createLocalVoiceClient(options: LocalVoiceClientOptions) {
         const current = await loadConfig()
         if (!held || mine !== epoch) return
         // No locale means the Mac's own language (the helper reads it): a fixed en-US hurt recognition elsewhere, e.g. en-IN.
-        await link.send({ cmd: 'listen.start', engine: current.stt_engine, ...(options.locale ? { locale: options.locale } : {}), glossary: current.glossary })
+        await listenCommand(link, { cmd: 'listen.start', engine: current.stt_engine, ...(options.locale ? { locale: options.locale } : {}), glossary: current.glossary })
+        if (mine !== epoch) return
         listening = true
         speaking = false
         setState('listening')
+        // Released while the engine was starting: stop now, or it would listen until the next press.
+        if (!held) finishListening()
       } catch (error) {
         held = false
         listening = false
@@ -215,12 +255,7 @@ export function createLocalVoiceClient(options: LocalVoiceClientOptions) {
       if (!held) return
       held = false
       if (!listening) return
-      setState('thinking')
-      void link.send({ cmd: 'listen.stop' }).catch((error: unknown) => {
-        listening = false
-        fail(error, 'Could not stop listening.')
-        settle()
-      })
+      finishListening()
     },
     setSessionOpen(open: boolean): void {
       sessionOpen = open
@@ -239,6 +274,7 @@ export function createLocalVoiceClient(options: LocalVoiceClientOptions) {
     stop,
     close(): void {
       epoch += 1
+      disarm()
       const closing = conversationId
       conversationId = newConversationId()
       link.dispose()
