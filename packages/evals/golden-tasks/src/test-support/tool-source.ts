@@ -8,7 +8,8 @@ import type { GoldenTask } from '../schema.js'
 
 export const TOOLS_ROOT = path.join(import.meta.dirname, '../../../../tools')
 
-const SKIP_DIRS = new Set(['node_modules', 'dist', 'build'])
+// `testing/` holds fakes and fixtures (for example a confirmed grant at tier 3), not capability definitions.
+const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'testing'])
 const TEST_FILE = /\.(test|spec)\.[cm]?tsx?$/
 
 /** Non-test TypeScript under `root`, keyed by path. */

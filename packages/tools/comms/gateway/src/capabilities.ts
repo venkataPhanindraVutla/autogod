@@ -74,6 +74,32 @@ function failure(dryRun: boolean, code: ErrorCode, explanation: string): ToolRes
   })
 }
 
+/**
+ * ADR-0011 tool rule for external recipients: tier 3, covered only by a grant at tier 3 that names
+ * external_recipient and was approved by click or key. The harness cannot tell a chat id from an internal
+ * one, so without this a message to a guest or another tenant went out at tier 2.
+ */
+function externalCovered(grant: ToolContext['grant']): boolean {
+  return grant !== undefined && grant.tier >= 3 && grant.triggers.includes('external_recipient') && (grant.method === 'click' || grant.method === 'key')
+}
+
+function needsExternalApproval(): ToolResultBody {
+  return result({
+    ok: false,
+    dry_run: false,
+    before: null,
+    after: null,
+    undo_handle: null,
+    undo_unavailable_reason: 'nothing was sent',
+    error: {
+      code: 'E_DENIED',
+      explanation: 'a new external recipient needs a tier 3 confirmation',
+      required_tier: 3,
+      required_triggers: ['external_recipient'],
+    },
+  })
+}
+
 function withoutResend(args: unknown): unknown {
   if (typeof args !== 'object' || args === null) return args
   const { resend_confirmed: _ignored, ...rest } = args as Record<string, unknown>
@@ -188,6 +214,23 @@ export function createGateway(deps: GatewayDeps): Gateway {
     args: sendArgs,
     async run(raw, ctx) {
       const { connector: connectorId, resend_confirmed: resendConfirmed, ...request } = sendArgs.parse(raw)
+      const all = [...request.recipients, ...(request.cc ?? []), ...(request.bcc ?? [])]
+      /** A chat connector resolves names to ids and knows guests and other tenants; its answer replaces the domain heuristic. */
+      const externalOf = async (c: Connector) => {
+        const targets = c.resolveTargets
+          ? await c.resolveTargets({ account: request.account, recipients: all }, connectorContext(c, request.account, ctx))
+          : null
+        const external = targets ? targets.filter((t) => t.external).map((t) => t.input) : newExternalRecipients(all, deps.recipientContext())
+        return { targets, external }
+      }
+      // Before the journal: a refused send leaves no pending entry that would later read as "may have been sent".
+      if (!ctx.dryRun && !externalCovered(ctx.grant)) {
+        try {
+          if ((await externalOf(deps.connectors.get(connectorId))).external.length > 0) return needsExternalApproval()
+        } catch {
+          // An unknown connector or a failed lookup is reported by the guarded run below.
+        }
+      }
       const build = (outcome: Outcome): ToolResultBody => {
         const sent = outcome as { message_id: string; thread_id?: string | null }
         return result({
@@ -240,17 +283,14 @@ export function createGateway(deps: GatewayDeps): Gateway {
         raw,
         async () => {
           const c = connector()
-          const all = [...request.recipients, ...(request.cc ?? []), ...(request.bcc ?? [])]
-          // A chat connector resolves names to ids and knows guests and other tenants; its answer replaces the domain heuristic.
-          const targets = c.resolveTargets
-            ? await c.resolveTargets({ account: request.account, recipients: all }, connectorContext(c, request.account, ctx))
-            : null
-          const external = targets ? targets.filter((t) => t.external).map((t) => t.input) : newExternalRecipients(all, deps.recipientContext())
+          const { targets, external } = await externalOf(c)
           const files = attachments()
           if (ctx.dryRun) {
             return result({
               ok: true,
               dry_run: true,
+              // The tier-0 probe reads this and holds the node for a tier-3 confirmation before anything is sent.
+              ...(external.length > 0 ? { required_tier: 3 as const, required_triggers: ['external_recipient' as const] } : {}),
               before: null,
               // Exact targets for the confirm sheet; the body is not echoed.
               after: {

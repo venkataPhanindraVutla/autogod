@@ -49,7 +49,8 @@ afterEach(async () => {
 })
 
 const tool = (id: string): ToolDefinition => gateway.tools.find((t) => t.id === id)!
-const live = (key?: string) => ({ dryRun: false, idempotencyKey: key, signal: undefined })
+/** A live call as the executor sends it after a tier-3 click that covers new external recipients. */
+const live = (key?: string) => ({ dryRun: false, idempotencyKey: key, signal: undefined, grant: { tier: 3 as const, triggers: ['external_recipient' as const], method: 'click' as const, roots: [], org_domains: [], task_id: 'task-test', node_id: 'node-test' } })
 const dry = { dryRun: true, idempotencyKey: undefined, signal: undefined }
 const base = { connector: 'mock', account: 'work' }
 
@@ -105,6 +106,32 @@ describe('send', () => {
     expect(out).toMatchObject({ ok: true, dry_run: true })
     expect(out.after).toMatchObject({ recipients: args.recipients, new_external_recipients: ['new@example.test'] })
     expect(connector.sendCalls()).toBe(0)
+  })
+
+  it('a new external recipient needs a tier-3 click: the preview reports it and a lesser grant is refused before sending (review 2026-10-23)', async () => {
+    await connect()
+    const preview = ToolResultSchema.parse(await tool('comms.message.send').run(args, dry))
+    expect(preview).toMatchObject({ required_tier: 3, required_triggers: ['external_recipient'] })
+    const tier2 = { ...live('ext-1'), grant: { ...live('ext-1').grant, tier: 2 as const, triggers: [], method: 'notify' as const } }
+    const voice = { ...live('ext-2'), grant: { ...live('ext-2').grant, method: 'voice' as const } }
+    const none = { dryRun: false, idempotencyKey: 'ext-3', signal: undefined }
+    for (const ctx of [tier2, voice, none]) {
+      const out = await tool('comms.message.send').run(args, ctx)
+      expect(out).toMatchObject({ ok: false, error: { code: 'E_DENIED', required_tier: 3, required_triggers: ['external_recipient'] } })
+    }
+    expect(connector.sendCalls()).toBe(0)
+    // The refusal happened before the journal, so the confirmed retry with the same key is a first send, not "may have been sent".
+    expect(await tool('comms.message.send').run(args, live('ext-1'))).toMatchObject({ ok: true })
+    expect(connector.sendCalls()).toBe(1)
+  })
+
+  it('an internal or known recipient needs no tier-3 grant', async () => {
+    await connect()
+    const internal = { ...args, recipients: ['me@corp.test', 'friend@example.test'] }
+    const preview = ToolResultSchema.parse(await tool('comms.message.send').run(internal, dry))
+    expect(preview.required_tier).toBeUndefined()
+    const notify = { ...live('int-1'), grant: { ...live('int-1').grant, tier: 2 as const, triggers: [], method: 'notify' as const } }
+    expect(await tool('comms.message.send').run(internal, notify)).toMatchObject({ ok: true })
   })
 
   it('sends once per idempotency key and replays the same result on retry', async () => {

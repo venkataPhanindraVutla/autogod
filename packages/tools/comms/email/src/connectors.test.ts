@@ -76,7 +76,7 @@ describe('imap-smtp exactly-once (lookup is not authoritative)', () => {
       const send = (g: ReturnType<typeof mk>, extra: object = {}) =>
         g.tools.find((t) => t.id === 'comms.message.send')!.run(
           { connector: 'imap_smtp', account: 'work', recipients: ['a@corp.test'], body: 'x', ...extra },
-          { dryRun: false, idempotencyKey: 'imap-1', signal: undefined },
+          { dryRun: false, idempotencyKey: 'imap-1', signal: undefined, grant: { tier: 3 as const, triggers: ['external_recipient' as const], method: 'click' as const, roots: [], org_domains: [], task_id: 'task-test', node_id: 'node-test' } },
         )
       expect((await send(mk(crashing))).ok).toBe(false)
       expect(fake.sentCount()).toBe(1)
