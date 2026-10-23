@@ -55,6 +55,35 @@ function allStrings(args: Record<string, unknown>): string[] {
   return out
 }
 
+/** Keys whose value is a whole shell command, not a path. */
+const COMMAND_KEYS = new Set(['command', 'cmd', 'script'])
+
+/** Commands that delete what they are given (POSIX, PowerShell and cmd). `-delete` covers `find ... -delete`. */
+const DELETE_VERBS = new Set(['rm', 'rmdir', 'unlink', 'shred', 'srm', 'trash', 'rimraf', 'del', 'erase', 'rd', 'remove-item', 'ri', '-delete'])
+
+/** Shell parameters that look like globs: `$?`, `$*`, `$#`, and `${...}` expansions such as `${var:?msg}`. */
+const SHELL_PARAMETER = /\$\{[^}]*\}|\$[?*#@!$-]/g
+
+/**
+ * A command deletes by pattern when it has a delete verb and a glob character anywhere in it. The whole
+ * command is checked, not one segment, so `rm $(ls *.log)` and `ls *.log | xargs rm` still count.
+ */
+function commandDeletesByGlob(value: string): boolean {
+  const tokens = value.split(/[\s;&|(){}`]+/).map((token) => token.replace(/^['"]+|['"]+$/g, '').toLowerCase())
+  const deletes = tokens.some((token) => DELETE_VERBS.has(token) || DELETE_VERBS.has(path.basename(token)))
+  return deletes && /[*?]/.test(value.replace(SHELL_PARAMETER, ''))
+}
+
+function hasGlobDelete(args: Record<string, unknown>): boolean {
+  for (const [key, value] of Object.entries(args)) {
+    const strings: string[] = []
+    stringsOf(value, strings)
+    const command = COMMAND_KEYS.has(key.toLowerCase())
+    if (strings.some((item) => (command ? commandDeletesByGlob(item) : /[*?]/.test(item)))) return true
+  }
+  return false
+}
+
 /**
  * A force push in a command string: a `git ... push` whose arguments carry `--force`, a short-flag
  * cluster with `f` (`-f`, `-fu`) or a `+refspec` (`origin +main`). `--force-with-lease` is not a force
@@ -119,7 +148,8 @@ export function triggerMatches(
   context: MatchContext,
 ): boolean {
   if (trigger === 'glob_delete') {
-    return allStrings(args).some((value) => /[*?]/.test(value))
+    // A path argument with a glob is a pattern; a command only when it deletes (`echo $?` is not one).
+    return hasGlobDelete(args)
   }
   if (trigger === 'git_force_push') {
     if (args.force === true) return true

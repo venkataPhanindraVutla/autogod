@@ -36,10 +36,11 @@ function callOf(over: Partial<ToolCall> = {}): ToolCall {
 }
 
 describe('T-024 the launcher invoker carries the grant (ADR-0011)', () => {
-  it('hands the grant and the per-call key to the tool server call', async () => {
+  it('hands the grant, the per-call key and the cancel signal to the tool server call', async () => {
     const sent: Array<{ id: string; args: unknown; options: unknown }> = []
-    await createLauncherInvoker(launcherOf(sent)).invoke(callOf())
-    expect(sent).toEqual([{ id: 'dev.shell.run', args: { command: 'ls' }, options: { dryRun: false, idempotencyKey: 'k', grant } }])
+    const call = callOf()
+    await createLauncherInvoker(launcherOf(sent)).invoke(call)
+    expect(sent).toEqual([{ id: 'dev.shell.run', args: { command: 'ls' }, options: { dryRun: false, idempotencyKey: 'k', grant, signal: call.signal } }])
   })
 
   it('also hands it to an inner invoker unchanged', async () => {

@@ -225,6 +225,26 @@ describe('T-017 acceptance', () => {
     expect(result.ok).toBe(true)
   }, 30_000)
 
+  it('a tool call outlives the startup timeout, and a cancel or the call ceiling stops it in the server too', async () => {
+    const cancels = path.join(tempDir(), 'cancel.log')
+    const manifest = manifestOf([fakeServer('slow', ['slow.state.read'], { FAKE_CALL_DELAY_MS: '600', FAKE_CANCEL_LOG: cancels })])
+    const { launcher } = await launch(manifest, { requestTimeoutMs: 300, callTimeoutMs: 5_000 })
+    // 600 ms is past the 300 ms request timeout; a tool call has its own ceiling.
+    expect((await launcher.callTool('slow.state.read', {})).ok).toBe(true)
+    const abort = new AbortController()
+    const pending = launcher.callTool('slow.state.read', {}, { signal: abort.signal })
+    setTimeout(() => abort.abort(), 50)
+    expect((await pending).error).toEqual({ code: 'E_TIMEOUT', explanation: 'the call was cancelled' })
+    await until(() => lines(cancels).length === 1)
+    expect(lines(cancels)[0]).toMatchObject({ reason: 'cancelled' })
+    await launcher.stop()
+
+    const tight = await launch(manifestOf([fakeServer('slow2', ['slow2.state.read'], { FAKE_CALL_DELAY_MS: '600', FAKE_CANCEL_LOG: cancels })]), { callTimeoutMs: 100 })
+    expect((await tight.launcher.callTool('slow2.state.read', {})).error).toEqual({ code: 'E_TIMEOUT', explanation: 'tool server slow2 did not answer in time' })
+    await until(() => lines(cancels).length === 2)
+    expect(lines(cancels)[1]).toMatchObject({ reason: 'timed out' })
+  }, 30_000)
+
   it('Duplicate capability id across two servers is refused at start with a clear error', async () => {
     const log = path.join(tempDir(), 'dup.log')
     const manifest = manifestOf([

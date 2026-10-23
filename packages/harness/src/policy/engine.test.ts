@@ -40,6 +40,17 @@ describe('T-005 policy engine', () => {
     expect(plain.confirmations).toEqual([])
   })
 
+  it('a command string raises glob_delete only when it deletes by pattern', () => {
+    const capability = cap({ id: 'dev.shell.run', tier: 2, trigger: 'glob_delete', raise_to: 3 })
+    const tierOf = (command: string) => evaluateGraph([{ id: 'sh', capability, args: { command, cwd: '/tmp/work' } }], { roots }).decisions[0]?.tier
+    for (const command of ['rm -f *.log', 'find . -name "*.tmp" -delete', 'ls *.log | xargs rm', 'rm $(ls build/*)', '/bin/rm a?.txt', 'Remove-Item *.bak']) {
+      expect(tierOf(command), command).toBe(3)
+    }
+    for (const command of ['npm test; echo $?', 'ls *.log', 'printf "%s" "${name:?missing}"', 'rm build/out.txt', 'echo "$*" "$#"']) {
+      expect(tierOf(command), command).toBe(2)
+    }
+  })
+
   it('git push --force escalates', () => {
     const capability = cap({ id: 'dev.git.push', tier: 2, trigger: 'git_force_push', raise_to: 3 })
     const escalated = evaluateGraph(

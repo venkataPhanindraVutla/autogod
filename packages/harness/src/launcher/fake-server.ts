@@ -37,7 +37,12 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     if (shouldCrash) setTimeout(() => process.exit(1), Number(process.env.FAKE_CRASH_DELAY_MS ?? 30))
   } else if (message.method === 'tools/call') {
     const result = { ok: true, dry_run: false, before: null, after: { echoed: message.params.name }, undo_handle: null, undo_unavailable_reason: 'fake read' }
-    send({ jsonrpc: '2.0', id: message.id, result: { content: [], structuredContent: result, isError: false } })
+    const answer = () => send({ jsonrpc: '2.0', id: message.id, result: { content: [], structuredContent: result, isError: false } })
+    const delay = Number(process.env.FAKE_CALL_DELAY_MS ?? 0)
+    if (delay > 0) setTimeout(answer, delay)
+    else answer()
+  } else if (message.method === 'notifications/cancelled' && process.env.FAKE_CANCEL_LOG) {
+    fs.appendFileSync(process.env.FAKE_CANCEL_LOG, JSON.stringify(message.params) + '\n')
   }
 })
 process.stdin.on('end', () => process.exit(0))

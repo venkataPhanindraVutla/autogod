@@ -30,6 +30,8 @@ export { codexExec, createCodexExec, disconnectedCodex, executeCodex }
 
 import { createIdeOpen, disconnectedIde, executeIdeOpen, ideOpen } from './ide.js'
 export type { IdeLauncher } from './ide.js'
+export { systemIde } from './ide-launcher.js'
+export type { SpawnIde } from './ide-launcher.js'
 export { createIdeOpen, disconnectedIde, executeIdeOpen, ideOpen }
 
 import { createAstGrepEngine, createRefactor, devRefactor, executeRefactor } from './refactor.js'

@@ -8,6 +8,12 @@ interface Pending {
   timer: NodeJS.Timeout
 }
 
+/** The request ran past its deadline. The server is told to stop it. */
+export class RequestTimedOut extends Error {}
+
+/** The caller's signal fired. The server is told to stop it. */
+export class RequestCancelled extends Error {}
+
 export interface McpChildOptions {
   command: string
   args: readonly string[]
@@ -103,16 +109,31 @@ export class McpChild {
     }
   }
 
-  request(method: string, params?: unknown): Promise<unknown> {
+  /**
+   * One request. `timeoutMs` overrides the default for a request that does real work (a tool call); a timeout or
+   * the caller's `signal` rejects at once and sends MCP `notifications/cancelled`, so the server stops the work too.
+   */
+  request(method: string, params?: unknown, options: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<unknown> {
     if (this.exited) return Promise.reject(new Error('the tool server exited'))
+    if (options.signal?.aborted) return Promise.reject(new RequestCancelled(`${method} was cancelled`))
     const id = this.nextId
     this.nextId += 1
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id)
-        reject(new Error(`${method} timed out`))
-      }, this.options.requestTimeoutMs)
-      this.pending.set(id, { resolve, reject, timer })
+      const stop = (error: Error, reason: string): void => {
+        if (!this.pending.delete(id)) return
+        clearTimeout(timer)
+        options.signal?.removeEventListener('abort', onAbort)
+        if (!this.exited) this.child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: id, reason } })}\n`)
+        reject(error)
+      }
+      const onAbort = (): void => stop(new RequestCancelled(`${method} was cancelled`), 'cancelled')
+      const timer = setTimeout(() => stop(new RequestTimedOut(`${method} timed out`), 'timed out'), options.timeoutMs ?? this.options.requestTimeoutMs)
+      const settle = <T>(done: (value: T) => void) => (value: T): void => {
+        options.signal?.removeEventListener('abort', onAbort)
+        done(value)
+      }
+      this.pending.set(id, { resolve: settle(resolve), reject: settle(reject), timer })
+      options.signal?.addEventListener('abort', onAbort, { once: true })
       this.child.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
     })
   }

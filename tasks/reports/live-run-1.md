@@ -50,7 +50,7 @@ Two tests failed once under load and passed on rerun: `launcher.test.ts` "hides 
 ## 5. Open items from this run
 - **Ledger note for unverifiable postconditions (T-029):** today it is a log line only, because `StoredNode` has no note field.
 - **Replies after a daemon restart mid-task (T-031):** these see only the nodes run since the resume, because `after` is never persisted.
-- **Re-plan path (T-031):** a re-plan that comes back empty still fails, instead of answering.
+- **Re-plan path (T-031):** a re-plan that comes back empty still fails, instead of answering. Kept on purpose (2026-10-23): the only re-plan follows a replay step that failed before anything committed, and that failure is what the user needs to see.
 - **Computer use:** the `computer` alias has no tool-call wiring for the Responses API (T-027 README Questions).
 - **Output fields:** capabilities declare no output fields, so the planner still guesses them for tier ≥1 postconditions. Consider declaring `after` keys in the capability metadata.
 - **Strict schemas:** the Responses request uses `strict: false`. Moving to strict schemas needs every field required and `additionalProperties: false`.

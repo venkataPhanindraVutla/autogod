@@ -6,13 +6,15 @@
  */
 import { createId } from '@omnis/shared'
 import { baseEnv, definedOnly } from '@omnis/shared/platform'
-import { executeShell, toolGrant, type ShellArgs } from '../../shell/src/index.js'
+import { executeShell, toolGrant, toolSandbox, type ShellArgs } from '../../shell/src/index.js'
 
 export interface CliRequest {
   argv: readonly string[]
   cwd: string
   env: Readonly<Record<string, string>>
   signal?: AbortSignal
+  /** How long the command may run; 8 s unless the command needs longer (a build, a run that pulls its image). */
+  timeoutMs?: number
 }
 
 export interface CliResponse {
@@ -78,7 +80,7 @@ export const shellRunner: CliRunner = async (request) => {
   const shellArgs: ShellArgs = {
     command,
     cwd: request.cwd,
-    timeout_ms: 8_000,
+    timeout_ms: request.timeoutMs ?? 8_000,
     background: false,
     network: false,
   }
@@ -89,6 +91,8 @@ export const shellRunner: CliRunner = async (request) => {
     dryRun: false,
     idempotencyKey: createId('t124'),
     grant,
+    // HOME is the working folder (scrubbedEnv), so the CLI's own state stays there; the daemon is reached over its socket.
+    sandbox: toolSandbox([request.cwd]),
     signal: request.signal,
   })
   if (!result.ok) {

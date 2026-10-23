@@ -108,8 +108,9 @@ export interface ShellCall {
   /** Test seam: file existence for the Git Bash search. */
   exists?: (file: string) => boolean
   /**
-   * ADR-0012. On macOS the command runs under Seatbelt with this plan; absent runs it unconfined, which only
-   * the fixed-command callers (test runner, docker, codex worktree) do. Other systems report no sandbox.
+   * ADR-0012. On macOS the command runs under Seatbelt with this plan (`toolSandbox` for the fixed-command
+   * callers); absent runs it unconfined, which only the git and env tools do, because a clone, a push or a
+   * package install needs the network and writes outside the roots. Other systems report no sandbox.
    */
   sandbox?: SandboxPlan
   /** Test seam: the sandbox-exec binary. */

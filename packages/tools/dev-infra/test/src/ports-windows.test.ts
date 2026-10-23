@@ -160,10 +160,12 @@ describe('dev.port.* on Windows (helper proc.listeners, proc.list, proc.kill_tre
     const dir = scratch()
     const denied = fakeHelper(PROCS, [{ port: 3000, pid: 4242, name: 'node.exe' }], () => ({ ok: false, failure: { code: 'E_DENIED', explanation: 'permission was refused' } }))
     expect((await killPort({ ...args(dir), pid: 4242 }, ctx(), winHost(denied))).error).toEqual({ code: 'E_DENIED', explanation: 'permission was refused' })
-    const partial = fakeHelper(PROCS, [{ port: 3000, pid: 4242, name: 'node.exe' }], () => ({ ok: false, failure: { code: 'E_UNSUPPORTED', explanation: 'some processes are still running after the call' } }))
+    const survivors = { signalled: [4243, 4242], remaining: [4242] }
+    const partial = fakeHelper(PROCS, [{ port: 3000, pid: 4242, name: 'node.exe' }], () => ({ ok: false, failure: { code: 'E_PARTIAL', explanation: 'some processes are still running after the call', after: survivors } }))
     const result = await killPort({ ...args(dir), pid: 4242 }, ctx(), winHost(partial))
     expect(result.ok).toBe(false)
-    expect(result.error?.explanation).toContain('still running')
+    expect(result.error).toEqual({ code: 'E_PARTIAL', explanation: 'some processes are still running after the call' })
+    expect(result.after).toEqual(survivors)
   })
 
   it('image names compare without case or .exe', () => {

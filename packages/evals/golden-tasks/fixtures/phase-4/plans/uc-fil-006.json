@@ -20,18 +20,8 @@
       ]
     }
   },
-  "linux": {
-    "nodes": {
-      "convert-doc": {
-        "checks": [],
-        "expect": "E_UNSUPPORTED",
-        "explanation_matches": "from md to docx is not supported",
-        "gap": "the tool offers docx to pdf, md to pdf, html to pdf and txt to docx; markdown to docx, the use case, is not a pair (and txt as a source makes pandoc exit 21: plain is a writer, not a reader)"
-      }
-    }
-  },
+  "linux": {},
   "win32": {
-    "status": "pending_live_run",
-    "note": "known tool gap, not Windows specific: the tool offers docx to pdf, md to pdf, html to pdf and txt to docx; markdown to docx, the use case, is not a pair (and txt as a source makes pandoc exit 21: plain is a writer, not a reader)"
+    "status": "pending_live_run"
   }
 }

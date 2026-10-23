@@ -7,11 +7,28 @@ export const FIDELITY_FIXTURES = [
   { name: 'markdown-to-pdf', from: 'md', to: 'pdf', engine: 'pandoc', rung: 'T0' },
   { name: 'html-to-pdf', from: 'html', to: 'pdf', engine: 'pandoc', rung: 'T0' },
   { name: 'txt-to-docx', from: 'txt', to: 'docx', engine: 'pandoc', rung: 'T0' },
+  { name: 'markdown-to-docx', from: 'md', to: 'docx', engine: 'pandoc', rung: 'T0' },
+  { name: 'html-to-docx', from: 'html', to: 'docx', engine: 'pandoc', rung: 'T0' },
+  { name: 'markdown-to-html', from: 'md', to: 'html', engine: 'pandoc', rung: 'T0' },
+  { name: 'html-to-markdown', from: 'html', to: 'md', engine: 'pandoc', rung: 'T0' },
+  // Text only: pandoc's docx reader keeps headings, lists and tables but not styles, which markdown has no place for.
+  { name: 'docx-to-markdown', from: 'docx', to: 'md', engine: 'pandoc', rung: 'T0' },
 ] as const
 
 export type FidelityFixture = (typeof FIDELITY_FIXTURES)[number]
 
-const PANDOC_FORMAT: Record<DocFormat, string> = {
+/**
+ * Pandoc has a `plain` writer but no `plain` reader (exit 21, T-406). Text is read as CommonMark with every line
+ * break kept, so its lines survive; a line that looks like markdown (`# `, `* `) is read as markdown.
+ */
+const PANDOC_READER: Record<Exclude<DocFormat, 'pdf'>, string> = {
+  md: 'markdown',
+  html: 'html',
+  txt: 'commonmark+hard_line_breaks',
+  docx: 'docx',
+}
+
+const PANDOC_WRITER: Record<DocFormat, string> = {
   md: 'markdown',
   html: 'html',
   txt: 'plain',
@@ -65,8 +82,10 @@ export function planDocument(input: string, output: string, from: DocFormat, to:
       },
     }
   }
-  const argv = ['--from', PANDOC_FORMAT[from], '--to', PANDOC_FORMAT[to], '--output', output]
-  if (to === 'pdf') argv.push('--standalone')
+  if (from === 'pdf') return { ok: false, code: 'E_UNSUPPORTED', explanation: 'pandoc cannot read pdf' }
+  const argv = ['--from', PANDOC_READER[from], '--to', PANDOC_WRITER[to], '--output', output]
+  // A whole document, not a fragment: an html file gets its <head>, a pdf its preamble.
+  if (to === 'pdf' || to === 'html') argv.push('--standalone')
   argv.push(input)
   return {
     ok: true,

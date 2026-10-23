@@ -1,11 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { createId } from '@omnis/shared'
 import { testGrant } from '@omnis/shared/testing/grant'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
-import { executeShell, shellTool, type ShellArgs, type ShellCall } from './index.js'
+import { executeShell, shellTool, toolGrant, toolSandbox, type ShellArgs, type ShellCall } from './index.js'
 import { SANDBOX_EXEC, sandboxProfile, sandboxReport } from './sandbox.js'
 import { useHelperPty } from './testing/helper-binary.js'
 
@@ -66,10 +66,10 @@ describe.skipIf(!LIVE)('ADR-0012 sandboxed dev shell (live macOS)', () => {
     return { command, cwd, timeout_ms: 8000, background: false, network: false }
   }
 
-  // The commands write outside the root on purpose, and `$?` reads as a glob to the policy. Both raises are taken
-  // as confirmed by a click, so the sandbox, not the policy, decides.
+  // The commands write outside the root on purpose. That raise is taken as confirmed by a click, so the sandbox,
+  // not the policy, decides.
   function call(network: boolean, writable: string[]): ShellCall {
-    const grant = testGrant({ tier: 3, method: 'click', triggers: ['path_outside_root', 'glob_delete'], roots: writable })
+    const grant = testGrant({ tier: 3, method: 'click', triggers: ['path_outside_root'], roots: writable })
     return { dryRun: false, idempotencyKey: createId('shell'), grant, sandbox: { network, writable } }
   }
 
@@ -115,6 +115,19 @@ describe.skipIf(!LIVE)('ADR-0012 sandboxed dev shell (live macOS)', () => {
     expect(text).toContain('local=ok')
     // The resolver socket is closed, so the name never leaves the machine.
     expect(text).toContain('cannot resolve example.com')
+  })
+
+  it('a fixed-command caller (test runner, docker, codex) runs its command confined the same way', async () => {
+    const root = folder(tmpdir())
+    const outside = folder(homedir())
+    // The policy sees only `zsh suite.sh` in the root; what the suite does is up to the sandbox.
+    writeFileSync(path.join(root, 'suite.sh'), `print -r in > in.txt\nprint -r out > ${outside}/out.txt\nzmodload zsh/net/tcp\nztcp 192.0.2.1 80; print -r net=$?\n`)
+    const shell = args(root, 'zsh -f suite.sh')
+    const result = await executeShell(shell, { dryRun: false, idempotencyKey: createId('shell'), grant: toolGrant(shell, [root], 'base'), sandbox: toolSandbox([root]) })
+    expect(result.ok).toBe(true)
+    expect(existsSync(path.join(root, 'in.txt'))).toBe(true)
+    expect(existsSync(path.join(outside, 'out.txt'))).toBe(false)
+    expect(output(result.after)).toContain('net=1')
   })
 
   describe('the tool reads the harness grant (ADR-0011)', () => {

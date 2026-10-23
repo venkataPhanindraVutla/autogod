@@ -470,7 +470,8 @@ function ext(format: string): string {
 
 function pandocFrom(format: string): string {
   if (format === 'md') return 'markdown'
-  if (format === 'txt') return 'plain'
+  // Pandoc has no plain reader.
+  if (format === 'txt') return 'commonmark+hard_line_breaks'
   return format
 }
 

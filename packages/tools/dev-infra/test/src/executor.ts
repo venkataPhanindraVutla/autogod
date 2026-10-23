@@ -1,4 +1,4 @@
-import { createId, executeShell, toolGrant, type Logger, type ShellArgs, type ShellCall, type ToolResult } from './deps.js'
+import { USER_CACHE_FOLDERS, createId, executeShell, toolGrant, toolSandbox, type Logger, type ShellArgs, type ShellCall, type ToolResult } from './deps.js'
 
 export type ShellExecutor = (args: ShellArgs, call: ShellCall) => Promise<ToolResult>
 
@@ -34,6 +34,8 @@ export function callShell(
     idempotencyKey: createId('sh'),
     // Fixed test and port commands: only the shell's own tier, so a raise is refused as before.
     grant: toolGrant(args, roots, 'base'),
+    // A test suite is code from the repo: it writes only under the roots, temp and the build caches, offline.
+    sandbox: toolSandbox([cwd, ...roots, ...USER_CACHE_FOLDERS]),
     signal,
     logger,
   })

@@ -3,9 +3,10 @@ import type { Logger, ToolContext, ToolDefinition, ToolResultBody } from './deps
 import { defineTool, grantRootedArgs, withGrantRoots } from './deps.js'
 import { IdeOpenArgsSchema, ideOpenCapability, jsonSchema, type IdeOpenArgs } from './capabilities.js'
 import { recall, remember, requireLiveKey } from './idempotency.js'
+import { systemIde } from './ide-launcher.js'
 import { note } from './log.js'
 import { contained, mapErrno, relativeTo, resolveInside } from './paths.js'
-import { applied, failed, preview } from './result.js'
+import { applied, failed, preview, unchanged } from './result.js'
 
 const EDITORS = new Set(['code', 'idea'])
 
@@ -14,14 +15,14 @@ export interface IdeLauncher {
     editor: 'code' | 'idea'
     project: string
     signal: AbortSignal | undefined
-  }): Promise<{ ok: true; session: string } | { ok: false; code: 'E_UNSUPPORTED' | 'E_DENIED' | 'E_TIMEOUT'; explanation: string }>
+  }): Promise<{ ok: true; session: string | null } | { ok: false; code: 'E_UNSUPPORTED' | 'E_DENIED' | 'E_TIMEOUT'; explanation: string }>
   close(
     session: string,
     signal: AbortSignal | undefined,
   ): Promise<{ ok: true } | { ok: false; code: 'E_UNSUPPORTED' | 'E_DENIED' | 'E_TIMEOUT'; explanation: string }>
 }
 
-/** The default boundary records nothing and starts no IDE process. */
+/** A launcher that records nothing and starts no IDE process; the server uses `systemIde` (ide-launcher.ts). */
 export function disconnectedIde(): IdeLauncher {
   return {
     async open() {
@@ -36,10 +37,12 @@ export function disconnectedIde(): IdeLauncher {
 function finish(
   scopeArgs: IdeOpenArgs,
   ctx: ToolContext,
-  result: ToolResultBody,
+  body: ToolResultBody,
   logger: Logger | undefined,
   store: boolean,
+  after?: unknown,
 ): ToolResultBody {
+  const result = after === undefined ? body : { ...body, after }
   note(logger, 'ide.open', { code: result.error?.code ?? 'ok', dry_run: result.dry_run })
   if (!store) return result
   return remember('dev.ide.open', ctx.dryRun, ctx.idempotencyKey, scopeArgs, result)
@@ -100,13 +103,14 @@ export async function executeIdeOpen(
   if (ctx.dryRun) return finish(args, ctx, preview(null, plan), logger, true)
   const opened = await launcher.open({ editor, project, signal: ctx.signal })
   if (!opened.ok) return finish(args, ctx, failed(false, opened.code, opened.explanation), logger, true)
+  if (opened.session === null) return finish(args, ctx, unchanged(false, null, 'the editor runs on its own; close its window to undo'), logger, true, plan)
   return finish(args, ctx, applied(null, plan, opened.session), logger, true)
 }
 
 export function createIdeOpen(launcher: IdeLauncher = disconnectedIde(), logger?: Logger): ToolDefinition {
   return defineTool({
     id: ideOpenCapability.id,
-    description: 'Plan opening a project in VS Code or IntelliJ. This build does not launch an IDE process.',
+    description: 'Open a project folder in VS Code or IntelliJ IDEA.',
     tier: ideOpenCapability.tier,
     rungs: ideOpenCapability.rungs,
     dry_run: ideOpenCapability.dry_run,
@@ -135,4 +139,4 @@ export function createIdeOpen(launcher: IdeLauncher = disconnectedIde(), logger?
   })
 }
 
-export const ideOpen = createIdeOpen()
+export const ideOpen = createIdeOpen(systemIde())

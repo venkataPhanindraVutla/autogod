@@ -88,8 +88,8 @@ function recording(reply?: (request: CliRequest) => CliResponse): { calls: CliRe
 }
 
 function okReply(request: CliRequest): CliResponse {
-  if (request.argv[1] === 'build') return { exitCode: 0, stdout: '{"image_id":"sha256:abc123def4567890"}', stderr: '' }
-  if (request.argv[1] === 'run') return { exitCode: 0, stdout: '{"container_id":"box1"}', stderr: '' }
+  if (request.argv[1] === 'build') return { exitCode: 0, stdout: 'sha256:abc123def4567890\n', stderr: '' }
+  if (request.argv[1] === 'run') return { exitCode: 0, stdout: `${'b0'.repeat(32)}\n`, stderr: '' }
   if (request.argv[1] === 'logs') return { exitCode: 0, stdout: `started\npassword=${SECRET}\n`, stderr: '' }
   if (request.argv[1] === 'exec') return { exitCode: 0, stdout: 'hello', stderr: '' }
   return { exitCode: 0, stdout: '{"status":"ok"}', stderr: '' }
@@ -356,6 +356,23 @@ describe.skipIf(!PTY_TESTS)('T-124 docker', () => {
     expect(dockerRunCapability.args.safeParse({ image: 'app:1', cwd: dir, tier: 0 }).success).toBe(false)
   })
 
+  it('build and run read the id the real CLI prints, with time for a build or a pull (T-406 gap)', async () => {
+    const dir = scratch()
+    const fake = recording(okReply)
+    const built = await executeDockerBuild({ context: dir, cwd: dir, roots: [dir], tag: 'app:1' }, live(fake.runner))
+    expect(built.after).toMatchObject({ image_id: 'sha256:abc123def4567890' })
+    expect(fake.calls[0]?.argv.slice(1, 3)).toEqual(['build', '--quiet'])
+    expect(fake.calls[0]?.timeoutMs).toBeGreaterThanOrEqual(300_000)
+    const ran = await executeDockerRun({ image: 'app:1', cwd: dir, publish: [] }, live(fake.runner))
+    expect(ran.after).toMatchObject({ container_id: 'b0'.repeat(32) })
+    expect(fake.calls[1]?.timeoutMs).toBeGreaterThanOrEqual(300_000)
+    // Progress text or JSON is not a confirmation.
+    for (const stdout of ['Successfully built 1234\n', '{"container_id":"box1"}']) {
+      const odd = await executeDockerRun({ image: 'app:1', cwd: dir, publish: [] }, live(async () => ({ exitCode: 0, stdout, stderr: '' })))
+      expect(odd.error, stdout).toMatchObject({ code: 'E_UNSUPPORTED', explanation: 'the docker CLI did not confirm the change' })
+    }
+  })
+
   it('a repeated idempotency key does not run twice', async () => {
     const dir = scratch()
     const fake = recording(okReply)
@@ -384,7 +401,7 @@ describe.skipIf(!PTY_TESTS)('T-124 docker', () => {
     const fake = recording(okReply)
     try {
       const run = await executeDockerRun({ image: 'app:1', name: 'web', cwd: dir, publish: ['8080:80'] }, live(fake.runner))
-      expect(run.undo_handle).toBe('stop:box1')
+      expect(run.undo_handle).toBe(`stop:${'b0'.repeat(32)}`)
       const stop = await executeDockerStop({ container: 'web', cwd: dir }, live(fake.runner))
       expect(stop.undo_handle).toBe('start:web')
       const rm = await executeDockerRm({ container: 'web', cwd: dir }, live(fake.runner))

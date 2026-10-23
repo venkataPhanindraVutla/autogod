@@ -343,7 +343,9 @@ async function killOnWindows(
   }
   const ended = await host.proc.killTree(pid, signal)
   if (!ended.ok) {
-    return done(failed(false, ended.failure.code, ended.failure.explanation, before), true)
+    // E_PARTIAL: some of the tree ended. The helper's survivors list says which, so the result says it too.
+    const partial = ended.failure.code === 'E_PARTIAL' && ended.failure.after !== undefined ? { after: ended.failure.after, reason: 'a terminated process cannot be restored' } : undefined
+    return done(failed(false, ended.failure.code, ended.failure.explanation, before, partial), true)
   }
   return done(
     succeeded(false, before, { signaled: [...planned], signal: 'TERM' }, 'a terminated process cannot be restored'),

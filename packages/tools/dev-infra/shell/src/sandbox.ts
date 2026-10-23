@@ -11,6 +11,9 @@ export interface SandboxPlan {
   writable: readonly string[] | null
 }
 
+/** Per-user build and package caches a test run writes (go, pip, cargo, jest, playwright). Nothing else in home. */
+export const USER_CACHE_FOLDERS: readonly string[] = ['~/Library/Caches', '~/.cache']
+
 /** What a result reports, so a failed write or connection is explained. */
 export interface SandboxReport {
   network: boolean

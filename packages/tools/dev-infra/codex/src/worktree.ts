@@ -2,7 +2,7 @@ import { realpath } from 'node:fs/promises'
 import type { ErrorCode, ToolResultBody } from './deps.js'
 import { createId } from './deps.js'
 import { isAbsolutePath } from '../../../../shared/src/platform/index.js'
-import { executeShell, toolGrant, type ShellArgs } from '../../shell/src/index.js'
+import { executeShell, toolGrant, toolSandbox, type ShellArgs } from '../../shell/src/index.js'
 
 function firstLine(stdout: string): string {
   return stdout.replaceAll('\r', '').split('\n')[0]?.trim() ?? ''
@@ -52,9 +52,11 @@ export async function gitWorktreeRoot(
   // macOS temp dirs are symlinks (/var → /private/var). The shell compares
   // paths lexically, so the grant has to include both spellings or git is refused.
   const shellGrant = await shellRoots(cwd, roots)
+  // Both checks only read the repository: nothing outside temp is writable and there is no network.
+  const readOnly = toolSandbox([])
   const inside = await executeShell(
     gitArgs('git rev-parse --is-inside-work-tree', cwd),
-    { dryRun: false, idempotencyKey: createId('git'), grant: toolGrant(gitArgs('git rev-parse --is-inside-work-tree', cwd), shellGrant, 'base'), signal },
+    { dryRun: false, idempotencyKey: createId('git'), grant: toolGrant(gitArgs('git rev-parse --is-inside-work-tree', cwd), shellGrant, 'base'), sandbox: readOnly, signal },
   )
   const insideText = shellText(inside)
   if ('error' in insideText) {
@@ -68,7 +70,7 @@ export async function gitWorktreeRoot(
 
   const top = await executeShell(
     gitArgs('git rev-parse --show-toplevel', cwd),
-    { dryRun: false, idempotencyKey: createId('git'), grant: toolGrant(gitArgs('git rev-parse --show-toplevel', cwd), shellGrant, 'base'), signal },
+    { dryRun: false, idempotencyKey: createId('git'), grant: toolGrant(gitArgs('git rev-parse --show-toplevel', cwd), shellGrant, 'base'), sandbox: readOnly, signal },
   )
   const topText = shellText(top)
   if ('error' in topText) {

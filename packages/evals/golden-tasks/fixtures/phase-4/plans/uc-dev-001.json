@@ -19,13 +19,12 @@
       "ide-open": {
         "checks": [],
         "expect": "E_UNSUPPORTED",
-        "explanation_matches": "does not launch an IDE",
-        "gap": "the server wires no IDE launcher, so dev.ide.open answers E_UNSUPPORTED on every OS (dry runs only plan)"
+        "explanation_matches": "VS Code is not installed",
+        "gap": "the test image has no VS Code; on a desktop with code on PATH the editor opens"
       }
     }
   },
   "win32": {
-    "status": "pending_live_run",
-    "note": "known tool gap, not Windows specific: the server wires no IDE launcher, so dev.ide.open answers E_UNSUPPORTED on every OS (dry runs only plan)"
+    "status": "pending_live_run"
   }
 }

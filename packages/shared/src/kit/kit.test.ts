@@ -113,6 +113,38 @@ function counter(options: { failFirst?: boolean } = {}) {
 }
 
 describe('T-002 tool-server kit', () => {
+  it('notifications/cancelled aborts the running call it names, and a queued one never starts', async () => {
+    const started: string[] = []
+    const slow = defineTool({
+      id: 'example.wait',
+      description: 'Fixture read that waits for its signal.',
+      tier: 0,
+      rungs: ['T0'],
+      dry_run: false,
+      idempotency_key: 'example.wait:declared',
+      args: { parse: (input: unknown) => input, toJSONSchema: () => ({ type: 'object' }) },
+      async run(args, ctx) {
+        started.push((args as { name: string }).name)
+        await new Promise<void>((resolve) => {
+          if (ctx.signal?.aborted) return resolve()
+          ctx.signal?.addEventListener('abort', () => resolve(), { once: true })
+        })
+        return { ok: false, dry_run: false, before: null, after: null, undo_handle: null, undo_unavailable_reason: 'stopped', error: { code: 'E_TIMEOUT', explanation: `stopped ${String(ctx.signal?.aborted)}` } }
+      },
+    })
+    const client = session([slow])
+    await initialize(client)
+    // Ids 2 and 3: initialize took 1.
+    const first = client.request('tools/call', { name: 'example.wait', arguments: { name: 'first' } })
+    const second = client.request('tools/call', { name: 'example.wait', arguments: { name: 'second' } })
+    while (started.length === 0) await new Promise((resolve) => setTimeout(resolve, 5))
+    client.notify('notifications/cancelled', { requestId: 3, reason: 'cancelled' })
+    client.notify('notifications/cancelled', { requestId: 2, reason: 'cancelled' })
+    expect((await first).result?.structuredContent?.error).toEqual({ code: 'E_TIMEOUT', explanation: 'stopped true' })
+    expect((await second).result?.structuredContent?.error).toEqual({ code: 'E_TIMEOUT', explanation: 'the call was cancelled' })
+    expect(started).toEqual(['first'])
+  })
+
   it('contract helper fails when tier, dry_run or idempotency is missing', () => {
     expect(() => assertCapabilityContract({ dry_run: false, idempotency_key: 'k' })).toThrow(/tier is missing/)
     expect(() => assertCapabilityContract({ tier: 0, idempotency_key: 'k' })).toThrow(/dry_run is missing/)

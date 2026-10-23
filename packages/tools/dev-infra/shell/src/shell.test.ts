@@ -395,7 +395,7 @@ describe.skipIf(!PTY_TESTS)('T-120 dev shell', () => {
     const cases: Array<{ command: string; trigger: (typeof ESCALATION_TRIGGERS)[number] }> = [
       { command: 'docker system prune -f', trigger: 'docker_prune' },
       { command: 'aws s3 ls --profile prod', trigger: 'prod_cloud_profile' },
-      { command: 'printf %s *', trigger: 'glob_delete' },
+      { command: 'rm -f ./*.tmp', trigger: 'glob_delete' },
       { command: 'printf x > /etc/omnis-t120-nope', trigger: 'path_outside_root' },
     ]
     for (const entry of cases) {

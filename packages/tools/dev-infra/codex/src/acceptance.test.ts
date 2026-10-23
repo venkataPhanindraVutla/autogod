@@ -12,6 +12,7 @@ import {
   createAstGrepEngine,
   createCodexExec as raw_createCodexExec,
   createIdeOpen as raw_createIdeOpen,
+  disconnectedIde,
   createRefactor as raw_createRefactor,
   createSearchReplace as raw_createSearchReplace,
   devRefactor as raw_devRefactor,
@@ -21,6 +22,7 @@ import {
   rgArgs,
   searchReplace as raw_searchReplace,
   searchReplaceCapability,
+  systemIde,
   type CodexWorker,
   type IdeLauncher,
   type RenameEngine,
@@ -318,16 +320,36 @@ describe.skipIf(!PTY_TESTS)('T-125 IDE refactor and Codex worker', () => {
     const root = scratch()
     const project = path.join(root, 'proj')
     mkdirSync(project)
-    const args = ideOpen.args.parse({ editor: 'code', project, roots: [root] })
-    const result = await ideOpen.run(args, live())
+    // Never the server's launcher here: it would open a real editor.
+    const tool = createIdeOpen(disconnectedIde())
+    const args = tool.args.parse({ editor: 'code', project, roots: [root] })
+    const result = await tool.run(args, live())
     expect(result.ok).toBe(false)
     expect(result.error).toEqual({
       code: 'E_UNSUPPORTED',
       explanation: 'this build does not launch an IDE',
     })
-    const sublime = ideOpen.args.parse({ editor: 'sublime', project, roots: [root] })
-    const unsupported = await ideOpen.run(sublime, live())
+    const sublime = tool.args.parse({ editor: 'sublime', project, roots: [root] })
+    const unsupported = await tool.run(sublime, live())
     expect(unsupported.error?.code).toBe('E_UNSUPPORTED')
+  })
+
+  it('dev.ide.open on the system launcher: the editor is started on the project and the result says how to undo', async () => {
+    const root = scratch()
+    const project = path.join(root, 'proj')
+    mkdirSync(project)
+    const spawned: Array<{ command: string; args: readonly string[] }> = []
+    const launcher = systemIde({
+      info: { os: 'darwin', arch: 'arm64', env: { PATH: '/usr/bin' } } as never,
+      spawn: async (command, args) => {
+        spawned.push({ command, args })
+        return { started: true, exitCode: 0 }
+      },
+    })
+    const tool = createIdeOpen(launcher)
+    const opened = await tool.run(tool.args.parse({ editor: 'code', project, roots: [root] }), live())
+    expect(opened).toMatchObject({ ok: true, undo_handle: null, undo_unavailable_reason: 'the editor runs on its own; close its window to undo', after: { editor: 'code', project: 'proj' } })
+    expect(spawned).toEqual([{ command: '/usr/bin/open', args: ['-b', 'com.microsoft.VSCode', realpathSync(project)] }])
   })
 
   it('dev.ide.open refuses a project outside the granted roots', async () => {

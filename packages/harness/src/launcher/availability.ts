@@ -52,6 +52,8 @@ export function createLauncherInvoker(launcher: Launcher & Availability, inner?:
         dryRun: call.dryRun,
         ...(call.idempotencyKey !== null ? { idempotencyKey: call.idempotencyKey } : {}),
         grant: call.grant,
+        // Cancelling the task stops the call in the tool server too, not only the wait for it.
+        ...(call.signal ? { signal: call.signal } : {}),
       })
     },
   }

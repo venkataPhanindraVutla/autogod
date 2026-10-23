@@ -17,7 +17,7 @@ import { z } from 'zod'
 import type { CredentialStore } from '../credentials/keychain.js'
 import { LauncherError } from './errors.js'
 import type { ToolServerConfig, ToolServerManifest } from './manifest.js'
-import { McpChild } from './mcp-child.js'
+import { McpChild, RequestCancelled, RequestTimedOut } from './mcp-child.js'
 import { ensureRuntimeDir, watchdogArgs, type RuntimeDir } from './runtime-dir.js'
 
 /** The slice of the T-009 retriever the launcher needs. */
@@ -59,6 +59,11 @@ export interface LauncherOptions {
   /** A server that stayed up this long starts its backoff over. Default 30 s. */
   stableAfterMs?: number
   requestTimeoutMs?: number
+  /**
+   * Ceiling for one tools/call. Tools keep their own, shorter limits (a shell timeout, a build's 10 min); this only
+   * stops a server that never answers. Default 15 min. Startup and listing keep `requestTimeoutMs`.
+   */
+  callTimeoutMs?: number
   /** Heartbeat write period. Default: a third of the watchdog timeout, at most 1 s. */
   heartbeatEveryMs?: number
   /** The machine description. Default: this one. Tests inject another OS to check `platforms` and the leader rule. */
@@ -87,7 +92,7 @@ export interface Launcher {
   callTool(
     capabilityId: string,
     args: unknown,
-    options?: { dryRun?: boolean; idempotencyKey?: string; grant?: Grant },
+    options?: { dryRun?: boolean; idempotencyKey?: string; grant?: Grant; signal?: AbortSignal },
   ): Promise<ToolResult>
   stop(): Promise<void>
 }
@@ -169,6 +174,7 @@ export async function startLauncher(options: LauncherOptions): Promise<Launcher>
   const backoff = options.backoff ?? { baseMs: 500, maxMs: 30_000 }
   const stableAfterMs = options.stableAfterMs ?? 30_000
   const requestTimeoutMs = options.requestTimeoutMs ?? 10_000
+  const callTimeoutMs = options.callTimeoutMs ?? 15 * 60_000
   const runtime = options.runtime ?? ensureRuntimeDir()
   const watchdogConfig = options.manifest.watchdog?.enabled ? options.manifest.watchdog : undefined
   const watchdogTimeoutMs = watchdogConfig?.timeoutMs
@@ -541,15 +547,15 @@ export async function startLauncher(options: LauncherOptions): Promise<Launcher>
     },
     async callTool(capabilityId, callArgs, callOptions) {
       const entry = entryOf(capabilityId)
-      const refuse = (explanation: string): ToolResult =>
+      const refuse = (explanation: string, code: 'E_UNSUPPORTED' | 'E_TIMEOUT' = 'E_UNSUPPORTED'): ToolResult =>
         ToolResultSchema.parse({
           ok: false,
           dry_run: callOptions?.dryRun === true,
           before: null,
           after: null,
           undo_handle: null,
-          undo_unavailable_reason: 'the call was not sent',
-          error: { code: 'E_UNSUPPORTED', explanation },
+          undo_unavailable_reason: code === 'E_TIMEOUT' ? 'the call was stopped before it confirmed a change' : 'the call was not sent',
+          error: { code, explanation },
         })
       if (!entry) return refuse(`no tool server offers ${capabilityId}`)
       if (entry.state !== 'up' || !entry.child) {
@@ -562,9 +568,11 @@ export async function startLauncher(options: LauncherOptions): Promise<Launcher>
           ...(callOptions?.dryRun !== undefined ? { dry_run: callOptions.dryRun } : {}),
           ...(callOptions?.idempotencyKey !== undefined ? { idempotency_key: callOptions.idempotencyKey } : {}),
           ...(callOptions?.grant !== undefined ? { grant: callOptions.grant } : {}),
-        })) as { structuredContent?: unknown }
+        }, { timeoutMs: callTimeoutMs, ...(callOptions?.signal ? { signal: callOptions.signal } : {}) })) as { structuredContent?: unknown }
         return ToolResultSchema.parse(raw.structuredContent)
-      } catch {
+      } catch (error) {
+        if (error instanceof RequestCancelled) return refuse('the call was cancelled', 'E_TIMEOUT')
+        if (error instanceof RequestTimedOut) return refuse(`tool server ${entry.config.id} did not answer in time`, 'E_TIMEOUT')
         return refuse(`tool server ${entry.config.id} did not return a valid result`)
       }
     },

@@ -2,7 +2,7 @@
 
 The single list of everything still open. `tasks/STATUS.md` remains the per-task board; this file also tracks live checks, owner actions and follow-ups. Tick items as they close and add new ones at the bottom of their section.
 
-Last updated: 2026-10-23, after live run 1. Pushed to `origin/main`.
+Last updated: 2026-10-23, after the follow-up fixes. Pushed to `origin/main`.
 
 **Resume here:**
 0. **Live run 1 is done.** See `tasks/reports/live-run-1.md`: T-026 to T-031 are merged and the app runs on the owner's key with gpt-5.6-luna and dictate voice. Next is the main-chat code and functionality review (2026-10-23), then the live checks still open in that report (§3).
@@ -28,7 +28,10 @@ Last updated: 2026-10-23, after live run 1. Pushed to `origin/main`.
   - [x] Wave C: T-406 phase-4 evals (merged; Linux 38/44 grade A end to end, 6 tool gaps; Windows 37/37 aligned) and T-420 local voice (merged).
   - [ ] Gate 4: draft in `tasks/reports/gate-4.md`. It passes only after the live Windows and Linux desktop runs (§3).
   - [ ] **Safety fix first (ADR-0011, B16):** T-024 (grant envelope, reserved keys, tier probe, per-call idempotency), then T-025 (tools read the grant, parity test, dev-infra helper env). The security review confirmed planner-controlled elevation, tier mismatches and static idempotency keys, all reproduced.
-  - [ ] Tool gaps from T-406: `dev.ide.open` not wired; git clone and push remote boundary; docker build and run need ids on stdout; `files.convert.doc` md to docx; Wi-Fi connect needs the credential broker in native-os.
+  - [ ] Tool gaps from T-406: git clone and push remote boundary; Wi-Fi connect needs the credential broker in native-os.
+    - [x] `dev.ide.open` opens the installed editor (macOS `open -b`, Linux PATH, Windows `Code.exe`/`idea64.exe`). Fixed 2026-10-23.
+    - [x] `dev.docker.build` and `dev.docker.run` read the id the CLI prints (`build --quiet`, `run --detach`), with 10 and 5 minutes to run. Fixed 2026-10-23.
+    - [x] `files.convert.doc`: md, html and docx pairs added; txt is read as CommonMark (pandoc has no `plain` reader). Fixed 2026-10-23.
 - [ ] **Phase 5 product items that need outside accounts:**
   - [ ] T-500: ephemeral-key backend. Needs a hosting decision; v1 stays bring-your-own-key.
   - [ ] T-502: signing, notarization and updates. Needs an Apple Developer ID.
@@ -156,7 +159,7 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 - [ ] Credential Manager limits a blob to 2560 bytes, so large Gmail or Graph OAuth bundles may be refused on Windows. Split the item or store less (T-402).
 - [ ] Wire a caller for `installBridge`: a settings flow that installs the browser bridge on each platform. Nothing calls it yet (T-402).
 - [ ] The browser tool server now starts without `OMNIS_CHROMIUM_PATH` and answers `E_UNSUPPORTED`. Consider per-platform `requiredEnv` in the launcher.
-- [ ] `createHelperCall` in `packages/shared` maps every helper failure except `E_DENIED` to `E_UNSUPPORTED`, so a partial `proc.kill_tree` (survivors) loses `E_PARTIAL`. Pass `E_PARTIAL` and `E_TIMEOUT` through (T-401).
+- [x] `createHelperCall` passes `E_PARTIAL` (with the helper's survivors list) and `E_TIMEOUT` through; `dev.port.kill` on Windows reports them. Fixed 2026-10-23.
 - [ ] Windows screen capture uses GDI: DRM video comes out black and minimised windows are refused. Consider Windows.Graphics.Capture later (T-401).
 - [ ] Optional PowerShell profile managed block on Windows was not built (T-401).
 - [ ] T-406 findings from the Linux end-to-end run (`tasks/reports/gate-4.md` has the evidence; none is Linux specific unless it says so):
@@ -178,7 +181,7 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 ## Live run 1 follow-ups (2026-10-23)
 - [ ] Ledger note for unverifiable postconditions (T-029 gap).
 - [ ] A T-031 reply after a mid-task daemon restart only covers the resumed nodes.
-- [ ] An empty re-plan should answer, not fail (T-031).
+- [x] An empty re-plan should answer, not fail (T-031). Decided 2026-10-23: no. The only re-plan is a recipe replay whose step failed before anything committed, so the step's failure is the true answer; a direct reply would hide it (runtime test "a failed replay whose re-plan finds no steps keeps its own failure").
 - [ ] Declare the output (`after`) keys in capability metadata, so planner postconditions are grounded.
 - [ ] Computer-use tool-call wiring for the Responses API.
 - [ ] Strict json_schema (`strict: true`) once the schemas are compatible.
@@ -193,8 +196,10 @@ Run these with the owner after the last build merges. Record results in `tasks/r
 - [x] **ADR-0012 shell sandbox (macOS):** `dev.shell.run` runs under `sandbox-exec`; writes are confined to the grant's roots, cwd and temp; network, DNS, `open` and Apple Events are off; `network: true` is a new `network_access` trigger at tier 3.
 - [x] `dev.shell.run` reads the harness grant (part of T-025) and reports `required_tier` on a refusal, so an outside-root command now asks for a click instead of failing.
 - [x] Specialist scope keeps the `when` selectors (it dropped them).
-- [ ] Sandbox the fixed-command callers too (`dev.test.run`, the docker runner, the codex worktree), and Linux (bubblewrap).
-- [ ] `glob_delete` fires on any `?`, including the shell's `$?`: narrow it to arguments of delete commands.
+- [x] Sandbox the fixed-command callers on macOS (2026-10-23): `dev.test.run` and port lookups run offline, writing only the roots, temp and the build caches; docker writes only its working folder (its HOME) and reaches the daemon over the socket; cloud CLIs keep the network and write only their temp config dir; the codex worktree check writes nothing. git and env stay unconfined (clone, push and installs need the network and write outside the roots).
+- [ ] Linux shell sandbox (bubblewrap). Needs the Linux container to test.
+- [x] `glob_delete`: a command string raises it only when it deletes (rm, rmdir, unlink, find -delete, Remove-Item…) and has a glob, not counting `$?`, `$*`, `$#` or `${…}`. Path arguments keep the old rule. Fixed 2026-10-23.
+- [x] **Tool calls outlived by the launcher (found 2026-10-23):** every `tools/call` had the 10 s startup timeout, so a longer test run, conversion or build failed as "did not return a valid result". Calls now have a 15 min ceiling (`callTimeoutMs`), and cancelling a task sends MCP `notifications/cancelled`, which aborts the tool's signal in the server.
 - [x] **ADR-0013 step-by-step loop:** after a run that read something, one call answers or adds the steps the results make possible (at most 4 rounds; private content shape-only).
 - [x] **Steering notes:** `task.steer` and the "Add to running task" toggle.
 - [x] **Long results:** head and tail kept, with the omitted size; the budget goes to the newest steps first.

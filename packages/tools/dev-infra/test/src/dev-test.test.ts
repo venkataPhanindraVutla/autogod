@@ -352,6 +352,20 @@ describe('T-123 test parsers and ports', () => {
     expect(JSON.stringify(glob)).not.toContain('foo*')
   })
 
+  it('a test run goes to the shell sandboxed: offline, writing only the roots, temp and build caches (ADR-0012)', async () => {
+    const dir = scratch()
+    const seen: ShellCall[] = []
+    await runTests(runArgs(dir), ctx(), async (_args, call) => {
+      seen.push(call)
+      return shellOk('')
+    })
+    expect(seen.length).toBeGreaterThan(0)
+    for (const call of seen) {
+      expect(call.sandbox?.network).toBe(false)
+      expect(call.sandbox?.writable).toEqual(expect.arrayContaining([realpathSync(dir), '~/Library/Caches', '~/.cache']))
+    }
+  })
+
   it('dry run plans a jest command the shell policy allows', async () => {
     const dir = scratch()
     const cwd = realpathSync(dir)

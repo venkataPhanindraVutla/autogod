@@ -4,7 +4,7 @@
  * applies the temp config dir because executeShell keeps process.env.
  */
 import { createId } from '@omnis/shared'
-import { executeShell, toolGrant, type ShellArgs } from '../../shell/src/index.js'
+import { executeShell, toolGrant, toolSandbox, type ShellArgs } from '../../shell/src/index.js'
 
 export interface CliRequest {
   argv: readonly string[]
@@ -81,6 +81,8 @@ export const shellRunner: CliRunner = async (request) => {
     dryRun: false,
     idempotencyKey: createId('t124'),
     grant,
+    // The CLI calls its API, so it keeps the network; it writes only its temp config dir (HOME and cwd).
+    sandbox: toolSandbox([request.cwd], true),
     signal: request.signal,
   })
   if (!result.ok) {

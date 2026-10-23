@@ -1,6 +1,7 @@
 import type { Grant } from '@omnis/shared'
 import { shellCapability, type ShellArgs } from './capability.js'
 import { computeCommand } from './decide.js'
+import type { SandboxPlan } from './sandbox.js'
 
 /**
  * The shell call of a tool that builds a fixed command itself (docker, cloud, the test runner, the codex worktree
@@ -23,4 +24,13 @@ export function toolGrant(args: ShellArgs, roots: readonly string[], approve: 'b
     task_id: 'tool-internal',
     node_id: 'tool-internal',
   }
+}
+
+/**
+ * ADR-0012 for the same callers: on macOS their command runs under the dev.shell.run profile, writing only
+ * under `writable` and the temp folders, with `open` and Apple Events off. Only a cloud CLI, which exists to
+ * call its API, gets the network; the rest keep loopback and Unix sockets (docker.sock, a local test server).
+ */
+export function toolSandbox(writable: readonly string[], network = false): SandboxPlan {
+  return { network, writable: [...writable] }
 }

@@ -47,7 +47,9 @@ import {
   DockerStopArgsSchema,
 } from './schema.js'
 
-const ID_JSON = /^(sha256:[a-f0-9]{12,}|[A-Za-z0-9][A-Za-z0-9_.-]{0,127})$/
+/** A build compiles; a run may pull its image first. Every other command answers within the runner's 8 s. */
+const BUILD_TIMEOUT_MS = 600_000
+const RUN_TIMEOUT_MS = 300_000
 
 interface Project {
   services: readonly string[]
@@ -113,6 +115,7 @@ async function liveCli(
   cwd: string,
   argv: readonly string[],
   before: unknown,
+  timeoutMs?: number,
 ): Promise<{ ok: true; stdout: string } | { ok: false; result: ToolResultBody }> {
   if (call.signal?.aborted) {
     return { ok: false, result: failed(false, 'E_TIMEOUT', 'the deadline elapsed before the CLI confirmed the change', before) }
@@ -123,7 +126,7 @@ async function liveCli(
   const runner: CliRunner = call.runner ?? shellRunner
   let response
   try {
-    response = await runner({ argv, cwd, env: scrubbedEnv(cwd), signal: call.signal })
+    response = await runner({ argv, cwd, env: scrubbedEnv(cwd), signal: call.signal, ...(timeoutMs ? { timeoutMs } : {}) })
   } catch (error) {
     if (error instanceof CliTimedOut || call.signal?.aborted) {
       return { ok: false, result: failed(false, 'E_TIMEOUT', 'the deadline elapsed before the CLI confirmed the change', before) }
@@ -155,16 +158,14 @@ function refusedAt(assessed: Assessed, before: unknown): ToolResultBody {
   return { ...refused, error: { ...refused.error!, required_tier: assessed.tier, required_triggers: [...assessed.escalations] } }
 }
 
-function readJsonField(stdout: string, field: 'image_id' | 'container_id'): string | null {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(stdout) as unknown
-  } catch {
-    return null
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
-  const value = (parsed as Record<string, unknown>)[field]
-  return typeof value === 'string' && ID_JSON.test(value) ? value : null
+/**
+ * The id the CLI prints as its last stdout line: `docker build --quiet` prints `sha256:<hex>`, `docker run
+ * --detach` the container's hex id. Anything else is not a confirmation.
+ */
+function printedId(stdout: string, kind: 'image' | 'container'): string | null {
+  const last = stdout.trim().split(/\r?\n/).at(-1)?.trim() ?? ''
+  const pattern = kind === 'image' ? /^sha256:[a-f0-9]{12,64}$/ : /^[a-f0-9]{12,64}$/
+  return pattern.test(last) ? last : null
 }
 
 function envNames(text: string): string[] | null {
@@ -278,14 +279,15 @@ async function runBuild(args: DockerBuildArgs, call: ToolCall): Promise<ToolResu
   }
   const fired = pathEscalations([args.context, dockerfile, args.cwd], args.roots)
   const assessed = assessTier(dockerBuildCapability.tier, dockerBuildCapability.tier_escalation, fired, args.policy)
-  const argv = [args.bin, 'build', '--file', dockerfile, ...(args.tag ? ['--tag', args.tag] : []), args.context]
+  // --quiet: stdout is only the image id, which is the confirmation and the undo handle.
+  const argv = [args.bin, 'build', '--quiet', '--file', dockerfile, ...(args.tag ? ['--tag', args.tag] : []), args.context]
   const before = { context: args.context, tag: args.tag ?? null }
   const after = { tier: assessed.tier, escalations: assessed.escalations, argv }
   if (call.dryRun) return preview(before, after)
   if (!assessed.confirmed) return refusedAt(assessed, before)
-  const ran = await liveCli(call, args.cwd, argv, before)
+  const ran = await liveCli(call, args.cwd, argv, before, BUILD_TIMEOUT_MS)
   if (!ran.ok) return ran.result
-  const imageId = readJsonField(ran.stdout, 'image_id')
+  const imageId = printedId(ran.stdout, 'image')
   if (!imageId) return failed(false, 'E_UNSUPPORTED', 'the docker CLI did not confirm the change', before)
   return applied(before, { image_id: imageId, tier: assessed.tier }, `rmi:${imageId}`)
 }
@@ -305,9 +307,9 @@ async function runRun(args: DockerRunArgs, call: ToolCall): Promise<ToolResultBo
   const before = { image: args.image, name: args.name ?? null }
   if (call.dryRun) return preview(before, { tier: assessed.tier, escalations: assessed.escalations, argv })
   if (!assessed.confirmed) return refusedAt(assessed, before)
-  const ran = await liveCli(call, args.cwd, argv, before)
+  const ran = await liveCli(call, args.cwd, argv, before, RUN_TIMEOUT_MS)
   if (!ran.ok) return ran.result
-  const containerId = readJsonField(ran.stdout, 'container_id')
+  const containerId = printedId(ran.stdout, 'container')
   if (!containerId) return failed(false, 'E_UNSUPPORTED', 'the docker CLI did not confirm the change', before)
   return applied(before, { container_id: containerId, tier: assessed.tier }, `stop:${containerId}`)
 }
