@@ -90,3 +90,18 @@ Reviewed T-026 to T-031. All findings were fixed in the same commit.
 | **GUI automation** | **High, fixed in code (`0ee1a4c`), not installed yet.** A tier-2 GUI step could press Omnis's own Confirm button, or send Return to it, and approve a tier-3 action as a click. The helper now refuses to target Omnis. The installed helper is still the old one: a rebuilt unsigned binary loses Keychain access to the API key, so it needs the owner's "Always Allow" or Developer ID signing. |
 | Native macOS | Tiers are right: `app.kill` and `power.transition` are tier 3. |
 | Codex worker | **Functional gap:** disconnected in this build (`E_UNSUPPORTED`). |
+
+## 8. Review, part 3: fixes (2026-10-23)
+
+| # | Severity | Finding | Fix | Commit |
+|---|---|---|---|---|
+| 1 | **High** | `comms.message.send` worked out which recipients were external, including Slack and Teams guests and other tenants, but only reported them. The harness matches email domains only, so a chat message to an external user was sent at tier 2, which is automatic in notify mode. | The dry run reports `required_tier: 3`, so the probe holds the step for a tier-3 click. A live send without a covering grant is refused with `required_tier`, before the journal. | `e85bbe1` |
+| 2 | Medium | The confirm sheet followed the newest task, so a second request hid a waiting tier-3 confirmation. The in-memory task list grew without bound. | Confirm and takeover show the oldest task that is waiting. At most 50 finished tasks are kept. | `ef014bd` |
+| 3 | Low | The plan preview missed `attachments`, `output_path`, `backup_dir`, `cwd` and nested `image_path`. | Added to the fixed path keys and matched at any depth. | `061ed38` |
+| 4 | Low | A failed recipe replay whose re-plan found no steps lost its own failure reason. | A re-plan with no steps returns null, so the replay's own failure stands. | `0144e02` |
+
+**Checked and sound:** the browser. Actions declare `page_url`, `action_label` and `field_purpose`, the tool checks them against the live page (`verifyDeclared`), and the harness raises payment and publish actions to tier 3 from those checked values.
+
+**Tests:** lint and typecheck green; `pnpm test` gives 2079 passed and 27 skipped. The golden scanner now skips `testing/` fixtures.
+
+**Still open (needs the owner):** installing the GUI self-target helper (Keychain access, see §7), and Developer ID signing.
