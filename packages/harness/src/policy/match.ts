@@ -16,6 +16,13 @@ const PATH_KEYS = new Set([
   'source',
   'dest',
   'destination',
+  // Review 2026-10-23: tools confine these too; checking them here raises at plan time instead of
+  // failing at run time.
+  'attachments',
+  'output_path',
+  'backup_dir',
+  'image_path',
+  'cwd',
 ])
 
 const PROFILE_KEYS = new Set(['profile', 'aws_profile', 'awsprofile', 'cloud_profile', 'cloudprofile'])
@@ -36,10 +43,16 @@ function stringsOf(value: unknown, out: string[]): void {
   }
 }
 
-function valuesFor(args: Record<string, unknown>, keys: Set<string>): string[] {
+/** Matching keys at any depth: a path inside a list of blocks (`blocks[].image_path`) counts as much as a top-level one. */
+function valuesFor(args: Record<string, unknown>, keys: Set<string>, depth = 0): string[] {
   const out: string[] = []
   for (const [key, value] of Object.entries(args)) {
     if (keys.has(key.toLowerCase())) stringsOf(value, out)
+    if (depth >= 4) continue
+    const nested = Array.isArray(value) ? value : [value]
+    for (const item of nested) {
+      if (item !== null && typeof item === 'object' && !Array.isArray(item)) out.push(...valuesFor(item as Record<string, unknown>, keys, depth + 1))
+    }
   }
   return out
 }

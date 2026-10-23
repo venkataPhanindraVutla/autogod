@@ -25,8 +25,10 @@ describe('T-024 policy selectors (`when`, ADR-0011)', () => {
   const withoutSelector = cap([{ trigger: 'path_outside_root', raise_to: 3 }])
 
   it('path_keys checks the declared keys against the roots, which the fixed key list does not', () => {
-    // cwd and profile are not among the fixed path keys: before the selector the harness stayed at the base tier.
-    expect(tierOf(withoutSelector, { cwd: '/etc', profile: '/home/u/.zshrc' })).toEqual({ tier: 1, escalations: [] })
+    // profile is not among the fixed path keys: without the selector the harness stays at the base tier.
+    expect(tierOf(withoutSelector, { profile: '/home/u/.zshrc' })).toEqual({ tier: 1, escalations: [] })
+    // cwd joined the fixed keys in the 2026-10-23 review.
+    expect(tierOf(withoutSelector, { cwd: '/etc' }).tier).toBe(3)
     expect(tierOf(byPath, { cwd: '/etc' })).toEqual({ tier: 3, escalations: ['path_outside_root'] })
     expect(tierOf(byPath, { profile: '/home/u/.zshrc' }).tier).toBe(3)
     expect(tierOf(byPath, { journal_dir: '/var/log' }).tier).toBe(3)
@@ -41,6 +43,13 @@ describe('T-024 policy selectors (`when`, ADR-0011)', () => {
     expect(tierOf(byPath, { CWD: '/etc' }).tier).toBe(3)
     const many = cap([{ trigger: 'path_outside_root', raise_to: 3, when: { path_keys: ['dirs'] } }])
     expect(tierOf(many, { dirs: ['/tmp/work/a', '/etc'] }).tier).toBe(3)
+  })
+
+  it('the fixed keys cover attachments, outputs and nested paths (review 2026-10-23)', () => {
+    expect(tierOf(withoutSelector, { attachments: ['/tmp/work/a.pdf', '/etc/passwd'] }).tier).toBe(3)
+    expect(tierOf(withoutSelector, { output_path: '/Users/x/Desktop/out.docx' }).tier).toBe(3)
+    expect(tierOf(withoutSelector, { blocks: [{ type: 'image', image_path: '/etc/shadow.png' }] }).tier).toBe(3)
+    expect(tierOf(withoutSelector, { blocks: [{ type: 'image', image_path: '/tmp/work/ok.png' }] }).tier).toBe(1)
   })
 
   it('an empty roots list is outside for every declared key', () => {
