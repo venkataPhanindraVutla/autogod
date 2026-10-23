@@ -1,13 +1,14 @@
 import { createHelperLink, eventName } from './helperLink'
 import { FINAL_TIMEOUT_MS, NO_TEXT, listenCommand } from './listenControl'
 import { DEFAULT_LOCAL_SETTINGS, STOP_PHRASE } from './localClient'
-import type { DictateVoiceClientOptions, HelperMessage, LocalConfig, LocalVoiceSettings, OrbState } from './types'
+import type { DictateVoiceClientOptions, HelperMessage, LocalConfig, LocalVoiceSettings, NarrationPayload, OrbState } from './types'
 
 /**
  * Dictation (T-028): the helper hears, the text goes to the agent exactly as if it were typed in the command bar.
- * No model call, no speech output: this client never sends `speak`, and never calls `voice.turn` or approves
- * anything (approvals happen on the confirm sheet only). Same surface as the other voice clients. A transcript is
- * passed to `submit` and dropped; nothing here logs or stores it.
+ * No model call: this client never calls `voice.turn` and never approves anything (approvals happen on the confirm
+ * sheet only). The daemon's narration (the answer, a question, a confirmation read-back) is read aloud by the Mac's
+ * own voice through the helper, so nothing spoken leaves the machine. A transcript is passed to `submit` and
+ * dropped; nothing here logs or stores it.
  */
 export function createDictateVoiceClient(options: DictateVoiceClientOptions) {
   const link = createHelperLink(options.io)
@@ -202,8 +203,26 @@ export function createDictateVoiceClient(options: DictateVoiceClientOptions) {
     requestReconfigure(): void {
       config = null
     },
-    /** Dictation is silent: narration is ignored. */
-    handleNarration(): void {},
+    /** Reads the daemon's narration aloud on the Mac. It never approves: a spoken "yes" is just more dictation. */
+    handleNarration(payload: NarrationPayload): void {
+      const segments = payload.segments.filter((s) => s.text.trim().length > 0).slice(0, 20)
+      if (segments.length === 0) return
+      void (async () => {
+        try {
+          await ensureLink()
+          const current = config ?? (await loadConfig())
+          await link.send({
+            cmd: 'speak',
+            segments: segments.map((s) => ({ text: s.text.slice(0, 2000), register: s.register })),
+            persona: current.persona,
+            native_voice: current.native_voice,
+            volume: 1,
+          })
+        } catch (error) {
+          fail(error, 'Could not read the answer aloud; it is in the timeline.')
+        }
+      })()
+    },
     stop,
     close(): void {
       epoch += 1

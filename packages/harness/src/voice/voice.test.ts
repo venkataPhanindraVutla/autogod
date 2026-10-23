@@ -368,6 +368,24 @@ describe('T-301 voice front-of-house (harness)', () => {
     expect(done?.utterance.segments.map((s) => (s.kind === 'plain' ? s.text : ''))).toEqual(['Done.'])
   })
 
+  it('a dictated task hears its answer; without one it hears "Done."', () => {
+    const event = { type: 'task.finished' as const, payload: { task_id: 't1', at: 'now', nodes: [], reply: 'Battery is at 82 percent' } }
+    expect(narrate(event, { speakReply: true })?.utterance.segments.map((s) => s.text)).toEqual(['Battery is at 82 percent'])
+    const silent = { type: 'task.finished' as const, payload: { task_id: 't1', at: 'now', nodes: [] } }
+    expect(narrate(silent, { speakReply: true })?.utterance.segments.map((s) => s.text)).toEqual(['Done.'])
+  })
+
+  it('a dictated request (task.submit, source voice) is narrated with its answer', async () => {
+    // An empty plan makes the model answer directly; that answer is what the user should hear.
+    const b = await boot({ fast: [single, 'I am doing well.'], reason: [{ nodes: [] }] })
+    await callMethod(b.socket, 'task.submit', { text: 'hello, how are you', source: 'voice' })
+    await until(() => b.stream.some((e) => e.type === 'voice.narration' && JSON.stringify(e).includes('I am doing well.')))
+    const typed = await boot({ fast: [single, 'Typed answer.'], reason: [{ nodes: [] }] })
+    await callMethod(typed.socket, 'task.submit', { text: 'hello', source: 'text' })
+    await until(() => ofType(typed, 'task.finished').length === 1)
+    expect(typed.stream.some((e) => e.type === 'voice.narration')).toBe(false)
+  })
+
   it('persona stays out of the task API: a persona key is still an invalid-params error', async () => {
     const b = await boot({ fast: [], reason: [] })
     expect((await rejection(rpcCall(b.socket, 'task.submit', { text: 'hi', source: 'voice', persona: 'velvet' }))).rpcCode).toBe(-32602)

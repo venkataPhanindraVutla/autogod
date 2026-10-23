@@ -64,6 +64,8 @@ export function createVoiceService(options: VoiceServiceOptions) {
   const sessions = new Map<string, { voice: string }>()
   /** Tasks this voice front-of-house delegated, oldest first. */
   const voiceTasks: string[] = []
+  /** Voice tasks that came from dictation (task.submit with source voice), whose answers are read out. */
+  const dictated = new Set<string>()
   /** `task:node` keys whose tier-2 read-back was narrated, so the user has heard it. */
   const announced = new Set<string>()
 
@@ -179,7 +181,9 @@ export function createVoiceService(options: VoiceServiceOptions) {
     switch (params.tool) {
       case 'delegate': {
         const { task_id } = runtime.submit({ text: params.task_text, source: 'voice' })
-        voiceTasks.push(task_id)
+        // task.created may already have listed it as dictated; a delegated task's answer is the model's to speak.
+        dictated.delete(task_id)
+        if (!voiceTasks.includes(task_id)) voiceTasks.push(task_id)
         return result({ ok: true, message: 'Started.', task_id, state: 'planning' })
       }
       case 'status': {
@@ -209,10 +213,15 @@ export function createVoiceService(options: VoiceServiceOptions) {
     }
   }
 
-  /** Feed every task event here. Only tasks voice delegated are narrated. */
+  /** Feed every task event here. Only tasks voice delegated or dictated are narrated. */
   function handleEvent(event: TaskEvent): void {
+    // Dictation submits through task.submit with source voice, not through delegate; it is narrated the same way.
+    if (event.type === 'task.created' && event.payload.source === 'voice' && !voiceTasks.includes(event.payload.task_id)) {
+      voiceTasks.push(event.payload.task_id)
+      dictated.add(event.payload.task_id)
+    }
     if (!voiceTasks.includes(event.payload.task_id)) return
-    const line = narrate(event)
+    const line = narrate(event, { speakReply: dictated.has(event.payload.task_id) })
     if (!line) return
     if (line.awaiting_voice_approval) for (const node of line.node_ids) announced.add(`${line.task_id}:${node}`)
     options.emit?.({

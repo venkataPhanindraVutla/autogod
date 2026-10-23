@@ -22,7 +22,11 @@ function line(task_id: string, segments: UtteranceSegment[], extra: Partial<Narr
   return { task_id, utterance: renderUtterance(segments), awaiting_voice_approval: false, node_ids: [], ...extra }
 }
 
-export function narrate(event: TaskEvent): Narration | null {
+/**
+ * `speakReply` is for dictation, where nothing else speaks: the finished task's answer is read out. In voice mode the
+ * front-of-house model answers in its own words, so narration only says "Done." and the reply is not heard twice.
+ */
+export function narrate(event: TaskEvent, options: { speakReply?: boolean } = {}): Narration | null {
   switch (event.type) {
     case 'task.needs_confirmation': {
       const p = event.payload
@@ -45,7 +49,7 @@ export function narrate(event: TaskEvent): Narration | null {
     case 'task.needs_human':
       return line(event.payload.task_id, [{ kind: 'plain', text: 'I need you to take over for a moment.' }, { kind: 'error', text: event.payload.detail }])
     case 'task.finished':
-      return line(event.payload.task_id, [{ kind: 'plain', text: 'Done.' }])
+      return line(event.payload.task_id, [{ kind: 'plain', text: (options.speakReply ? event.payload.reply : undefined) ?? 'Done.' }])
     case 'task.failed':
       return line(event.payload.task_id, [{ kind: 'plain', text: 'That did not work.' }, { kind: 'error', text: event.payload.reason }])
     case 'task.refused':

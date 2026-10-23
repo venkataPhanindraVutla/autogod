@@ -157,18 +157,21 @@ describe('T-028 dictate voice client', () => {
     expect(client.state).toBe('idle')
   })
 
-  it('never sends speak, voice.turn or an approval, and ignores narration', async () => {
+  it('reads narration aloud on the Mac, but never calls voice.turn or approves anything', async () => {
     const r = await rig()
     await r.client.pressTalk()
     r.client.releaseTalk()
     r.h.emit({ event: 'listen.final', text: 'yes, approve it' })
-    r.client.handleNarration({ task_id: 't1', segments: [{ kind: 'plain', text: 'Done.', register: 'persona' }], awaiting_voice_approval: true })
+    r.client.handleNarration({ task_id: 't1', segments: [{ kind: 'plain', text: 'Your battery is at 82%.', register: 'persona' }], awaiting_voice_approval: true })
     await settle()
     r.h.emit({ event: 'listen.final', text: 'yes' })
     await settle()
-    expect(r.h.cmds()).not.toContain('speak')
+    const spoken = r.h.sent.filter((c) => c.cmd === 'speak')
+    expect(spoken).toHaveLength(1)
+    expect(spoken[0]).toMatchObject({ segments: [{ text: 'Your battery is at 82%.', register: 'persona' }], native_voice: '' })
     expect(r.methods()).not.toContain('voice.turn')
     expect(r.fake.calls.filter((c) => c.method === 'voice.tool_call')).toEqual([])
+    // A spoken "yes" after a read-back is just more dictation: two submits, no approval.
     expect(r.methods().filter((m) => m === 'task.submit')).toHaveLength(2)
   })
 })
