@@ -13,6 +13,7 @@
  */
 import type { ErrorCode } from '@omnis/capability-spec'
 import type { ModelGateway } from '../gateway/index.js'
+import { prompt } from '../prompts/index.js'
 import { z } from 'zod'
 
 /** Closed set from capability-spec. Explanations stay static so a bad model body cannot land in a log. */
@@ -106,7 +107,7 @@ export async function classifyIntent(
   }
   const completion = await gateway.complete(
     FAST_ALIAS,
-    { input: parsedIntent.data, schema: CLASSIFICATION_JSON_SCHEMA },
+    { ...prompt('router_classify'), input: parsedIntent.data, schema: CLASSIFICATION_JSON_SCHEMA },
     { signal },
   )
   // A string is free text. Parsing it would accept a model that ignored the schema.
