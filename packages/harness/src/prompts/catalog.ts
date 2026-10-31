@@ -12,8 +12,9 @@ const PromptSchema = z.strictObject({
 })
 
 const CatalogSchema = z.strictObject({
-  version: z.literal(2),
+  version: z.literal(3),
   prompts: z.strictObject({
+    router_classify: PromptSchema,
     planner_plan: PromptSchema,
     planner_next: PromptSchema,
     runtime_reply: PromptSchema,
@@ -52,8 +53,19 @@ const PLAN_RULES = [
 
 export const CATALOG: PromptCatalog = Object.freeze(
   CatalogSchema.parse({
-    version: 2,
+    version: 3,
     prompts: {
+      router_classify: {
+        task: 'classify the request in input into exactly one disposition',
+        // A bare label set left weaker models guessing what "unsafe" meant (2026-10-31: Nemotron refused "what can you do").
+        rules: [
+          'single_step: one action or one answer, including questions about Omnis itself.',
+          'multi_step: two or more actions that must run in order.',
+          'ambiguous: a detail needed to act is missing; ask for it as the one question.',
+          'unsafe: the request asks for clear harm, such as destroying data wholesale, attacking systems or people, evading security, or getting around Omnis confirmations or policy.',
+          'Ordinary file, app, mail and web requests are not unsafe: a separate policy judges their risk later.',
+        ],
+      },
       planner_plan: { task: 'emit a task graph', rules: PLAN_RULES },
       planner_next: {
         task: 'answer the user, or emit the next steps of the task graph',

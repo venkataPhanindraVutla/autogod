@@ -6,6 +6,8 @@ import { GatewayError, type ModelCompletion, type ModelGateway } from '../gatewa
 import { classifyIntent, RouterError, type IntentRoute } from './router.js'
 
 const SentSchema = z.object({
+  task: z.string(),
+  rules: z.string(),
   input: z.string(),
   schema: z.object({
     oneOf: z
@@ -81,6 +83,18 @@ describe('T-008 intent router', () => {
     const properties = fake.inputs[0]?.schema.oneOf.flatMap((branch) => Object.keys(branch.properties))
     expect(properties?.every((name) => name === 'disposition' || name === 'question')).toBe(true)
     expect(JSON.stringify(fake.inputs[0]?.schema)).not.toMatch(/risk_tier|"tier"|E_UNSUPPORTED|"T0"/)
+  })
+
+  it('the model is told what each disposition means, and the request stays in input', async () => {
+    const fake = fakeGateway({ output: { disposition: 'single_step' } })
+    await classifyIntent(fake.gateway, 'what can you do')
+    const sent = fake.inputs[0]
+    expect(sent?.input).toBe('what can you do')
+    expect(sent?.task).toContain('disposition')
+    for (const disposition of ['single_step', 'multi_step', 'ambiguous', 'unsafe']) expect(sent?.rules).toContain(`${disposition}:`)
+    expect(sent?.rules).toContain('questions about Omnis itself')
+    expect(sent?.rules).toContain('a separate policy judges their risk later')
+    expect(sent?.task).not.toContain('what can you do')
   })
 
   it('ambiguous intents return one clarifying question', async () => {
