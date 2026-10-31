@@ -163,6 +163,29 @@ describe('dev.git.pr_create', () => {
     expect(created(calls)).toEqual([])
   })
 
+  it('failure path: a runner failure during a dry run is still a dry run and keeps the tier', async () => {
+    // Without the PTY helper (plain Linux CI) the runner reports E_UNSUPPORTED before git or gh runs.
+    const failures: Array<[keyof Script, CommandOutput]> = [
+      ['remote', { exitCode: 1, stdout: '', code: 'E_UNSUPPORTED' }],
+      ['remote', { exitCode: 127, stdout: '' }],
+      ['auth', { exitCode: 1, stdout: '', code: 'E_DENIED' }],
+      ['diff', { exitCode: 1, stdout: '', code: 'E_TIMEOUT' }],
+      ['list', { exitCode: 127, stdout: '' }],
+    ]
+    for (const [step, output] of failures) {
+      const { runner, calls } = fake({ [step]: output })
+      const result = await executePrCreate(parsePrCreate(base), ctx(`dry-${step}`, true), { runner })
+      expect(result.ok, step).toBe(false)
+      expect(result.dry_run, step).toBe(true)
+      expect(result.before, step).toMatchObject({ tier: 2 })
+      expect(created(calls)).toEqual([])
+    }
+    const { runner } = fake({ remote: { exitCode: 1, stdout: '', code: 'E_UNSUPPORTED' } })
+    const view = await executePrView(parsePrView({ repo: REPO, number: 7 }), ctx(undefined, true), { runner })
+    expect(view.dry_run).toBe(true)
+    expect(view.error?.code).toBe('E_UNSUPPORTED')
+  })
+
   it('failure path: unauthenticated gh is E_DENIED with an explanation and shows no gh output', async () => {
     const { runner, calls } = fake({ auth: { exitCode: 1, stdout: '', stderr: `not logged in ${TOKEN}` } })
     const result = await executePrCreate(parsePrCreate(base), ctx('unauth'), { runner })

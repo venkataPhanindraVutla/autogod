@@ -163,7 +163,7 @@ async function preflight(
   if (refused) return { failure: refused }
   const git = request(args, ctx)
   const remote = await deps.runner.run(`git remote get-url -- ${shQuote(args.remote)}`, repo, git)
-  const remoteFailure = mapOutput(remote, 'git', gated)
+  const remoteFailure = mapOutput(remote, 'git', gated, ctx.dryRun)
   if (remoteFailure) {
     const explanation = remoteFailure.error?.explanation === GIT_REJECTED ? NO_REMOTE : undefined
     return { failure: explanation ? failed(ctx.dryRun, 'E_UNSUPPORTED', explanation, gated) : remoteFailure }
@@ -175,7 +175,7 @@ async function preflight(
   const withRepo: PublicBefore = { ...gated, repository: parsed.slug, host: parsed.host }
   const auth = await deps.runner.run(toCommand(['gh', 'auth', 'status', '--hostname', parsed.host]), repo, request(args, ctx))
   if (auth.code === 'E_TIMEOUT' || auth.code === 'E_DENIED' || auth.code === 'E_UNSUPPORTED' || auth.exitCode === 127) {
-    const mapped = mapOutput(auth, 'gh', withRepo)
+    const mapped = mapOutput(auth, 'gh', withRepo, ctx.dryRun)
     const missing = mapped?.error?.code === 'E_UNSUPPORTED'
     return { failure: missing ? failed(ctx.dryRun, 'E_UNSUPPORTED', GH_NEEDED, withRepo) : (mapped ?? failed(ctx.dryRun, 'E_DENIED', GH_UNAUTHENTICATED, withRepo)) }
   }
@@ -251,13 +251,13 @@ export async function executePrCreate(args: PrCreateArgs, ctx: ToolContext, deps
   const { target, before } = pre
 
   const diff = await deps.runner.run(`git diff --numstat ${shQuote(`${args.base}...${args.head}`)} --`, repo, request(args, ctx))
-  const diffFailure = mapOutput(diff, 'git', before)
+  const diffFailure = mapOutput(diff, 'git', before, ctx.dryRun)
   if (diffFailure) return diffFailure
   const summary = parseNumstat(diff.stdout)
 
   // Look before creating: a retry after a lost response must find the first PR, not make a second.
   const listed = await deps.runner.run(toCommand(prListArgv(args, target.target)), repo, request(args, ctx))
-  const listFailure = mapOutput(listed, 'gh', before)
+  const listFailure = mapOutput(listed, 'gh', before, ctx.dryRun)
   if (listFailure) return listFailure
   const found = existingPr(listed)
   if (found === 'bad') return failed(ctx.dryRun, 'E_UNSUPPORTED', GH_OUTPUT, before)
@@ -347,7 +347,7 @@ export async function executePrView(args: PrViewArgs, ctx: ToolContext, deps: Pr
   const { target, before } = pre
   const selector = args.number !== undefined ? String(args.number) : (args.head ?? '')
   const output = await deps.runner.run(toCommand(prViewArgv(selector, target.target)), path.resolve(args.repo), request(args, ctx))
-  const failure = mapOutput(output, 'gh', before)
+  const failure = mapOutput(output, 'gh', before, ctx.dryRun)
   if (failure) {
     if (failure.error?.explanation === GIT_REJECTED) {
       return failed(ctx.dryRun, 'E_UNSUPPORTED', 'gh could not read that pull request', before)
