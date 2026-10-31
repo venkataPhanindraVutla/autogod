@@ -758,7 +758,14 @@ describe('ADR-0011 grant', () => {
   it('an undo runs under the grant of the call that asks, not roots from an earlier call', async () => {
     const root = scratch()
     const dest = path.join(root, 'made')
-    const created = await executeClone(parseClone({ action: 'init', path: dest }), ctx('undo-grant'), { runner: createShellRunner() })
+    // A stand-in for `git init`: the real shell runner needs the PTY helper, which plain Linux CI does not have.
+    const init: CommandRunner = {
+      async run() {
+        gitDir(dest)
+        return { exitCode: 0, stdout: '' }
+      },
+    }
+    const created = await executeClone(parseClone({ action: 'init', path: dest }), ctx('undo-grant'), { runner: init })
     expect(created.ok).toBe(true)
     const refused = await undoGit(created.undo_handle ?? '', { runner: quiet(), grant: ctx(undefined, false, { roots: [] }).grant })
     expect(refused.ok).toBe(false)

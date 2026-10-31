@@ -405,7 +405,8 @@ describe('T-123 test parsers and ports', () => {
     }
   })
 
-  it('lsof field text from the shell executor parses', async () => {
+  // Needs the real PTY: without the native helper, Linux reports E_UNSUPPORTED (as it should).
+  it.skipIf(!PTY_TESTS)('lsof field text from the shell executor parses', async () => {
     const dir = scratch()
     const call: ShellCall = { dryRun: false, idempotencyKey: createId('t123'), grant: testGrant({ tier: 2, method: 'notify', roots: [dir] }) }
     const ran = await executeShell({ command: "printf '%s\\n' p4242 cnode u501 n127.0.0.1:3000", cwd: dir, timeout_ms: 5000, background: false, network: false }, call)
